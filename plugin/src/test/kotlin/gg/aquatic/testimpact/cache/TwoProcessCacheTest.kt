@@ -34,7 +34,7 @@ internal class TwoProcessCacheTest {
             ProcessBuilder(
                 java.toString(), "@${argFile.toString().replace('\\', '/')}",
                 "gg.aquatic.testimpact.cache.CacheWriterMain",
-                cacheDir.toString(), corpus.toString(), go.toString(), ROUNDS.toString(),
+                cacheDir.toString(), corpus.toString(), go.toString(), ROUNDS.toString(), CLOCK_SHIFT_SECONDS.toString(),
             ).redirectError(tmp.resolve("child$index.err").toFile()).start()
         }
         try {
@@ -53,11 +53,11 @@ internal class TwoProcessCacheTest {
         }
 
         val reference = CountingParser()
-        ClassGraphCache(tmp.resolve("reference"), CacheStamp(1, "a"), reference).scan(listOf(corpus))
+        ClassGraphCache(tmp.resolve("reference"), CacheStamp(CacheStamp.FORMAT_VERSION, "a"), reference).scan(listOf(corpus))
         val bytes = checkNotNull(CacheFiles.read(cacheDir.listDirectoryEntries("*" + CacheFiles.CACHE_SUFFIX).single()))
         val rootKey = CachingReader.rootKey(corpus)
         val sizes = listOf("a", "b").mapNotNull {
-            (CacheCodec.decode(bytes, CacheStamp(1, it), rootKey) as? Decoded.Entries)?.entries?.size
+            (CacheCodec.decode(bytes, CacheStamp(CacheStamp.FORMAT_VERSION, it), rootKey) as? Decoded.Entries)?.entries?.size
         }
         assertEquals(listOf(reference.count), sizes)
         assertTrue(cacheDir.listDirectoryEntries("*" + CacheFiles.TEMP_SUFFIX).isEmpty(), cacheDir.listDirectoryEntries().map { it.name }.toString())
@@ -65,5 +65,6 @@ internal class TwoProcessCacheTest {
 
     private companion object {
         const val ROUNDS = 40
+        const val CLOCK_SHIFT_SECONDS = 3600
     }
 }

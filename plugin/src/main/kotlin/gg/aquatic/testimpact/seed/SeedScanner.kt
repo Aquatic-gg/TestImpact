@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.seed
 
 import gg.aquatic.testimpact.graph.ClassGraphScanner
 import gg.aquatic.testimpact.graph.ClassProblem
+import gg.aquatic.testimpact.graph.ScanBudget
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 import gg.aquatic.testimpact.seed.internal.ResourceTokens
 import gg.aquatic.testimpact.seed.internal.SeedEntry
@@ -15,7 +16,8 @@ import java.nio.file.Path
  * descriptor that cannot be read becomes a [ClassProblem] and the result is [SeedResult.Unknown], never partial.
  * Class roots supply classes and the resources beside them; resource roots supply resources only. Only descriptors
  * are read, other resources contribute their path; a path found in several roots becomes one resource holding the
- * union of its tokens. The result does not depend on the order of the roots.
+ * union of its tokens. The result does not depend on the order of the roots. Each root has its own budget of
+ * `maxRootBytes` read in total; a root over it is one problem and the result is Unknown.
  */
 internal object SeedScanner {
     const val DEFAULT_MAX_RESOURCE_BYTES: Int = 8 * 1024 * 1024
@@ -25,20 +27,27 @@ internal object SeedScanner {
         resourceRoots: List<Path>,
         maxClassBytes: Int = ClassGraphScanner.DEFAULT_MAX_CLASS_BYTES,
         maxResourceBytes: Int = DEFAULT_MAX_RESOURCE_BYTES,
+        maxRootBytes: Long = ScanBudget.DEFAULT_MAX_ROOT_BYTES,
     ): SeedResult {
         val classes = ArrayList<SeedFacts>()
         val resources = ArrayList<ResourceFacts>()
         val problems = ArrayList<ClassProblem>()
         for (root in classRoots) {
+            val budget = ScanBudget(maxRootBytes)
             SeedRoots.walk(root, problems) { entry ->
-                if (entry.isClass) readClass(entry, maxClassBytes, classes, problems)
-                else readResource(entry, maxResourceBytes, resources, problems)
+                if (budget.exceeded) return@walk
+                if (entry.isClass) readClass(entry, maxClassBytes, budget, classes, problems)
+                else readResource(entry, maxResourceBytes, budget, resources, problems)
             }
+            budget.problem(root)?.let(problems::add)
         }
         for (root in resourceRoots) {
+            val budget = ScanBudget(maxRootBytes)
             SeedRoots.walk(root, problems) { entry ->
-                if (!entry.isClass) readResource(entry, maxResourceBytes, resources, problems)
+                if (budget.exceeded) return@walk
+                if (!entry.isClass) readResource(entry, maxResourceBytes, budget, resources, problems)
             }
+            budget.problem(root)?.let(problems::add)
         }
         if (problems.isNotEmpty()) {
             return SeedResult.Unknown(problems.sortedWith(compareBy({ it.location }, { it.message })))
@@ -64,9 +73,17 @@ internal object SeedScanner {
             else ResourceFacts(path, same.flatMap { it.tokens }.distinct().sorted(), same.any { it.descriptor })
         }
 
-    private fun readClass(entry: SeedEntry, cap: Int, facts: MutableList<SeedFacts>, problems: MutableList<ClassProblem>) {
+    private fun readClass(
+        entry: SeedEntry,
+        cap: Int,
+        budget: ScanBudget,
+        facts: MutableList<SeedFacts>,
+        problems: MutableList<ClassProblem>,
+    ) {
         try {
             val bytes = entry.open().use { it.readNBytes(cap + 1) }
+            budget.charge(bytes.size)
+            if (budget.exceeded) return
             if (bytes.size > cap) {
                 problems.add(ClassProblem(entry.location, "class file larger than $cap bytes"))
                 return
@@ -81,13 +98,21 @@ internal object SeedScanner {
         }
     }
 
-    private fun readResource(entry: SeedEntry, cap: Int, resources: MutableList<ResourceFacts>, problems: MutableList<ClassProblem>) {
+    private fun readResource(
+        entry: SeedEntry,
+        cap: Int,
+        budget: ScanBudget,
+        resources: MutableList<ResourceFacts>,
+        problems: MutableList<ClassProblem>,
+    ) {
         if (!ResourceTokens.isDescriptor(entry.name)) {
             resources.add(ResourceFacts(entry.name, emptyList(), false))
             return
         }
         try {
             val bytes = entry.open().use { it.readNBytes(cap + 1) }
+            budget.charge(bytes.size)
+            if (budget.exceeded) return
             if (bytes.size > cap) {
                 problems.add(ClassProblem(entry.location, "descriptor larger than $cap bytes"))
                 return
