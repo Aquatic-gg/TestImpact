@@ -38,7 +38,7 @@ internal class ClassGraphCacheTest {
     }
 
     private fun cache(parser: CountingParser, stamp: CacheStamp = this.stamp, dir: Path = cacheDir) =
-        ClassGraphCache(dir, stamp, parser, logs::add)
+        ClassGraphCache(dir, stamp, parser, logs::add, now = { Instant.now().plus(Duration.ofHours(1)) })
 
     private fun cacheFile(): Path = cacheDir.listDirectoryEntries("*.bin").single()
 

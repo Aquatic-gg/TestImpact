@@ -4,16 +4,19 @@ import gg.aquatic.testimpact.cache.internal.CacheCodec
 import gg.aquatic.testimpact.cache.internal.Decoded
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ConstantField
+import gg.aquatic.testimpact.graph.EntryStat
 import gg.aquatic.testimpact.graph.FixtureClasses
 import gg.aquatic.testimpact.graph.ReachScope
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.lang.reflect.Modifier
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Random
 import java.util.zip.CRC32C
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -136,6 +139,7 @@ internal class CacheCodecTest {
         fun fields(type: Class<*>) = type.declaredFields.count { !Modifier.isStatic(it.modifiers) }
         assertEquals(11, fields(ClassFacts::class.java), "ClassFacts changed: extend CacheCodec and bump FORMAT_VERSION")
         assertEquals(4, fields(ConstantField::class.java), "ConstantField changed: extend CacheCodec and bump FORMAT_VERSION")
+        assertEquals(9, fields(EntryStat::class.java), "EntryStat changed: extend CacheCodec and bump FORMAT_VERSION")
         assertEquals(
             listOf("FILE", "PACKAGE", "ALL"),
             ReachScope.entries.map { it.name },
@@ -155,6 +159,59 @@ internal class CacheCodecTest {
         }
         val decoded = assertIs<Decoded.Entries>(decode(CacheCodec.encode(stamp, root, entries)))
         assertEquals(entries, decoded.entries)
+    }
+
+    private fun stat(name: String, size: Long = 10, crc: Long = EntryStat.NONE) =
+        EntryStat(name, size, 1_700_000_000_123_456_789L, 1_700_000_000_223_456_789L, EntryStat.NONE, 7L, 99L, EntryStat.NONE, crc)
+
+    private fun statsFor(entries: Map<ContentKey, ClassFacts>): Map<String, StatEntry> {
+        val keys = entries.keys.toList()
+        return mapOf(
+            "p/B.class" to StatEntry(stat("p/B.class", crc = 5), keys[1]),
+            "p/A.class" to StatEntry(stat("p/A.class"), keys[0]),
+        )
+    }
+
+    private fun resealed(bytes: ByteArray, edit: (ByteBuffer, Int) -> Unit): ByteArray {
+        val body = bytes.copyOf(bytes.size - 4)
+        edit(ByteBuffer.wrap(body), body.size)
+        return sealed(body)
+    }
+
+    @Test
+    fun `stats round trip and encode deterministically`() {
+        val entries = corpus()
+        val stats = statsFor(entries)
+        val bytes = CacheCodec.encode(stamp, root, entries, stats)
+        val decoded = assertIs<Decoded.Entries>(decode(bytes))
+        assertEquals(entries, decoded.entries)
+        assertEquals(stats, decoded.stats)
+        val reversed = LinkedHashMap<String, StatEntry>().apply { stats.entries.reversed().forEach { put(it.key, it.value) } }
+        assertTrue(bytes.contentEquals(CacheCodec.encode(stamp, root, entries, reversed)))
+    }
+
+    @Test
+    fun `a stat of content that is not an entry cannot be encoded`() {
+        val entries = corpus()
+        val orphan = mapOf("p/A.class" to StatEntry(stat("p/A.class"), key("missing")))
+        assertFailsWith<IllegalArgumentException> { CacheCodec.encode(stamp, root, entries, orphan) }
+    }
+
+    @Test
+    fun `hostile stats sections are rejected`() {
+        val entries = corpus()
+        val stats = statsFor(entries)
+        val bytes = CacheCodec.encode(stamp, root, entries, stats)
+        val record = 4 + 8 * Long.SIZE_BYTES + 4
+
+        assertRejected(decode(resealed(bytes) { b, end -> b.putInt(end - record + 4 + 8 * Long.SIZE_BYTES, entries.size) }), "out of range")
+        assertRejected(decode(resealed(bytes) { b, end -> b.putInt(end - record + 4 + 8 * Long.SIZE_BYTES, -1) }), "out of range")
+        assertRejected(decode(resealed(bytes) { b, end -> b.putInt(end - record, 100_000) }), "out of range")
+        assertRejected(decode(resealed(bytes) { b, end -> b.putLong(end - record + 4, -1) }), "negative")
+        assertRejected(decode(resealed(bytes) { b, end -> b.putInt(end - record, b.getInt(end - 2 * record)) }), "duplicate")
+
+        val none = CacheCodec.encode(stamp, root, entries)
+        assertRejected(decode(resealed(none) { b, end -> b.putInt(end - 4, Int.MAX_VALUE) }), "exceeds")
     }
 
     @Test

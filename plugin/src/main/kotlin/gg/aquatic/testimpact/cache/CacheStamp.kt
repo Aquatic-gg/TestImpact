@@ -5,8 +5,8 @@ import java.util.Properties
 /** What a cache file must have been written by to be trusted: the layout of the file and the plugin that parsed. */
 internal data class CacheStamp(val formatVersion: Int, val pluginVersion: String) {
     companion object {
-        /** Bump whenever `ClassFacts`, `ConstantField` or the output of the class file reader changes. */
-        const val FORMAT_VERSION: Int = 1
+        /** Bump whenever `ClassFacts`, `ConstantField`, `EntryStat`, the stats section or the output of the class file reader changes. */
+        const val FORMAT_VERSION: Int = 2
 
         private const val RESOURCE = "gg/aquatic/testimpact/plugin.properties"
         private const val UNKNOWN = "unknown"
