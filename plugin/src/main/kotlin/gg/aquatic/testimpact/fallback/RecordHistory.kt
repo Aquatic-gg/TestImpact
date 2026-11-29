@@ -13,7 +13,8 @@ import org.gradle.api.tasks.testing.Test
 /**
  * Runs after a Test task finished green and records that the task ran in full, which is what the history rules look
  * for. A task that was narrowed to a selection, or that the user restricted, leaves the record as it is. A red run
- * throws before this action, so it records nothing. It never fails the build.
+ * throws before this action, so it records nothing, unless the task has `ignoreFailures`: then the action runs and
+ * the marker is written (the red-run memory still keeps the failure). It never fails the build.
  */
 internal class RecordHistory(
     private val selection: Provider<RegularFile>,

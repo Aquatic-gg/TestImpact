@@ -62,7 +62,9 @@ class EscalationFunctionalTest {
         val repeat = run("test")
         assertContains(repeat.output, "Reusing configuration cache")
         // the marker now exists, so the repeat may follow the selection: it is green and owes nothing, but is no full run
+        assertEquals(TaskOutcome.SUCCESS, repeat.task(":test")?.outcome, repeat.output)
         val after = EscalationFixture.state(projectDir)
+        assertContains(after, "last-phase=partial")
         assertContains(after, "full-run-required=false")
         assertContains(after, "last-result=green")
         assertFalse(after.lines().any { it.startsWith("red=") }, after)

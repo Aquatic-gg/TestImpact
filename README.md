@@ -134,7 +134,7 @@ For every test task the plugin reads the compiled classes on the task's runtime 
 Known gaps:
 
 - A non-JVM file outside every `src/<set>/` tree and outside the build logic, for example a data file in a non-conventional directory next to `src`, is not seen as a change that matters.
-- With `ignoreFailures = true` on a test task, a failed full run still counts as a green one and writes the history marker.
+- With `ignoreFailures = true` on a test task, a failed full run still counts as a green one for the history marker and writes it. The red-run memory above still records the failure and keeps a full run owed.
 - Constants and inline function bodies of a project that is only a `compileOnly` dependency are folded into the class using them, so a change to them can be missed.
 - A resource folder another module adds outside the conventional layout (for example `srcDir("config")` in `:lib`) is not classified: a change there does not select the tests of `:app` that read the file from the `lib` jar, in the build and in the report alike.
 - Project outputs that a build step transforms into the Gradle user home are not scanned.
