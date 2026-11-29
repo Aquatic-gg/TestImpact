@@ -342,7 +342,7 @@ The project must be a git repository with a Gradle wrapper, and the build of its
 
 ### A large Kotlin project
 
-One run on a large multi-module Kotlin project of the same family, 3 mutants per kind, seed 1, took about 30 minutes: 18 mutants, of which 2 did not compile (stillborn), 5 were not noticed by any test (survived) and 11 failed a test (killed). All 11 were caught: recall 100 %, 0 escaped, 0 filter mismatches. Precision was 0.5 % and the saving 65.1 % over the mutants that compiled. The saving per kind:
+One run on a large multi-module Kotlin project of the same family, 3 mutants per kind, seed 1, took about 30 minutes: 18 mutants, of which 2 did not compile (stillborn), 5 were not noticed by any test (survived) and 11 failed a test (killed). All 11 were caught: recall 100 %, 0 escaped, 0 filter mismatches. Precision was 0.5 % and the saving 65.1 % over the mutants that compiled. This run is from before the harness recorded a full run in `auto` mode ahead of the mutants, so a mutant may have run in full only because the project had no run history yet; read the saving as a lower bound. The saving per kind:
 
 | Kind | Saving |
 | --- | --- |

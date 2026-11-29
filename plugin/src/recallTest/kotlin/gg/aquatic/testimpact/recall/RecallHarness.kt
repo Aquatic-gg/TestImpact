@@ -129,6 +129,6 @@ internal class RecallHarness(
 
     private companion object {
         const val FIRST_RUN = "first-run"
-        val SKIPPED =setOf(".git", ".gradle", "build", "node_modules", "out", ".idea")
+        val SKIPPED = setOf(".git", ".gradle", "build", "node_modules", "out", ".idea")
     }
 }

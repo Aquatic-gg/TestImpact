@@ -29,7 +29,7 @@ class CorpusRecallTest {
             CorpusFixture.writeReport("recall-corpus", text, report.json())
 
             val total = run.score.total
-            assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree:\n$text")
+            assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree, or a harness fault was recorded:\n$text")
             assertTrue(!run.partial && run.measured == run.planned, "the corpus run stopped early:\n$text")
             assertTrue(total.mutants in 35..60, "the corpus should offer 35 to 60 mutants, got ${total.mutants}:\n$text")
             assertEquals(0, total.escaped, "escaped mutants:\n$text")
