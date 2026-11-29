@@ -270,6 +270,21 @@ To measure another project, pass a path to its root (a relative path is taken fr
 
 The project must be a git repository with a Gradle wrapper, and the build of its unmodified HEAD must compile and run tests; otherwise the run stops up front with exit code 2 and a message, instead of reporting every mutant as surviving. It is cloned into a throw-away work tree and never changed in place. For such a run the output is aggregate only: counts and ratios per mutant kind, with no file names, class names or mutant locations and no rerun command, so that the result can be shared without disclosing the project.
 
+### A large Kotlin project
+
+One run on a large multi-module Kotlin project of the same family, 3 mutants per kind, seed 1, took about 30 minutes: 18 mutants, of which 2 did not compile (stillborn), 5 were not noticed by any test (survived) and 11 failed a test (killed). All 11 were caught: recall 100 %, 0 escaped, 0 filter mismatches. Precision was 0.5 % and the saving 65.1 % over the mutants that compiled. The saving per kind:
+
+| Kind | Saving |
+| --- | --- |
+| `negate_condition` | 73.2 % |
+| `return_default` | 71.9 % |
+| `remove_call` | 65.0 % |
+| `change_constant` | 89.9 % |
+| `change_inherited` | 71.0 % |
+| `change_resource` | 0.4 % |
+
+10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refuses could not be read (`graph-unknown`), and 1 because a changed resource file is not mapped to any class (`change-not-mapped`). The recall is safe, but the saving on such a project is far below the bundled corpus.
+
 ## Build
 
 ```
