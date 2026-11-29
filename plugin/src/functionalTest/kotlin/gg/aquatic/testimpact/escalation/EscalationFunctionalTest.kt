@@ -40,6 +40,7 @@ class EscalationFunctionalTest {
         assertContains(state, "full-run-required=true")
         assertContains(state, "red=app.CalcTest")
         assertFalse(state.contains("red=app.OtherTest"), state)
+        assertFalse(Files.exists(historyMarker()), "a red run must not record the history marker")
 
         val again = runAndFail("-PtestImpact=full", "test")
         assertContains(again.output, "Reusing configuration cache")
@@ -56,10 +57,15 @@ class EscalationFunctionalTest {
         assertTrue(EscalationFixture.hasReport(projectDir, "app.CalcTest"))
         assertTrue(EscalationFixture.hasReport(projectDir, "app.OtherTest"))
         assertVerdict(EscalationFixture.state(projectDir))
+        assertTrue(Files.exists(historyMarker()), "the green full run after the quick phase must record the history marker")
 
         val repeat = run("test")
         assertContains(repeat.output, "Reusing configuration cache")
-        assertVerdict(EscalationFixture.state(projectDir))
+        // the marker now exists, so the repeat may follow the selection: it is green and owes nothing, but is no full run
+        val after = EscalationFixture.state(projectDir)
+        assertContains(after, "full-run-required=false")
+        assertContains(after, "last-result=green")
+        assertFalse(after.lines().any { it.startsWith("red=") }, after)
     }
 
     @Test
@@ -313,6 +319,8 @@ class EscalationFunctionalTest {
         val repeat = run("-PtestImpact=off", "test")
         assertContains(repeat.output, "Reusing configuration cache")
     }
+
+    private fun historyMarker(): Path = projectDir.resolve("build/testimpact/history/test.properties")
 
     private fun assertVerdict(state: String) {
         assertContains(state, "full-run-required=false")
