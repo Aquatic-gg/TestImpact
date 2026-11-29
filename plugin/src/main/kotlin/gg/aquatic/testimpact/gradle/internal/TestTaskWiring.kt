@@ -1,6 +1,8 @@
 package gg.aquatic.testimpact.gradle.internal
 
 import gg.aquatic.testimpact.escalation.EscalationWiring
+import gg.aquatic.testimpact.fallback.FallbackCapture
+import gg.aquatic.testimpact.fallback.RecordHistory
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TestImpactExtension
@@ -93,6 +95,7 @@ internal object TestTaskWiring {
             test.onlyIf("TestImpact selected no test class", escalation?.spec(notEmpty, baseline) ?: notEmpty)
             test.doFirst(escalation?.action(apply, baseline) ?: apply)
             escalation?.configure(test, baseline)
+            test.doLast(RecordHistory(selection, selectionInputs, baseline, FallbackCapture.of(project, test)))
         }
     }
 
