@@ -225,6 +225,51 @@ Behaviour on these versions:
 
 Class files are analysed once and the result is cached in `build/testimpact/class-cache` under the build's settings directory, keyed by the content of each class file. A cache written by another plugin version, or a damaged file, is rebuilt without a warning. A cache file unused for 7 days is deleted. To clear the cache, delete that directory; a `clean` task of the root project does not necessarily remove it.
 
+## Recall
+
+A selection is only worth having if it never drops a test that would have failed. The recall harness measures that. It injects a small fault (a mutant) into a project, runs the whole test suite, and runs the selection for the same change. A mutant is caught when every test class that failed in the full run was also selected, and escaped when a failing class was left out.
+
+Mutant kinds:
+
+- `negate_condition`: flips a condition.
+- `return_default`: replaces a returned value with a default.
+- `remove_call`: deletes a call statement.
+- `change_constant`: changes a constant.
+- `change_inherited`: changes a member of an abstract base class or interface.
+- `change_resource`: changes a resource file.
+
+Outcomes of a mutant:
+
+- `CAUGHT`: the full run failed and the selection ran every failing class.
+- `ESCAPED`: the full run failed in a class the selection did not run.
+- `STILLBORN`: the mutated project did not compile; it takes no part in the ratios.
+- `FLAKY`: an escape whose failure did not reproduce on a second full run.
+
+A mutant that no test notices (`SURVIVED`), and one whose failure cannot be tied to a test class (`UNATTRIBUTED`), say nothing about the selection and are counted apart.
+
+Ratios, over the mutants that compile and were killed:
+
+- recall: caught divided by killed. The selection is safe when it is 100 %.
+- precision: the share of selected test classes that failed in the full run.
+- saving: the share of test classes the selection did not run.
+
+The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules with test fixtures, inheritance, constants, inline functions, a service provider and a resource) gives 38 mutants, recall 100 %, precision 41.7 % and saving 77.4 %. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
+
+```
+./gradlew :plugin:recallTest
+./gradlew :plugin:recall -Precall.seed=<seed>
+```
+
+The reports are in `plugin/build/reports/recall` (`recall-corpus.txt`, `recall-blind.txt` and a `.json` of each); the first lines of a report hold the seed and the exact command that repeats the run. `recall.perKind`, `recall.maxMutants` and `recall.budgetMinutes` bound a run. CI runs `:plugin:recallTest` on Linux and Windows and uploads the reports.
+
+To measure another project, pass a path to its root:
+
+```
+./gradlew :plugin:recall -Precall.project=<path>
+```
+
+The project must be a git repository; it is cloned into a throw-away work tree and never changed in place. For such a run the output is aggregate only: counts and ratios per mutant kind, with no file names, class names or mutant locations and no rerun command, so that the result can be shared without disclosing the project.
+
 ## Build
 
 ```
@@ -232,6 +277,14 @@ Class files are analysed once and the result is cached in `build/testimpact/clas
 ```
 
 `./gradlew build -Ptestimpact.testJava=21` runs the tests on another JDK (17 to 25; a newer JDK needs its Gradle floor added to `CompatMatrix` first).
+
+```
+./gradlew :plugin:recallTest
+./gradlew :plugin:recall -Precall.seed=20260101
+./gradlew :plugin:recall -Precall.project=<path>
+```
+
+The first runs the recall harness on the bundled corpus and its self-test (see [Recall](#recall)); the others re-run it with a seed or on another project.
 
 ## License
 
