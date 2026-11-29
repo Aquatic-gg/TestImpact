@@ -1,0 +1,118 @@
+package gg.aquatic.testimpact.recall
+
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.time.Duration
+
+/**
+ * Applies sampled mutants one at a time to the work tree at [project], measures each with the two builds of [runs] and scores
+ * them. The oracle is the full run; the selection under test must have run every class the oracle failed. Files are rewritten
+ * as raw bytes and always put back, so a mutant never leaks into the next one. [project] must be a throw-away work tree.
+ */
+internal class RecallHarness(
+    private val project: Path,
+    private val runs: BuildRuns,
+    private val seed: Long,
+    private val perKind: Int? = null,
+    private val maxMutants: Int? = null,
+    private val budget: Duration? = null,
+    private val nanoTime: () -> Long = System::nanoTime,
+) {
+
+    /** The mutants this run measures, in order: kinds take turns, so a cap or a budget still covers every kind. */
+    fun plan(): List<Mutant> {
+        val sampled = MutantSampler.sample(enumerate(), seed, perKind)
+        val byKind = sampled.groupBy { it.kind }.values.map { it.iterator() }
+        val ordered = buildList {
+            while (byKind.any { it.hasNext() }) byKind.forEach { if (it.hasNext()) add(it.next()) }
+        }
+        return if (maxMutants == null) ordered else ordered.take(maxMutants)
+    }
+
+    fun run(): RecallRun {
+        val started = nanoTime()
+        val planned = plan()
+        val baseline = runs.full()
+        check(baseline.compiled) { "The unmodified project does not compile, so no mutant can be measured" }
+        val baselineFailures = baseline.failing
+        val observations = mutableListOf<MutantObservation>()
+        val mismatches = mutableListOf<String>()
+        var partial = false
+        for (mutant in planned) {
+            if (budget != null && nanoTime() - started >= budget.toNanos()) {
+                partial = true
+                break
+            }
+            measure(mutant, baselineFailures, mismatches)?.let { observations += it }
+        }
+        return RecallRun(RecallScore.of(observations, baselineFailures), mismatches, partial, observations.size, planned.size)
+    }
+
+    private fun enumerate(): List<Mutant> {
+        val found = mutableListOf<Mutant>()
+        Files.walkFileTree(project, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
+                if (dir != project && dir.fileName.toString() in SKIPPED) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val relative = project.relativize(file).toString().replace('\\', '/')
+                if ("/$relative".contains("/src/")) {
+                    found.addAll(SourceMutator.enumerate(relative, String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)))
+                }
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+        return found
+    }
+
+    private fun measure(mutant: Mutant, baselineFailures: Set<String>, mismatches: MutableList<String>): MutantObservation? {
+        val file = project.resolve(mutant.path)
+        val original = Files.readAllBytes(file)
+        val mutated = SourceMutator.apply(String(original, StandardCharsets.ISO_8859_1), mutant) ?: return null
+        Files.write(file, mutated.toByteArray(StandardCharsets.ISO_8859_1))
+        try {
+            return observe(mutant, baselineFailures, mismatches)
+        } finally {
+            Files.write(file, original)
+        }
+    }
+
+    private fun observe(mutant: Mutant, baselineFailures: Set<String>, mismatches: MutableList<String>): MutantObservation {
+        val full = runs.full()
+        if (!full.compiled) return MutantObservation(mutant, compiled = false)
+        val selected = runs.selecting()
+        selected.problems.forEach { mismatches += "${mutant.id}: $it" }
+        val broken = full.failing - baselineFailures
+        val missed = broken - selected.executed
+        val holders = full.results.filterValues { result -> result.failing.any { it in broken } }.keys
+        val reproduced = missed.isEmpty() || (runs.full().failing - baselineFailures).any { it in missed }
+        val keys = full.results.keys + selected.results.keys + selected.records.keys
+        val candidates = keys.sumOf { key ->
+            selected.records[key]?.candidates ?: full.results[key]?.executed?.size ?: selected.results[key]?.executed?.size ?: 0
+        }
+        return MutantObservation(
+            mutant = mutant,
+            compiled = true,
+            failing = full.failing,
+            unattributed = full.inconclusive,
+            executed = selected.executed,
+            candidates = candidates,
+            fullFallback = holders.isNotEmpty() && holders.all { selected.records[it]?.isFull == true },
+            reproduced = reproduced,
+            detail = if (missed.isEmpty()) "" else holders.joinToString("; ") { task ->
+                "task $task: ${selected.records[task]?.describe() ?: "no selection record"}"
+            },
+        )
+    }
+
+    private companion object {
+        val SKIPPED = setOf(".git", ".gradle", "build", "node_modules", "out", ".idea")
+    }
+}
