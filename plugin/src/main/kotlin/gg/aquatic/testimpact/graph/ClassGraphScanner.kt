@@ -65,7 +65,7 @@ internal object ClassGraphScanner {
         facts: MutableList<ClassFacts>,
         problems: MutableList<ClassProblem>,
     ) {
-        val files = ArrayList<Pair<Path, String>>()
+        val files = ArrayList<WalkedFile>()
         try {
             val real = root.toRealPath()
             val linkProblem = "link inside a class directory is not followed"
@@ -85,7 +85,7 @@ internal object ClassGraphScanner {
                     when {
                         attrs.isSymbolicLink || attrs.isOther ->
                             if (isClassEntry(name) || Files.isDirectory(file)) problems.add(ClassProblem(file.toString(), linkProblem))
-                        attrs.isRegularFile && isClassEntry(name) -> files.add(file to name)
+                        attrs.isRegularFile && isClassEntry(name) -> files.add(WalkedFile(file, name, attrs))
                     }
                     return FileVisitResult.CONTINUE
                 }
@@ -97,9 +97,11 @@ internal object ClassGraphScanner {
             problems.add(ClassProblem(root.toString(), "cannot walk directory: ${describe(e)}"))
             return
         }
-        for ((path, _) in files.sortedBy { it.second }) {
+        for (walked in files.sortedBy { it.name }) {
             if (budget.exceeded) break
-            readClass(root, path.toString(), cap, reading, budget, facts, problems) { Files.newInputStream(path) }
+            val path = walked.path
+            val stat = if (reading.wantsStat) EntryStat.ofFile(walked.name, path, walked.attrs) else null
+            readClass(root, path.toString(), cap, reading, budget, facts, problems, stat) { Files.newInputStream(path) }
         }
     }
 
@@ -111,6 +113,7 @@ internal object ClassGraphScanner {
         facts: MutableList<ClassFacts>,
         problems: MutableList<ClassProblem>,
     ) {
+        val jarStat = if (reading.wantsStat) EntryStat.ofJar(root) else null
         try {
             ZipFile(root.toFile()).use { zip ->
                 val entries = zip.entries().asSequence()
@@ -119,7 +122,8 @@ internal object ClassGraphScanner {
                     .toList()
                 for (entry in entries) {
                     if (budget.exceeded) break
-                    readClass(root, "$root!/${entry.name}", cap, reading, budget, facts, problems) { zip.getInputStream(entry) }
+                    val stat = jarStat?.forJarEntry(entry)
+                    readClass(root, "$root!/${entry.name}", cap, reading, budget, facts, problems, stat) { zip.getInputStream(entry) }
                 }
             }
         } catch (e: ZipException) {
@@ -139,9 +143,18 @@ internal object ClassGraphScanner {
         budget: ScanBudget,
         facts: MutableList<ClassFacts>,
         problems: MutableList<ClassProblem>,
+        stat: EntryStat?,
         open: () -> InputStream,
     ) {
         try {
+            if (stat != null && stat.size <= cap) {
+                val hit = reading.cached(root, stat, cap)
+                if (hit != null) {
+                    budget.charge(stat.size.toInt())
+                    if (!budget.exceeded) facts.add(hit)
+                    return
+                }
+            }
             val bytes = open().use { it.readNBytes(cap + 1) }
             budget.charge(bytes.size)
             if (budget.exceeded) return
@@ -149,7 +162,7 @@ internal object ClassGraphScanner {
                 problems.add(ClassProblem(location, "class file larger than $cap bytes"))
                 return
             }
-            facts.add(reading.read(root, bytes))
+            facts.add(reading.read(root, bytes, stat))
         } catch (e: MalformedClassException) {
             problems.add(ClassProblem(location, "malformed class: ${describe(e)}"))
         } catch (e: IOException) {
@@ -158,6 +171,8 @@ internal object ClassGraphScanner {
             problems.add(ClassProblem(location, "unexpected failure: ${describe(e)}"))
         }
     }
+
+    private class WalkedFile(val path: Path, val name: String, val attrs: BasicFileAttributes)
 
     private fun isClassEntry(path: String): Boolean =
         path.endsWith(CLASS_SUFFIX) && path != MODULE_INFO && !path.startsWith(VERSIONS_PREFIX)

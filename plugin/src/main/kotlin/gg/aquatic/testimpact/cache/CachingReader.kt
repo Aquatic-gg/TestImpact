@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.cache
 
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ClassReading
+import gg.aquatic.testimpact.graph.EntryStat
 import java.nio.file.Path
 import java.security.MessageDigest
 
@@ -25,7 +26,7 @@ internal class CachingReader(
     private val digest = MessageDigest.getInstance("SHA-256")
     private val seen = HashMap<String, Seen>()
 
-    override fun read(root: Path, bytes: ByteArray): ClassFacts {
+    override fun read(root: Path, bytes: ByteArray, entry: EntryStat?): ClassFacts {
         val state = state(root)
         val key = ContentKey.of(digest.digest(bytes))
         state.facts[key]?.let { return it }
