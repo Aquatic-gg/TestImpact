@@ -253,7 +253,7 @@ Ratios, over the mutants that compile and were killed:
 - precision: the share of selected test classes that failed in the full run.
 - saving: the share of test classes the selection did not run, over every mutant that compiled (killed or not).
 
-The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules with test fixtures, inheritance, constants, inline functions, a service provider and a resource) gives 38 mutants, recall 100 %, precision 41.7 % and saving 77.4 %. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
+The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives 51 mutants, recall 100 %, precision 24.5 % and saving 75.5 %. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
 
 ```
 ./gradlew :plugin:recallTest
