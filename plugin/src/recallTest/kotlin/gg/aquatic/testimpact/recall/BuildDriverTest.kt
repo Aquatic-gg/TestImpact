@@ -1,7 +1,9 @@
 package gg.aquatic.testimpact.recall
 
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class BuildDriverTest {
 
@@ -19,6 +21,41 @@ class BuildDriverTest {
             "b:test" to TestResults(setOf("BTest"), emptySet()),
         )
         assertEquals(listOf("b:test"), BuildDriver.tasksWithoutVerdict(listOf("a:test", "b:test"), results))
+    }
+
+    @Test
+    fun `a project mapped to another directory keys its tasks by that directory`() {
+        val directories = BuildDriver.parseProjectDirectories("=\n:testkit=testing/testkit\n:a:b=a/b")
+        assertEquals("testing/testkit:test", BuildDriver.resultKey(":testkit:test", directories))
+        assertEquals("a/b:test", BuildDriver.resultKey(":a:b:test", directories))
+        assertEquals(":test", BuildDriver.resultKey(":test", directories))
+        assertEquals("other:test", BuildDriver.resultKey(":other:test", directories))
+    }
+
+    @Test
+    fun `the first line of gradle's explanation is kept per failed task`() {
+        val output = "\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':a:b:test'.\n> Process 'Gradle Test Executor 1' finished with non-zero exit value 1\n\n* Try:\n"
+        assertEquals(
+            mapOf(":a:b:test" to "Process 'Gradle Test Executor 1' finished with non-zero exit value 1"),
+            BuildDriver.failureReasons(output),
+        )
+        assertEquals(emptyMap(), BuildDriver.failureReasons("BUILD SUCCESSFUL"))
+    }
+
+    @Test
+    fun `a project without a wrapper is refused with a clear message`() {
+        val project = Files.createTempDirectory("recall-wrapper")
+        try {
+            val failure = kotlin.runCatching { BuildDriver.requireWrapper(project) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+            assertTrue(failure.message.orEmpty().contains("no Gradle wrapper"), failure.message)
+            val properties = project.resolve("gradle/wrapper/gradle-wrapper.properties")
+            Files.createDirectories(properties.parent)
+            Files.writeString(properties, "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.0-bin.zip\n")
+            assertEquals("https://services.gradle.org/distributions/gradle-9.0-bin.zip", BuildDriver.requireWrapper(project).toString())
+        } finally {
+            Workspace.deleteTree(project)
+        }
     }
 
     @Test

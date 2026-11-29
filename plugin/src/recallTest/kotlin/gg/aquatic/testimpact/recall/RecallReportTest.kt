@@ -49,6 +49,23 @@ class RecallReportTest {
     }
 
     @Test
+    fun `the rules behind full fallbacks are counted in both forms`() {
+        fun fallback(line: Int, vararg rules: String) = MutantObservation(
+            Mutant(MutantKind.REMOVE_CALL, "vault/src/main/kotlin/SecretLedger.kt", line),
+            compiled = true,
+            failing = setOf("vault.SecretLedgerTest"),
+            executed = setOf("vault.SecretLedgerTest"),
+            candidates = 1,
+            fullFallback = true,
+            fallbackRules = rules.toList(),
+        )
+        val rules = RecallReport(header, RecallScore.of(listOf(fallback(1, "wide-change"), fallback(2, "wide-change", "x")), emptySet()))
+        assertTrue("full-fallback rules: wide-change 2, x 1" in rules.text(aggregateOnly = true))
+        assertTrue("\"fallbackRules\":{\"wide-change\":2,\"x\":1}" in rules.json(aggregateOnly = true))
+        assertFalse("full-fallback rules" in report.text())
+    }
+
+    @Test
     fun `full text lists each escape with its reason`() {
         val text = report.text()
         assertTrue("escaped (1):" in text)

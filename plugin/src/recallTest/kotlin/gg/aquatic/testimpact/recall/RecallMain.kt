@@ -65,7 +65,7 @@ internal object RecallMain {
                 testKitDir = kit,
                 cacheDir = kit.resolve("cache"),
                 external = external,
-                distribution = if (external) BuildDriver.wrapperDistribution(workspace.root) else null,
+                distribution = if (external) BuildDriver.requireWrapper(workspace.root) else null,
                 injectedPlugin = if (external) BuildDriver.pluginUnderTest() else emptyList(),
             )
             val harness = RecallHarness(

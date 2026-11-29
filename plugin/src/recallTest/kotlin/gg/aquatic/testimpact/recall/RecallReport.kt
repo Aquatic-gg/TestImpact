@@ -15,6 +15,9 @@ internal class RecallReport(private val header: ReportHeader, private val score:
         appendLine()
         appendLine(metricsLine("total", score.total))
         score.perKind.forEach { (kind, metrics) -> appendLine(metricsLine(kind.name.lowercase(), metrics)) }
+        fallbackRules().takeIf { it.isNotEmpty() }?.let { rules ->
+            appendLine("full-fallback rules: ${rules.entries.joinToString(", ") { "${it.key} ${it.value}" }}")
+        }
         if (aggregateOnly) return@buildString
         appendLine()
         if (score.escaped.isEmpty()) {
@@ -22,6 +25,12 @@ internal class RecallReport(private val header: ReportHeader, private val score:
         } else {
             appendLine("escaped (${score.escaped.size}):")
             score.escaped.forEach { appendLine("  ${escapeLine(it)}") }
+        }
+        val fallbacks = score.results.filter { it.isKilled && it.observation.fullFallback }
+        if (fallbacks.isNotEmpty()) {
+            appendLine()
+            appendLine("full fallbacks (${fallbacks.size}):")
+            fallbacks.forEach { appendLine("  ${it.observation.mutant.kind} ${it.observation.fallbackNotes.joinToString("; ")}") }
         }
     }
 
@@ -36,6 +45,9 @@ internal class RecallReport(private val header: ReportHeader, private val score:
         append("\"total\":${metricsJson(score.total)},")
         append("\"kinds\":{")
         append(score.perKind.entries.joinToString(",") { (kind, metrics) -> "${quote(kind.name)}:${metricsJson(metrics)}" })
+        append("},")
+        append("\"fallbackRules\":{")
+        append(fallbackRules().entries.joinToString(",") { "${quote(it.key)}:${it.value}" })
         append("}")
         if (!aggregateOnly) {
             append(",\"escaped\":[")
@@ -44,6 +56,11 @@ internal class RecallReport(private val header: ReportHeader, private val score:
         }
         append("}")
     }
+
+    private fun fallbackRules(): Map<String, Int> = score.results
+        .filter { it.isKilled && it.observation.fullFallback }
+        .flatMap { it.observation.fallbackRules.distinct() }
+        .groupingBy { it }.eachCount().toSortedMap()
 
     private fun metricsLine(label: String, m: KindMetrics): String =
         "$label: mutants ${m.mutants}, stillborn ${m.stillborn}, survived ${m.survived}, unattributed ${m.unattributed}, " +

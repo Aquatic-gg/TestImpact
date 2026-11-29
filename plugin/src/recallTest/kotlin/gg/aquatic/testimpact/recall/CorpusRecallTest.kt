@@ -21,7 +21,7 @@ class CorpusRecallTest {
                 perKind = null,
                 treeSha = corpus.treeSha,
                 pluginVersion = CacheStamp.current.pluginVersion,
-                rerunCommand = "./gradlew :plugin:recallTest",
+                rerunCommand = "./gradlew :plugin:recall -Precall.seed=${CorpusFixture.SEED}",
                 partial = run.partial,
             )
             val report = RecallReport(header, run.score)

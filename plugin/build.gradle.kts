@@ -38,6 +38,10 @@ class RecallCorpusArgumentProvider(
     override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.recallCorpus=${directory.asFile.absolutePath}")
 }
 
+class ResolveAgainst(private val base: java.io.File) : Transformer<String, String> {
+    override fun transform(path: String): String = base.resolve(path).absolutePath
+}
+
 class RecallArgumentProvider(
     @get:Input @get:Optional val seed: Provider<String>,
     @get:Input @get:Optional val project: Provider<String>,
@@ -150,6 +154,8 @@ val recallUnit = tasks.register<Test>("recallUnit") {
     shouldRunAfter(tasks.test)
 }
 
+val startDirectory: java.io.File = gradle.startParameter.currentDir
+
 tasks.register<JavaExec>("recall") {
     description = "Measures recall by injecting faults into a corpus or into -Precall.project and comparing with real builds."
     group = "verification"
@@ -161,7 +167,7 @@ tasks.register<JavaExec>("recall") {
     argumentProviders.add(
         RecallArgumentProvider(
             providers.gradleProperty("recall.seed"),
-            providers.gradleProperty("recall.project").map { gradle.startParameter.currentDir.resolve(it).absolutePath },
+            providers.gradleProperty("recall.project").map(ResolveAgainst(startDirectory)),
             providers.gradleProperty("recall.perKind"),
             providers.gradleProperty("recall.maxMutants"),
             providers.gradleProperty("recall.budgetMinutes"),

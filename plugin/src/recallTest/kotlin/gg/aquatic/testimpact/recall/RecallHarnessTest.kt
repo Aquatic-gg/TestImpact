@@ -185,6 +185,19 @@ class RecallHarnessTest {
             override fun selecting() = SelectedRun(emptyMap(), emptyMap())
         }
         val failure = kotlin.runCatching { harness(runs).run() }.exceptionOrNull()
-        assertTrue(failure is IllegalStateException)
+        assertTrue(failure is IllegalArgumentException)
+    }
+
+    @Test
+    fun `an unmodified project whose tests did not run or have no verdict stops the run`() {
+        for (baseline in listOf(FullRun(true, emptyMap()), FullRun(true, mapOf("m:test" to TestResults(setOf("ATest"), emptySet())), inconclusive = true))) {
+            val runs = object : BuildRuns {
+                override fun full() = baseline
+                override fun selecting() = SelectedRun(emptyMap(), emptyMap())
+            }
+            val failure = kotlin.runCatching { harness(runs).run() }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException, "baseline $baseline")
+            assertTrue(failure.message.orEmpty().startsWith("The build of the unmodified project"), failure.message)
+        }
     }
 }

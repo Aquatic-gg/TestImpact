@@ -38,7 +38,7 @@ internal class RecallHarness(
         val started = nanoTime()
         val planned = plan()
         val baseline = runs.full()
-        check(baseline.compiled) { "The unmodified project does not compile, so no mutant can be measured" }
+        requireGreen(baseline)
         val baselineFailures = baseline.failing
         val observations = mutableListOf<MutantObservation>()
         val mismatches = mutableListOf<String>()
@@ -51,6 +51,15 @@ internal class RecallHarness(
             measure(mutant, baselineFailures, mismatches)?.let { observations += it }
         }
         return RecallRun(RecallScore.of(observations, baselineFailures), mismatches, partial, observations.size, planned.size)
+    }
+
+    /** A build of the unmutated tree that cannot run its tests would make every mutant look like it survived. */
+    private fun requireGreen(baseline: FullRun) {
+        require(baseline.compiled) { "The unmodified project does not compile, so no mutant can be measured" }
+        require(!baseline.inconclusive) {
+            "The build of the unmodified project failed or timed out without a test verdict, so no mutant can be measured"
+        }
+        require(baseline.results.isNotEmpty()) { "The build of the unmodified project ran no tests, so no mutant can be measured" }
     }
 
     private fun enumerate(): List<Mutant> {
@@ -92,6 +101,7 @@ internal class RecallHarness(
         val broken = full.failing - baselineFailures
         val missed = broken - selected.executed
         val holders = full.results.filterValues { result -> result.failing.any { it in broken } }.keys
+        val fallbacks = holders.mapNotNull { selected.records[it] }.filter { it.isFull }
         val reproduced = missed.isEmpty() || (runs.full().failing - baselineFailures).any { it in missed }
         val keys = full.results.keys + selected.results.keys + selected.records.keys
         val candidates = keys.sumOf { key ->
@@ -106,6 +116,8 @@ internal class RecallHarness(
             candidates = candidates,
             fullFallback = holders.isNotEmpty() && holders.all { selected.records[it]?.isFull == true },
             reproduced = reproduced,
+            fallbackRules = fallbacks.map { it.fullRule ?: "none" }.sorted(),
+            fallbackNotes = fallbacks.map { "${it.fullRule ?: "none"}: ${it.fullDetail.orEmpty()}" },
             detail = if (missed.isEmpty()) "" else holders.joinToString("; ") { task ->
                 "task $task: ${selected.records[task]?.describe() ?: "no selection record"}"
             },

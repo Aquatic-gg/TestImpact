@@ -32,6 +32,7 @@ internal class BuildDriver(
     private val testTimeoutMinutes: Int = 10,
     private val buildBudgetMinutes: Int = 30,
 ) : BuildRuns {
+    private val projectDirectories: Path = testKitDir.resolve("recall-projects.txt")
     private val initScript: Path = writeInitScript(cacheDir)
 
     override fun full(): FullRun {
@@ -58,12 +59,19 @@ internal class BuildDriver(
             if (extra.isNotEmpty()) problems += "$key ran ${extra.size} class(es) its selection file does not list"
         }
         for (task in tasksWithoutVerdict(execution.failedTestTasks, results)) {
-            problems += "$task failed without a failing test"
+            val why = execution.reasons[task]?.let { ": $it" }.orEmpty()
+            val record = records[task]?.let { ", ${it.describe()}" }.orEmpty()
+            problems += "$task failed without a failing test$why$record"
         }
         return SelectedRun(results, records, problems)
     }
 
-    private class Execution(val failedTestTasks: List<String>, val compileFailed: Boolean, val overBudget: Boolean)
+    private class Execution(
+        val failedTestTasks: List<String>,
+        val compileFailed: Boolean,
+        val overBudget: Boolean,
+        val reasons: Map<String, String>,
+    )
 
     private fun execute(mode: String): Execution {
         val arguments = listOf(
@@ -84,8 +92,13 @@ internal class BuildDriver(
         val failedTasks = result.tasks.filter { it.outcome == TaskOutcome.FAILED }.map { it.path }
         val compileFailed = failedTasks.any { it.substringAfterLast(':').startsWith("compile") }
         val failedTests = failedTasks.filter { it.substringAfterLast(':').contains("test", ignoreCase = true) }
-        return Execution(failedTests.map(::resultKey), compileFailed, minutes >= buildBudgetMinutes)
+        val directories = readProjectDirectories()
+        val reasons = failureReasons(result.output).mapKeys { resultKey(it.key, directories) }
+        return Execution(failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons)
     }
+
+    private fun readProjectDirectories(): Map<String, String> =
+        if (Files.isRegularFile(projectDirectories)) parseProjectDirectories(Files.readString(projectDirectories)) else emptyMap()
 
     private fun buildDirectories(): List<Path> {
         val found = mutableListOf<Path>()
@@ -170,6 +183,7 @@ internal class BuildDriver(
             changed = detail?.changedFiles?.size,
             selected = detail?.selected?.size,
             candidates = detail?.candidateCount,
+            fullDetail = detail?.fullDetail,
         )
     }
 
@@ -191,6 +205,15 @@ internal class BuildDriver(
             |            enabled = true
             |            directory = new File('${quote(cacheDir.toAbsolutePath().toString())}')
             |        }
+            |    }
+            |}
+            |
+            |gradle.projectsLoaded { g ->
+            |    if (g.parent == null) {
+            |        def base = g.rootProject.projectDir.toPath()
+            |        new File('${quote(projectDirectories.toAbsolutePath().toString())}').text = g.rootProject.allprojects.collect { p ->
+            |            (p.path == ':' ? '' : p.path) + '=' + base.relativize(p.projectDir.toPath()).toString().replace('\\', '/')
+            |        }.join('\n')
             |    }
             |}
             |
@@ -219,11 +242,23 @@ internal class BuildDriver(
         private const val RESULTS = "test-results"
         private const val SELECTION = "testimpact/selection"
         private const val NANOS_PER_MINUTE = 60_000_000_000L
+        private const val MAX_REASON = 200
         private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")
 
-        /** The key a task's reports carry in the results map: module directory and task name, from a Gradle path like `:a:b:test`. */
-        fun resultKey(taskPath: String): String =
-            taskPath.substringBeforeLast(':').removePrefix(":").replace(':', '/') + ":" + taskPath.substringAfterLast(':')
+        /**
+         * The key a task's reports carry in the results map: module directory and task name, from a Gradle path like `:a:b:test`.
+         * A project whose directory differs from its path (a custom `projectDir`) is found in [directories], path to directory.
+         */
+        fun resultKey(taskPath: String, directories: Map<String, String> = emptyMap()): String {
+            val project = taskPath.substringBeforeLast(':')
+            val directory = directories[project] ?: project.removePrefix(":").replace(':', '/')
+            return directory + ":" + taskPath.substringAfterLast(':')
+        }
+
+        /** Parses the `path=directory` lines the init script writes; the root project has an empty path and directory. */
+        fun parseProjectDirectories(text: String): Map<String, String> = text.lineSequence()
+            .filter { '=' in it }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
 
         /**
          * Failed test tasks that reported no failing test class, whatever the other tasks did: a timeout or crash leaves no
@@ -232,6 +267,20 @@ internal class BuildDriver(
         fun tasksWithoutVerdict(failedTestTasks: List<String>, results: Map<String, TestResults>): List<String> =
             failedTestTasks.filter { results[it]?.failing.isNullOrEmpty() }
 
+        private val FAILED_TASK = Regex("^Execution failed for task '([^']+)'\\.\\s*$")
+
+        /** The first line of Gradle's explanation for each failed task of [output], keyed by task path. */
+        fun failureReasons(output: String): Map<String, String> {
+            val lines = output.lines()
+            val reasons = linkedMapOf<String, String>()
+            for ((index, line) in lines.withIndex()) {
+                val task = FAILED_TASK.matchEntire(line.trimEnd())?.groupValues?.get(1) ?: continue
+                val reason = lines.drop(index + 1).firstOrNull { it.isNotBlank() }?.trim()?.removePrefix("> ") ?: continue
+                reasons.putIfAbsent(task, reason.take(MAX_REASON))
+            }
+            return reasons
+        }
+
         /** The classpath of the plugin under test, as the `java-gradle-plugin` test metadata lists it. */
         fun pluginUnderTest(): List<File> {
             val stream = BuildDriver::class.java.classLoader.getResourceAsStream("plugin-under-test-metadata.properties")
@@ -239,6 +288,11 @@ internal class BuildDriver(
             val properties = stream.use { Properties().apply { load(it) } }
             return properties.getProperty("implementation-classpath").orEmpty()
                 .split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
+        }
+
+        /** The Gradle distribution the project's wrapper names; a project without a usable wrapper cannot be measured. */
+        fun requireWrapper(project: Path): URI = requireNotNull(wrapperDistribution(project)) {
+            "The project has no Gradle wrapper (gradle/wrapper/gradle-wrapper.properties with a distributionUrl), so its own build cannot be reproduced"
         }
 
         /** The Gradle distribution the project's wrapper names, or null when it has none. */
