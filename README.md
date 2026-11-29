@@ -102,7 +102,7 @@ For every test task the plugin reads the compiled classes on the task's runtime 
 - Links that bytecode cannot show are followed too: a class name in a string constant or a scanned resource, a `META-INF/services` file, and the classes of a listed `dynamicPackages` package. The record of a selected test in the result file of the task (`build/testimpact/selection/<task>.txt`) names the kind of link it went through; the console line does not print it.
 - Test classes matching `alwaysRun` are selected in every automatic run, also when nothing changed.
 - JUnit 4, JUnit Jupiter, the Vintage engine and Kotest are supported. A global extension or listener registration, or a Kotest project or package config (also through a base class), that a change reaches selects every test of the task.
-- The result is "unknown", and the whole task runs, when the change cannot be mapped to classes (build logic, resources, unresolved sources, a changed source file that declares no classes such as `package-info.java`, unknown change detection), when the framework is TestNG or another runner, when a JUnit Platform engine is missing or not one of the supported ones, or when a class file or service file cannot be read.
+- The result is "unknown", and the whole task runs, when the change cannot be mapped to classes (build logic, resources, unresolved sources, a changed source file that declares no classes such as `package-info.java`, unknown change detection), when the framework is TestNG or another runner, when a JUnit Platform engine is missing or not one of the supported ones, or when a class file or service file cannot be read. A class file over 64 MiB, a resource over 8 MiB, or more than 512 MiB read from one classpath root also make it unknown.
 
 Known gaps:
 
@@ -229,7 +229,7 @@ An unchanged class file is not even read. Next to the content key the cache reco
 
 A stat is recorded only for a file last modified or changed more than 3 seconds before the scan started, which covers coarse timestamp granularity (FAT keeps 2 seconds) and files being written while the scan runs. A file system that reports no change time is trusted only when the modification time has a sub-second part, so a whole-second timestamp is always read again. Entry names that occur twice in one jar are always read.
 
-Residual risks: where the platform has no change time (for example Windows), a tool that rewrites a file with different content of the same size and then restores the old modification time to the exact sub-second value is not noticed; the same holds on a remote file system whose clock runs more than 3 seconds behind the build machine. To rule this out, clear the cache directory.
+Residual risks: where the platform has no change time (for example Windows), a tool that rewrites a file with different content of the same size and then restores the old modification time to the exact sub-second value is not noticed; the same holds on a remote file system whose clock runs more than 3 seconds behind the build machine, and on a network file system whose client caches attributes (NFS `actimeo`) a file edited from another client may still show its old stat for that time. To rule this out, clear the cache directory.
 
 The first build after this format change (cache format 2) ignores the old files and fills the cache once more.
 

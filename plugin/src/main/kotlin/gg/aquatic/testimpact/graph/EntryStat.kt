@@ -53,15 +53,15 @@ internal data class EntryStat(
         fun ofJar(jar: Path): EntryStat? =
             try {
                 val name = jar.toString()
-                if (hasUnixView) unix(name, jar) else basic(name, Files.readAttributes(jar, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS))
+                if (hasUnixView) unix(name, jar, emptyArray()) else basic(name, Files.readAttributes(jar, BasicFileAttributes::class.java))
             } catch (_: IOException) {
                 null
             } catch (_: UnsupportedOperationException) {
                 null
             }
 
-        private fun unix(name: String, file: Path): EntryStat? {
-            val a = Files.readAttributes(file, UNIX_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS)
+        private fun unix(name: String, file: Path, options: Array<LinkOption> = arrayOf(LinkOption.NOFOLLOW_LINKS)): EntryStat? {
+            val a = Files.readAttributes(file, UNIX_ATTRIBUTES, *options)
             val size = (a["size"] as? Long) ?: return null
             val mtime = (a["lastModifiedTime"] as? FileTime) ?: return null
             return EntryStat(

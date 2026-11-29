@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicReference
  * start by a safety margin (see StatTrust), and the scan start is taken once per scan from [now]. With
  * [statPrefilter] off every file is read and hashed. Residual risk: an edit that keeps size and modification time
  * and leaves no change time to compare (platforms without a unix view) is not noticed until the file changes
- * otherwise.
+ * otherwise; likewise a network file system client may serve a stale stat within its attribute cache time (NFS
+ * actimeo) after an edit from another client.
  * Concurrent writers (other scans, other processes) race on whole files; the last one wins and a lost update only
  * costs a re-parse.
  */

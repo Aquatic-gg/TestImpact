@@ -413,6 +413,55 @@ internal class ClassGraphCacheTest {
     }
 
     @Test
+    fun `a jar entry whose declared size is not the size read is never trusted`() {
+        prepare()
+        val jar = tmp.resolve("lying.jar")
+        JarOutputStream(Files.newOutputStream(jar)).use { out ->
+            out.putNextEntry(JarEntry("k/Only.class"))
+            out.write(Files.readAllBytes(classFiles(corpus).first()))
+            out.closeEntry()
+        }
+        val raw = Files.readAllBytes(jar)
+        val real = ClassGraphScanner.scan(listOf(jar))
+        assertIs<ClassGraphResult.Known>(real)
+        val central = byteArrayOf(0x50, 0x4b, 0x01, 0x02)
+        val at = (0..raw.size - central.size).first { index -> central.indices.all { raw[index + it] == central[it] } }
+        raw[at + 24] = 10
+        raw[at + 25] = 0
+        raw[at + 26] = 0
+        raw[at + 27] = 0
+        jar.writeBytes(raw)
+        val limit = 16L
+        val cold = ClassGraphScanner.scan(listOf(jar), maxRootBytes = limit)
+        assertIs<ClassGraphResult.Unknown>(cold)
+        assertIs<ClassGraphResult.Known>(cache(CountingParser()).scan(listOf(jar)))
+        assertTrue(statsOf(jar).isEmpty())
+        assertEquals(cold, cache(CountingParser()).scan(listOf(jar), maxRootBytes = limit))
+    }
+
+    @Test
+    fun `a symlinked jar is stat-ed through its target`() {
+        prepare()
+        val real = CacheCorpus.jar(corpus, tmp.resolve("real.jar"))
+        val link = tmp.resolve("linked.jar")
+        try {
+            Files.createSymbolicLink(link, real)
+        } catch (e: UnsupportedOperationException) {
+            assumeTrue(false, "the platform cannot create symbolic links here")
+        } catch (e: java.io.IOException) {
+            assumeTrue(false, "the platform cannot create symbolic links here")
+        }
+        val coldDigest = CountingDigest()
+        cache(CountingParser(), digest = coldDigest).scan(listOf(link))
+        val before = Files.getLastModifiedTime(real)
+        CacheCorpus.jar(corpus, real)
+        Files.setLastModifiedTime(real, FileTime.from(before.toInstant().plusSeconds(30)))
+        val rewritten = CountingDigest()
+        cache(CountingParser(), digest = rewritten).scan(listOf(link))
+        assertEquals(coldDigest.count, rewritten.count)
+    }
+
+    @Test
     fun `the stat of a deleted file is dropped`() {
         prepare()
         cache(CountingParser()).scan(listOf(corpus))

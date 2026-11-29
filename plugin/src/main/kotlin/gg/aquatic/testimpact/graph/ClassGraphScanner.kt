@@ -120,9 +120,10 @@ internal object ClassGraphScanner {
                     .filter { !it.isDirectory && isClassEntry(it.name) }
                     .sortedBy { it.name }
                     .toList()
+                val duplicated = entries.groupingBy { it.name }.eachCount().filter { it.value > 1 }.keys
                 for (entry in entries) {
                     if (budget.exceeded) break
-                    val stat = jarStat?.forJarEntry(entry)
+                    val stat = if (entry.name in duplicated) null else jarStat?.forJarEntry(entry)
                     readClass(root, "$root!/${entry.name}", cap, reading, budget, facts, problems, stat) { zip.getInputStream(entry) }
                 }
             }
