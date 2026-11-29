@@ -218,6 +218,62 @@ class ClassGraphScannerTest {
         unknown(ClassGraphScanner.scan(listOf(jar), maxClassBytes = bytes.size - 1))
     }
 
+    private val sampleBytes = sample.values.sumOf { it.size }.toLong()
+
+    @Test
+    fun directoryOverTheTotalBudgetIsOneProblemNamingTheRoot() {
+        val dir = writeDirectory(temp.resolve("budget"), sample)
+
+        val problems = unknown(ClassGraphScanner.scan(listOf(dir), maxRootBytes = sampleBytes - 1))
+
+        assertEquals(1, problems.size)
+        assertEquals(dir.toString(), problems.single().location)
+        assertTrue("total read budget" in problems.single().message)
+    }
+
+    @Test
+    fun jarOverTheTotalBudgetIsOneProblemNamingTheRoot() {
+        val jar = writeJar(temp.resolve("budget.jar"), sample)
+
+        val problems = unknown(ClassGraphScanner.scan(listOf(jar), maxRootBytes = sampleBytes - 1))
+
+        assertEquals(1, problems.size)
+        assertEquals(jar.toString(), problems.single().location)
+    }
+
+    @Test
+    fun rootsExactlyAtTheBudgetAreKnown() {
+        val dir = writeDirectory(temp.resolve("exact"), sample)
+        val jar = writeJar(temp.resolve("exact.jar"), sample)
+
+        assertEquals(3, known(ClassGraphScanner.scan(listOf(dir), maxRootBytes = sampleBytes)).classes.size)
+        assertEquals(3, known(ClassGraphScanner.scan(listOf(jar), maxRootBytes = sampleBytes)).classes.size)
+    }
+
+    @Test
+    fun theBudgetIsPerRootNotAcrossRoots() {
+        val first = writeDirectory(temp.resolve("first"), mapOf("p/A.class" to classFile("p/A")))
+        val second = writeJar(temp.resolve("second.jar"), mapOf("q/B.class" to classFile("q/B")))
+        val each = classFile("p/A").size.toLong()
+
+        val graph = known(ClassGraphScanner.scan(listOf(first, second), maxRootBytes = each + 1))
+
+        assertEquals(listOf("p.A", "q.B"), graph.classes)
+    }
+
+    @Test
+    fun oneRootOverTheBudgetMakesTheResultUnknownInAnyOrder() {
+        val small = writeDirectory(temp.resolve("small"), mapOf("p/A.class" to classFile("p/A")))
+        val big = writeJar(temp.resolve("big.jar"), sample)
+        val limit = classFile("p/A").size.toLong()
+
+        for (roots in listOf(listOf(small, big), listOf(big, small))) {
+            val problems = unknown(ClassGraphScanner.scan(roots, maxRootBytes = limit))
+
+            assertEquals(listOf(big.toString()), problems.map { it.location })
+        }
+    }
+
     @Test
     fun problemsAreSorted() {
         val dir = writeDirectory(

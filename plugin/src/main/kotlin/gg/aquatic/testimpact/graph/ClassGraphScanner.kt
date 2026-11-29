@@ -31,21 +31,25 @@ internal object ClassGraphScanner {
     /**
      * A root that does not exist contributes nothing; a class larger than [maxClassBytes] is a problem. The size
      * cap is checked before [reading] sees the bytes, and a [MalformedClassException] thrown by [reading] stays a
-     * problem of that class.
+     * problem of that class. Each root has its own budget of [maxRootBytes] read in total; a root over it is one
+     * problem and the result is Unknown.
      */
     fun scan(
         roots: List<Path>,
         maxClassBytes: Int = DEFAULT_MAX_CLASS_BYTES,
         reading: ClassReading = ClassReading.Direct,
+        maxRootBytes: Long = ScanBudget.DEFAULT_MAX_ROOT_BYTES,
     ): ClassGraphResult {
         val facts = ArrayList<ClassFacts>()
         val problems = ArrayList<ClassProblem>()
         for (root in roots) {
+            val budget = ScanBudget(maxRootBytes)
             when {
                 Files.notExists(root) -> Unit
-                Files.isDirectory(root) -> scanDirectory(root, maxClassBytes, reading, facts, problems)
-                else -> scanJar(root, maxClassBytes, reading, facts, problems)
+                Files.isDirectory(root) -> scanDirectory(root, maxClassBytes, reading, budget, facts, problems)
+                else -> scanJar(root, maxClassBytes, reading, budget, facts, problems)
             }
+            budget.problem(root)?.let(problems::add)
         }
         if (problems.isNotEmpty()) {
             return ClassGraphResult.Unknown(problems.sortedWith(compareBy({ it.location }, { it.message })))
@@ -57,6 +61,7 @@ internal object ClassGraphScanner {
         root: Path,
         cap: Int,
         reading: ClassReading,
+        budget: ScanBudget,
         facts: MutableList<ClassFacts>,
         problems: MutableList<ClassProblem>,
     ) {
@@ -93,7 +98,8 @@ internal object ClassGraphScanner {
             return
         }
         for ((path, _) in files.sortedBy { it.second }) {
-            readClass(root, path.toString(), cap, reading, facts, problems) { Files.newInputStream(path) }
+            if (budget.exceeded) break
+            readClass(root, path.toString(), cap, reading, budget, facts, problems) { Files.newInputStream(path) }
         }
     }
 
@@ -101,6 +107,7 @@ internal object ClassGraphScanner {
         root: Path,
         cap: Int,
         reading: ClassReading,
+        budget: ScanBudget,
         facts: MutableList<ClassFacts>,
         problems: MutableList<ClassProblem>,
     ) {
@@ -111,7 +118,8 @@ internal object ClassGraphScanner {
                     .sortedBy { it.name }
                     .toList()
                 for (entry in entries) {
-                    readClass(root, "$root!/${entry.name}", cap, reading, facts, problems) { zip.getInputStream(entry) }
+                    if (budget.exceeded) break
+                    readClass(root, "$root!/${entry.name}", cap, reading, budget, facts, problems) { zip.getInputStream(entry) }
                 }
             }
         } catch (e: ZipException) {
@@ -128,12 +136,15 @@ internal object ClassGraphScanner {
         location: String,
         cap: Int,
         reading: ClassReading,
+        budget: ScanBudget,
         facts: MutableList<ClassFacts>,
         problems: MutableList<ClassProblem>,
         open: () -> InputStream,
     ) {
         try {
             val bytes = open().use { it.readNBytes(cap + 1) }
+            budget.charge(bytes.size)
+            if (budget.exceeded) return
             if (bytes.size > cap) {
                 problems.add(ClassProblem(location, "class file larger than $cap bytes"))
                 return

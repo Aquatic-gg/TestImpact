@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.cache.internal.Decoded
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassGraphScanner
+import gg.aquatic.testimpact.graph.ScanBudget
 import gg.aquatic.testimpact.graph.internal.classfile.ClassFileReader
 import java.io.IOException
 import java.nio.file.Files
@@ -36,9 +37,13 @@ internal class ClassGraphCache(
     private val snapshots = ConcurrentHashMap<String, AtomicReference<RootEntries>>()
     private val housekept = AtomicBoolean(false)
 
-    fun scan(roots: List<Path>, maxClassBytes: Int = ClassGraphScanner.DEFAULT_MAX_CLASS_BYTES): ClassGraphResult {
+    fun scan(
+        roots: List<Path>,
+        maxClassBytes: Int = ClassGraphScanner.DEFAULT_MAX_CLASS_BYTES,
+        maxRootBytes: Long = ScanBudget.DEFAULT_MAX_ROOT_BYTES,
+    ): ClassGraphResult {
         val reader = CachingReader(::snapshot, parse)
-        val result = ClassGraphScanner.scan(roots, maxClassBytes, reader)
+        val result = ClassGraphScanner.scan(roots, maxClassBytes, reader, maxRootBytes)
         for (root in roots.distinctBy(CachingReader::rootKey)) {
             try {
                 persist(reader.result(root))

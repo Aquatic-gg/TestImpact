@@ -119,6 +119,59 @@ class SeedScannerTest {
         assertEquals(listOf(ResourceFacts("app.properties", listOf("p.A"), true)), inputs.resources)
     }
 
+    private val classOnly = mapOf("p/A.class" to classFile("p/A"), "p/B.class" to classFile("p/B"))
+    private val classBytes = classOnly.values.sumOf { it.size }.toLong()
+    private val descriptors = mapOf("a.properties" to "k=p.A".toByteArray(), "b.properties" to "k=p.B".toByteArray())
+    private val descriptorBytes = descriptors.values.sumOf { it.size }.toLong()
+
+    @Test
+    fun `class root over the total budget is one problem naming the root`() {
+        val dir = writeDirectory(temp.resolve("classes"), classOnly)
+        val jar = writeJar(temp.resolve("classes.jar"), classOnly)
+
+        for (root in listOf(dir, jar)) {
+            val problems = unknown(SeedScanner.scan(listOf(root), emptyList(), maxRootBytes = classBytes - 1))
+
+            assertEquals(listOf(root.toString()), problems.map { it.location })
+            assertTrue("total read budget" in problems.single().message)
+        }
+    }
+
+    @Test
+    fun `descriptor only resource root over the total budget is unknown`() {
+        val dir = writeDirectory(temp.resolve("res"), descriptors)
+
+        val problems = unknown(SeedScanner.scan(emptyList(), listOf(dir), maxRootBytes = descriptorBytes - 1))
+
+        assertEquals(listOf(dir.toString()), problems.map { it.location })
+    }
+
+    @Test
+    fun `roots exactly at the budget are known`() {
+        val classes = writeDirectory(temp.resolve("classes"), classOnly)
+        val resources = writeDirectory(temp.resolve("res"), descriptors)
+
+        val inputs = known(SeedScanner.scan(listOf(classes), listOf(resources), maxRootBytes = maxOf(classBytes, descriptorBytes)))
+
+        assertEquals(2, inputs.classes.size)
+        assertEquals(2, inputs.resources.size)
+    }
+
+    @Test
+    fun `the budget is per root and a root over it is unknown in any order`() {
+        val first = writeDirectory(temp.resolve("first"), mapOf("p/A.class" to classFile("p/A")))
+        val second = writeJar(temp.resolve("second.jar"), mapOf("q/B.class" to classFile("q/B")))
+        val big = writeDirectory(temp.resolve("big"), classOnly)
+        val each = classFile("p/A").size.toLong()
+
+        assertEquals(2, known(SeedScanner.scan(listOf(first, second), emptyList(), maxRootBytes = each + 1)).classes.size)
+        for (roots in listOf(listOf(first, big), listOf(big, first))) {
+            val problems = unknown(SeedScanner.scan(roots, emptyList(), maxRootBytes = each + 1))
+
+            assertEquals(listOf(big.toString()), problems.map { it.location })
+        }
+    }
+
     @Test
     fun `missing root contributes nothing`() {
         val inputs = known(SeedScanner.scan(listOf(temp.resolve("nope")), listOf(temp.resolve("none.jar"))))
