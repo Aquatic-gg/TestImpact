@@ -218,6 +218,132 @@ class ClassGraphScannerTest {
         unknown(ClassGraphScanner.scan(listOf(jar), maxClassBytes = bytes.size - 1))
     }
 
+    private val sampleBytes = sample.values.sumOf { it.size }.toLong()
+
+    @Test
+    fun directoryOverTheTotalBudgetIsOneProblemNamingTheRoot() {
+        val dir = writeDirectory(temp.resolve("budget"), sample)
+
+        val problems = unknown(ClassGraphScanner.scan(listOf(dir), maxRootBytes = sampleBytes - 1))
+
+        assertEquals(1, problems.size)
+        assertEquals(dir.toString(), problems.single().location)
+        assertTrue("total read budget" in problems.single().message)
+    }
+
+    @Test
+    fun jarOverTheTotalBudgetIsOneProblemNamingTheRoot() {
+        val jar = writeJar(temp.resolve("budget.jar"), sample)
+
+        val problems = unknown(ClassGraphScanner.scan(listOf(jar), maxRootBytes = sampleBytes - 1))
+
+        assertEquals(1, problems.size)
+        assertEquals(jar.toString(), problems.single().location)
+    }
+
+    @Test
+    fun rootsExactlyAtTheBudgetAreKnown() {
+        val dir = writeDirectory(temp.resolve("exact"), sample)
+        val jar = writeJar(temp.resolve("exact.jar"), sample)
+
+        assertEquals(3, known(ClassGraphScanner.scan(listOf(dir), maxRootBytes = sampleBytes)).classes.size)
+        assertEquals(3, known(ClassGraphScanner.scan(listOf(jar), maxRootBytes = sampleBytes)).classes.size)
+    }
+
+    @Test
+    fun theBudgetIsPerRootNotAcrossRoots() {
+        val first = writeDirectory(temp.resolve("first"), mapOf("p/A.class" to classFile("p/A")))
+        val second = writeJar(temp.resolve("second.jar"), mapOf("q/B.class" to classFile("q/B")))
+        val each = classFile("p/A").size.toLong()
+
+        val graph = known(ClassGraphScanner.scan(listOf(first, second), maxRootBytes = each + 1))
+
+        assertEquals(listOf("p.A", "q.B"), graph.classes)
+    }
+
+    @Test
+    fun oneRootOverTheBudgetMakesTheResultUnknownInAnyOrder() {
+        val small = writeDirectory(temp.resolve("small"), mapOf("p/A.class" to classFile("p/A")))
+        val big = writeJar(temp.resolve("big.jar"), sample)
+        val limit = classFile("p/A").size.toLong()
+
+        for (roots in listOf(listOf(small, big), listOf(big, small))) {
+            val problems = unknown(ClassGraphScanner.scan(roots, maxRootBytes = limit))
+
+            assertEquals(listOf(big.toString()), problems.map { it.location })
+        }
+    }
+
+    private class StatReading(private val serve: Boolean) : ClassReading {
+        val stats = ArrayList<EntryStat?>()
+        var reads = 0
+        var cachedCalls = 0
+        private var served: ClassFacts? = null
+
+        override val wantsStat: Boolean get() = true
+
+        override fun read(root: Path, bytes: ByteArray, entry: EntryStat?): ClassFacts {
+            reads++
+            stats.add(entry)
+            return ClassReading.Direct.read(root, bytes, entry).also { served = it }
+        }
+
+        override fun cached(root: Path, entry: EntryStat, cap: Int): ClassFacts? {
+            cachedCalls++
+            return if (serve) served else null
+        }
+    }
+
+    @Test
+    fun directoryEntriesGetAStatPassedToTheRead() {
+        val dir = writeDirectory(temp.resolve("stat"), mapOf("p/A.class" to classFile("p/A")))
+        val miss = StatReading(serve = false)
+
+        known(ClassGraphScanner.scan(listOf(dir), reading = miss))
+
+        assertEquals(1, miss.reads)
+        assertEquals("p/A.class", miss.stats.single()?.name)
+        assertEquals(classFile("p/A").size.toLong(), miss.stats.single()?.size)
+    }
+
+    @Test
+    fun jarEntriesGetAStatWithTheirChecksum() {
+        val jar = writeJar(temp.resolve("stat.jar"), mapOf("p/A.class" to classFile("p/A")))
+        val reading = StatReading(serve = false)
+
+        known(ClassGraphScanner.scan(listOf(jar), reading = reading))
+
+        val stat = reading.stats.single()
+        assertEquals("p/A.class", stat?.name)
+        assertEquals(Files.size(jar), stat?.containerSize)
+        assertTrue((stat?.crc ?: -1) >= 0)
+    }
+
+    @Test
+    fun aHitIsChargedItsStatSizeAgainstTheBudget() {
+        val bytes = classFile("p/A")
+        val dir = writeDirectory(temp.resolve("hit"), mapOf("p/A.class" to bytes))
+        val warm = StatReading(serve = true)
+        warm.read(dir, bytes, null)
+        val fits = ClassGraphScanner.scan(listOf(dir), reading = warm, maxRootBytes = bytes.size.toLong())
+        val over = ClassGraphScanner.scan(listOf(dir), reading = warm, maxRootBytes = bytes.size - 1L)
+
+        assertEquals(1, known(fits).classes.size)
+        assertTrue("total read budget" in unknown(over).single().message)
+        assertEquals(1, warm.reads)
+    }
+
+    @Test
+    fun aHitIsNotAskedForAnEntryOverTheCap() {
+        val bytes = classFile("p/A")
+        val dir = writeDirectory(temp.resolve("cap"), mapOf("p/A.class" to bytes))
+        val reading = StatReading(serve = true)
+
+        unknown(ClassGraphScanner.scan(listOf(dir), maxClassBytes = bytes.size - 1, reading = reading))
+
+        assertEquals(0, reading.cachedCalls)
+    }
+
     @Test
     fun problemsAreSorted() {
         val dir = writeDirectory(

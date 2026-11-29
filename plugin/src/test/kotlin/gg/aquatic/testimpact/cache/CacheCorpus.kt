@@ -6,6 +6,7 @@ import gg.aquatic.testimpact.graph.FixtureClasses
 import gg.aquatic.testimpact.graph.internal.classfile.ClassFileReader
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
@@ -59,5 +60,24 @@ internal object CacheCorpus {
             parses.incrementAndGet()
             return ClassFileReader.read(bytes)
         }
+    }
+
+    /** A SHA-256 that counts how many content hashes were taken. */
+    class CountingDigest : MessageDigest("SHA-256") {
+        private val inner = getInstance("SHA-256")
+        private val digests = AtomicInteger()
+
+        val count: Int get() = digests.get()
+
+        override fun engineUpdate(input: Byte) = inner.update(input)
+
+        override fun engineUpdate(input: ByteArray, offset: Int, len: Int) = inner.update(input, offset, len)
+
+        override fun engineDigest(): ByteArray {
+            digests.incrementAndGet()
+            return inner.digest()
+        }
+
+        override fun engineReset() = inner.reset()
     }
 }
