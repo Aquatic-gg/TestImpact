@@ -37,7 +37,7 @@ internal class RecallHarness(
     fun run(): RecallRun {
         val started = nanoTime()
         val planned = plan()
-        val baseline = runs.full()
+        val baseline = runs.prime()
         requireGreen(baseline)
         val baselineFailures = baseline.failing
         val observations = mutableListOf<MutantObservation>()
@@ -98,6 +98,9 @@ internal class RecallHarness(
         if (!full.compiled) return MutantObservation(mutant, compiled = false)
         val selected = runs.selecting()
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
+        selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
+            mismatches += "${mutant.id}: harness fault, $it ran on the first-run fallback because the baseline recorded no run history"
+        }
         val broken = full.failing - baselineFailures
         val missed = broken - selected.executed
         val holders = full.results.filterValues { result -> result.failing.any { it in broken } }.keys
@@ -125,6 +128,7 @@ internal class RecallHarness(
     }
 
     private companion object {
-        val SKIPPED = setOf(".git", ".gradle", "build", "node_modules", "out", ".idea")
+        const val FIRST_RUN = "first-run"
+        val SKIPPED =setOf(".git", ".gradle", "build", "node_modules", "out", ".idea")
     }
 }

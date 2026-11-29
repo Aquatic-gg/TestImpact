@@ -11,6 +11,8 @@ internal class BlindSelection(private val inner: BuildRuns, private val project:
 
     override fun full(): FullRun = inner.full().also { latest = it }
 
+    override fun prime(): FullRun = inner.prime()
+
     override fun selecting(): SelectedRun {
         val oracle = checkNotNull(latest) { "selecting() needs the full run of the same mutant first" }
         val module = RecallGit.run(project, "status", "--porcelain").lineSequence()

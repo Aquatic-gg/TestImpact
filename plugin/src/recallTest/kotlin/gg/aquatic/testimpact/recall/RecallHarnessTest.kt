@@ -101,6 +101,22 @@ class RecallHarnessTest {
     }
 
     @Test
+    fun `a first-run fallback of a mutant is a harness fault and the baseline is the primed run`() {
+        val inner = FakeRuns(setOf("ATest"))
+        var primed = 0
+        val runs = object : BuildRuns {
+            override fun full(): FullRun = inner.full()
+            override fun prime(): FullRun = inner.full().also { primed++ }
+            override fun selecting(): SelectedRun = inner.selecting().let { selected ->
+                selected.copy(records = selected.records.mapValues { it.value.copy(outcome = "FULL", fullRule = "first-run") })
+            }
+        }
+        val run = harness(runs).run()
+        assertEquals(1, primed)
+        assertEquals(run.measured, run.mismatches.count { "harness fault" in it && "m:test" in it })
+    }
+
+    @Test
     fun `a mutant that does not compile is stillborn and never runs the selecting build`() {
         val run = harness(FakeRuns(setOf("ATest"), compiles = false)).run()
         assertEquals(run.score.total.mutants, run.score.total.stillborn)

@@ -21,6 +21,10 @@ import org.gradle.testkit.runner.UnexpectedBuildFailure
  * harness run, so the daemon stays warm, and a private local build cache lets unchanged modules restore their reports.
  * A corpus applies the plugin under test itself; an [external] project gets it from an init script and builds with the Gradle
  * of its own wrapper ([distribution]). Reports and selection files of the previous build are deleted first, so nothing stale is read.
+ * The selecting build also clears `build/testimpact/escalation`: the red-run memory of a previous red mutant would owe the next
+ * build a full run and skip the selection under test. `build/testimpact/history` is kept, because the one [prime] build, a green
+ * `auto` run of the unmutated tree without the build cache, records it as a real user's earlier run would, and without it every
+ * task would run on the first-run fallback.
  */
 internal class BuildDriver(
     private val root: Path,
@@ -38,6 +42,19 @@ internal class BuildDriver(
     override fun full(): FullRun {
         clear(RESULTS)
         val execution = execute("off")
+        val results = readResults()
+        return FullRun(
+            compiled = !execution.compileFailed,
+            results = results,
+            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget,
+        )
+    }
+
+    override fun prime(): FullRun {
+        clear(RESULTS)
+        clear(SELECTION)
+        clear(ESCALATION)
+        val execution = execute("auto", buildCache = false)
         val results = readResults()
         return FullRun(
             compiled = !execution.compileFailed,
@@ -74,9 +91,10 @@ internal class BuildDriver(
         val reasons: Map<String, String>,
     )
 
-    private fun execute(mode: String): Execution {
+    private fun execute(mode: String, buildCache: Boolean = true): Execution {
         val arguments = listOf(
-            "test", "--continue", "--build-cache", "--console=plain", "-PtestImpact=$mode", "--init-script", initScript.toString(),
+            "test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain",
+            "-PtestImpact=$mode", "--init-script", initScript.toString(),
         )
         val runner = GradleRunner.create()
             .withProjectDir(root.toFile())
