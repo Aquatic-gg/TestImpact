@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.cache.internal.Decoded
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassGraphScanner
+import gg.aquatic.testimpact.graph.ScanBudget
 import gg.aquatic.testimpact.graph.internal.classfile.ClassFileReader
 import java.io.IOException
 import java.nio.file.Files
@@ -23,6 +24,13 @@ import java.util.concurrent.atomic.AtomicReference
  * Scans class roots like [ClassGraphScanner] but parses only class files whose content it has not seen before.
  * Each root has its own file in [dir], holding exactly the facts of the last scan of that root. The cache never
  * changes a result and never fails a scan: a missing, damaged or foreign file means everything is parsed again.
+ * A file whose stat (size, times, device, inode; for a jar entry also jar size and CRC) equals the one recorded
+ * with its content is served without being read; a stat is recorded only when the file is older than the scan
+ * start by a safety margin (see StatTrust), and the scan start is taken once per scan from [now]. With
+ * [statPrefilter] off every file is read and hashed. Residual risk: an edit that keeps size and modification time
+ * and leaves no change time to compare (platforms without a unix view) is not noticed until the file changes
+ * otherwise; likewise a network file system client may serve a stale stat within its attribute cache time (NFS
+ * actimeo) after an edit from another client.
  * Concurrent writers (other scans, other processes) race on whole files; the last one wins and a lost update only
  * costs a re-parse.
  */
@@ -32,13 +40,20 @@ internal class ClassGraphCache(
     private val parse: (ByteArray) -> ClassFacts = ClassFileReader::read,
     private val log: (String) -> Unit = {},
     private val maxFileBytes: Long = CacheFiles.MAX_FILE_BYTES,
+    private val now: () -> Instant = Instant::now,
+    private val statPrefilter: Boolean = true,
+    private val digests: () -> MessageDigest = { MessageDigest.getInstance("SHA-256") },
 ) {
     private val snapshots = ConcurrentHashMap<String, AtomicReference<RootEntries>>()
     private val housekept = AtomicBoolean(false)
 
-    fun scan(roots: List<Path>, maxClassBytes: Int = ClassGraphScanner.DEFAULT_MAX_CLASS_BYTES): ClassGraphResult {
-        val reader = CachingReader(::snapshot, parse)
-        val result = ClassGraphScanner.scan(roots, maxClassBytes, reader)
+    fun scan(
+        roots: List<Path>,
+        maxClassBytes: Int = ClassGraphScanner.DEFAULT_MAX_CLASS_BYTES,
+        maxRootBytes: Long = ScanBudget.DEFAULT_MAX_ROOT_BYTES,
+    ): ClassGraphResult {
+        val reader = CachingReader(::snapshot, parse, now(), statPrefilter, digests)
+        val result = ClassGraphScanner.scan(roots, maxClassBytes, reader, maxRootBytes)
         for (root in roots.distinctBy(CachingReader::rootKey)) {
             try {
                 persist(reader.result(root))
@@ -59,7 +74,7 @@ internal class ClassGraphCache(
             touchWhenOld(file)
             return
         }
-        val bytes = CacheCodec.encode(stamp, key, result.entries.entries)
+        val bytes = CacheCodec.encode(stamp, key, result.entries.entries, result.entries.stats)
         if (bytes.size > maxFileBytes) {
             log("class cache for $key not written: ${bytes.size} bytes is larger than $maxFileBytes; an older file is left as it is")
             return
@@ -85,7 +100,7 @@ internal class ClassGraphCache(
             Decoded.Rejected("unreadable: ${e.javaClass.simpleName}: ${e.message}")
         }
         return when (decoded) {
-            is Decoded.Entries -> RootEntries(key, decoded.entries)
+            is Decoded.Entries -> RootEntries(key, decoded.entries, decoded.stats)
             is Decoded.Rejected -> {
                 log("class cache for $key ignored: ${decoded.reason}")
                 RootEntries.empty(key)

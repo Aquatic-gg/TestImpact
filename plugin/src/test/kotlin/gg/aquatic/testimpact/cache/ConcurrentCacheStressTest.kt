@@ -6,6 +6,8 @@ import gg.aquatic.testimpact.cache.internal.CacheFiles
 import gg.aquatic.testimpact.cache.internal.Decoded
 import gg.aquatic.testimpact.graph.ClassGraphScanner
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -32,6 +34,7 @@ internal class ConcurrentCacheStressTest {
         ClassGraphCache(tmp.resolve("reference"), CacheStamp(1, "a"), reference).scan(listOf(corpus))
         val entries = reference.count
         val rootKey = CachingReader.rootKey(corpus)
+        val shiftedClock = { Instant.now().plus(Duration.ofHours(1)) }
         val stamps = listOf(CacheStamp(1, "a"), CacheStamp(1, "b"))
 
         val failures = java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -44,7 +47,7 @@ internal class ConcurrentCacheStressTest {
                 pool.execute {
                     try {
                         repeat(SCANS) {
-                            val result = ClassGraphCache(cacheDir, stamps[thread % 2]).scan(listOf(corpus))
+                            val result = ClassGraphCache(cacheDir, stamps[thread % 2], now = shiftedClock).scan(listOf(corpus))
                             runCatching { CacheCorpus.assertSameGraph(expected, result) }
                                 .onFailure { failures.add("scan differs: ${it.message}") }
                         }

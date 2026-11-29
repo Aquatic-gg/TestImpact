@@ -2,8 +2,10 @@ package gg.aquatic.testimpact.cache.internal
 
 import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.cache.ContentKey
+import gg.aquatic.testimpact.cache.StatEntry
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ConstantField
+import gg.aquatic.testimpact.graph.EntryStat
 import gg.aquatic.testimpact.graph.ReachScope
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -13,8 +15,9 @@ import java.util.zip.CRC32C
 
 /**
  * Binary layout of one root's cache file: magic, format version, plugin version, root path, a deduplicated string
- * table, the entries (content key, then the facts with strings as table indexes, enums as ordinals), and a CRC32C
- * of everything before it. The file is untrusted: [decode] verifies length and checksum first and then bounds every
+ * table, the entries (content key, then the facts with strings as table indexes, enums as ordinals), the stats
+ * (entry name, eight longs of the [EntryStat], index of the entry it stands for), and a CRC32C of everything
+ * before it. The file is untrusted: [decode] verifies length and checksum first and then bounds every
  * count, index and ordinal against what is left of the file, so a damaged or hostile file is rejected. Decoding
  * allocates a small multiple of the file's size (strings and fact lists), which [CacheFiles.MAX_FILE_BYTES] bounds. Every field of `ClassFacts` and `ConstantField` is written; a unit test fails
  * when one is added without extending this codec.
@@ -28,12 +31,21 @@ internal object CacheCodec {
     private const val MIN_STRING_BYTES = 4
     private const val MIN_REFERENCE_BYTES = 4
     private const val MIN_CONSTANT_BYTES = 13
+    private const val MIN_STAT_BYTES = 4 + 8 * Long.SIZE_BYTES + 4
     private val scopes = ReachScope.entries
 
-    fun encode(stamp: CacheStamp, rootPath: String, entries: Map<ContentKey, ClassFacts>): ByteArray {
+    fun encode(
+        stamp: CacheStamp,
+        rootPath: String,
+        entries: Map<ContentKey, ClassFacts>,
+        stats: Map<String, StatEntry> = emptyMap(),
+    ): ByteArray {
         val ordered = entries.entries.sortedWith(
             compareBy({ it.key.first }, { it.key.second }, { it.key.third }, { it.key.fourth }),
         )
+        val positions = HashMap<ContentKey, Int>(ordered.size * 2)
+        ordered.forEachIndexed { position, entry -> positions[entry.key] = position }
+        val orderedStats = stats.entries.sortedBy { it.key }
         val table = LinkedHashMap<String, Int>()
         fun index(value: String?): Int = if (value == null) NULL_INDEX else table.getOrPut(value) { table.size }
         for ((_, facts) in ordered) {
@@ -49,6 +61,7 @@ internal object CacheCodec {
                 index(field.value)
             }
         }
+        for ((name, _) in orderedStats) index(name)
         val bytes = ByteArrayOutputStream()
         val out = DataOutputStream(bytes)
         out.write(MAGIC)
@@ -77,6 +90,20 @@ internal object CacheCodec {
             }
             out.writeBoolean(facts.isKotlin)
             out.writeInt(facts.typeAliasScope?.ordinal ?: NULL_INDEX)
+        }
+        out.writeInt(orderedStats.size)
+        for ((name, entry) in orderedStats) {
+            val stat = entry.stat
+            out.writeInt(index(name))
+            out.writeLong(stat.size)
+            out.writeLong(stat.mtimeNs)
+            out.writeLong(stat.ctimeNs)
+            out.writeLong(stat.creationNs)
+            out.writeLong(stat.dev)
+            out.writeLong(stat.ino)
+            out.writeLong(stat.containerSize)
+            out.writeLong(stat.crc)
+            out.writeInt(requireNotNull(positions[entry.key]) { "stat of $name has no entry" })
         }
         out.flush()
         val body = bytes.toByteArray()
@@ -113,9 +140,11 @@ internal object CacheCodec {
         val count = readCount(buffer, MIN_ENTRY_BYTES)
         val entries = HashMap<ContentKey, ClassFacts>(count * 2)
         val digest = ByteArray(ContentKey.BYTES)
+        val keys = ArrayList<ContentKey>(count)
         repeat(count) {
             buffer.get(digest)
             val key = ContentKey.of(digest)
+            keys.add(key)
             val name = requireNotNull(string(buffer, strings, nullable = false))
             val access = buffer.getInt()
             val sourceFile = string(buffer, strings, nullable = true)
@@ -146,8 +175,34 @@ internal object CacheCodec {
                 constantScope, constants, isKotlin, typeAliasScope,
             )
         }
+        val stats = readStats(buffer, strings, keys)
         if (buffer.hasRemaining()) throw CorruptCacheException("${buffer.remaining()} unread bytes")
-        return Decoded.Entries(entries)
+        return Decoded.Entries(entries, stats)
+    }
+
+    private fun readStats(buffer: ByteBuffer, strings: Array<String>, keys: List<ContentKey>): Map<String, StatEntry> {
+        val count = readCount(buffer, MIN_STAT_BYTES)
+        val stats = HashMap<String, StatEntry>(count * 2)
+        repeat(count) {
+            val name = requireNotNull(string(buffer, strings, nullable = false))
+            val size = buffer.getLong()
+            if (size < 0) throw CorruptCacheException("negative stat size $size")
+            val stat = EntryStat(
+                name = name,
+                size = size,
+                mtimeNs = buffer.getLong(),
+                ctimeNs = buffer.getLong(),
+                creationNs = buffer.getLong(),
+                dev = buffer.getLong(),
+                ino = buffer.getLong(),
+                containerSize = buffer.getLong(),
+                crc = buffer.getLong(),
+            )
+            val position = buffer.getInt()
+            if (position < 0 || position >= keys.size) throw CorruptCacheException("stat entry index $position out of range")
+            if (stats.put(name, StatEntry(stat, keys[position])) != null) throw CorruptCacheException("duplicate stat name")
+        }
+        return stats
     }
 
     private fun readStrings(buffer: ByteBuffer, strings: Array<String>): List<String> {
