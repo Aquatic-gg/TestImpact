@@ -34,7 +34,7 @@ internal class TwoProcessCacheTest {
             ProcessBuilder(
                 java.toString(), "@${argFile.toString().replace('\\', '/')}",
                 "gg.aquatic.testimpact.cache.CacheWriterMain",
-                cacheDir.toString(), corpus.toString(), go.toString(), ROUNDS.toString(),
+                cacheDir.toString(), corpus.toString(), go.toString(), ROUNDS.toString(), CLOCK_SHIFT_SECONDS.toString(),
             ).redirectError(tmp.resolve("child$index.err").toFile()).start()
         }
         try {
@@ -65,5 +65,6 @@ internal class TwoProcessCacheTest {
 
     private companion object {
         const val ROUNDS = 40
+        const val CLOCK_SHIFT_SECONDS = 3600
     }
 }

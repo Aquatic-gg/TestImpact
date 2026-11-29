@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.cache
 
+import gg.aquatic.testimpact.cache.CacheCorpus.CountingDigest
 import gg.aquatic.testimpact.cache.CacheCorpus.CountingParser
 import gg.aquatic.testimpact.cache.internal.CacheCodec
 import gg.aquatic.testimpact.cache.internal.Decoded
@@ -7,9 +8,14 @@ import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassGraphScanner
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.FileSystems
 import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.time.Instant
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
@@ -37,10 +43,32 @@ internal class ClassGraphCacheTest {
         cacheDir = tmp.resolve("cache")
     }
 
-    private fun cache(parser: CountingParser, stamp: CacheStamp = this.stamp, dir: Path = cacheDir) =
-        ClassGraphCache(dir, stamp, parser, logs::add, now = { Instant.now().plus(Duration.ofHours(1)) })
+    private fun cache(
+        parser: CountingParser,
+        stamp: CacheStamp = this.stamp,
+        dir: Path = cacheDir,
+        clock: () -> Instant = { Instant.now().plus(Duration.ofHours(1)) },
+        digest: CountingDigest = CountingDigest(),
+    ) = ClassGraphCache(dir, stamp, parser, logs::add, now = clock, digests = { digest })
 
     private fun cacheFile(): Path = cacheDir.listDirectoryEntries("*.bin").single()
+
+    private fun statsOf(root: Path): Map<String, StatEntry> {
+        val decoded = CacheCodec.decode(Files.readAllBytes(cacheFile()), stamp, CachingReader.rootKey(root))
+        return assertIs<Decoded.Entries>(decoded).stats
+    }
+
+    private fun classFiles(root: Path): List<Path> =
+        Files.walk(root).use { s -> s.filter { it.name.endsWith(".class") }.sorted().toList() }
+
+    /** Same size, different content and a different hash; the class stays readable. */
+    private fun alterInPlace(file: Path) {
+        val bytes = Files.readAllBytes(file)
+        bytes[5] = (bytes[5] + 1).toByte()
+        file.writeBytes(bytes)
+    }
+
+    private fun totalBytes(root: Path): Long = classFiles(root).sumOf { Files.size(it) }
 
     private fun entriesOf(root: Path, stamp: CacheStamp = this.stamp): Int {
         val decoded = CacheCodec.decode(Files.readAllBytes(cacheFile()), stamp, CachingReader.rootKey(root))
@@ -230,5 +258,185 @@ internal class ClassGraphCacheTest {
         assertFalse(staleCache.exists())
         assertTrue(freshTemp.exists())
         assertTrue(freshCache.exists())
+    }
+
+    @Test
+    fun `a warm unchanged scan hashes nothing and equals a plain scan`() {
+        prepare()
+        val expected = ClassGraphScanner.scan(listOf(corpus))
+        val coldDigest = CountingDigest()
+        cache(CountingParser(), digest = coldDigest).scan(listOf(corpus))
+        assertTrue(coldDigest.count > 0)
+        val warmDigest = CountingDigest()
+        val warm = CountingParser()
+        val result = cache(warm, digest = warmDigest).scan(listOf(corpus))
+        assertEquals(0, warmDigest.count)
+        assertEquals(0, warm.count)
+        CacheCorpus.assertSameGraph(expected, result)
+        assertEquals(coldDigest.count, statsOf(corpus).size)
+    }
+
+    @Test
+    fun `a file with new content and a new time is read again`() {
+        prepare()
+        cache(CountingParser()).scan(listOf(corpus))
+        val victim = classFiles(corpus).first()
+        val before = Files.getLastModifiedTime(victim)
+        alterInPlace(victim)
+        Files.setLastModifiedTime(victim, FileTime.from(before.toInstant().plusSeconds(30)))
+        val digest = CountingDigest()
+        val parser = CountingParser()
+        val result = cache(parser, digest = digest).scan(listOf(corpus))
+        assertEquals(1, digest.count)
+        assertEquals(1, parser.count)
+        CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(corpus)), result)
+    }
+
+    @Test
+    fun `same size and restored time is detected through the change time`() {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("unix"))
+        prepare()
+        cache(CountingParser()).scan(listOf(corpus))
+        val victim = classFiles(corpus).first()
+        val before = Files.getLastModifiedTime(victim)
+        alterInPlace(victim)
+        Files.setLastModifiedTime(victim, before)
+        val parser = CountingParser()
+        cache(parser).scan(listOf(corpus))
+        assertEquals(1, parser.count)
+    }
+
+    @Test
+    fun `without a change time a same size edit with a restored time is served stale`() {
+        assumeFalse(FileSystems.getDefault().supportedFileAttributeViews().contains("unix"))
+        prepare()
+        cache(CountingParser()).scan(listOf(corpus))
+        val victim = classFiles(corpus).first()
+        val before = Files.getLastModifiedTime(victim)
+        alterInPlace(victim)
+        Files.setLastModifiedTime(victim, before)
+        val parser = CountingParser()
+        cache(parser).scan(listOf(corpus))
+        assertEquals(0, parser.count)
+    }
+
+    @Test
+    fun `an edit right after the scan start is not hidden by a restored time`() {
+        prepare()
+        val modified = FileTime.from(Instant.now().minus(Duration.ofHours(1)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusMillis(123))
+        val files = classFiles(corpus)
+        files.forEach { Files.setLastModifiedTime(it, modified) }
+        val clock = { modified.toInstant().plusSeconds(1) }
+        cache(CountingParser(), clock = clock).scan(listOf(corpus))
+        assertTrue(statsOf(corpus).isEmpty())
+        alterInPlace(files.first())
+        Files.setLastModifiedTime(files.first(), modified)
+        val parser = CountingParser()
+        val result = cache(parser, clock = clock).scan(listOf(corpus))
+        assertEquals(1, parser.count)
+        CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(corpus)), result)
+    }
+
+    @Test
+    fun `a warm scan with a smaller cap is unknown like a cold one`() {
+        prepare()
+        cache(CountingParser()).scan(listOf(corpus))
+        val expected = ClassGraphScanner.scan(listOf(corpus), 64)
+        assertIs<ClassGraphResult.Unknown>(expected)
+        assertEquals(expected, cache(CountingParser()).scan(listOf(corpus), maxClassBytes = 64))
+        CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(corpus)), cache(CountingParser()).scan(listOf(corpus)))
+    }
+
+    @Test
+    fun `a warm scan over the root budget is unknown like a cold one`() {
+        prepare()
+        cache(CountingParser()).scan(listOf(corpus))
+        val limit = totalBytes(corpus) / 2
+        val expected = ClassGraphScanner.scan(listOf(corpus), maxRootBytes = limit)
+        assertIs<ClassGraphResult.Unknown>(expected)
+        assertEquals(expected, cache(CountingParser()).scan(listOf(corpus), maxRootBytes = limit))
+        CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(corpus)), cache(CountingParser()).scan(listOf(corpus)))
+    }
+
+    @Test
+    fun `an unchanged jar hashes nothing and a rewritten jar is hashed`() {
+        prepare()
+        val jar = CacheCorpus.jar(corpus, tmp.resolve("classes.jar"))
+        val coldDigest = CountingDigest()
+        cache(CountingParser(), digest = coldDigest).scan(listOf(jar))
+        assertTrue(coldDigest.count > 0)
+        val warmDigest = CountingDigest()
+        CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(jar)), cache(CountingParser(), digest = warmDigest).scan(listOf(jar)))
+        assertEquals(0, warmDigest.count)
+
+        val before = Files.getLastModifiedTime(jar)
+        CacheCorpus.jar(corpus, jar)
+        Files.setLastModifiedTime(jar, FileTime.from(before.toInstant().plusSeconds(30)))
+        val rewritten = CountingDigest()
+        cache(CountingParser(), digest = rewritten).scan(listOf(jar))
+        assertEquals(coldDigest.count, rewritten.count)
+    }
+
+    @Test
+    fun `duplicate jar entry names are read on every run`() {
+        prepare()
+        val files = classFiles(corpus)
+        val jar = tmp.resolve("dup.jar")
+        JarOutputStream(Files.newOutputStream(jar)).use { out ->
+            for ((name, file) in listOf("k/AAAA.class" to files[0], "k/BBBB.class" to files[1])) {
+                out.putNextEntry(JarEntry(name))
+                out.write(Files.readAllBytes(file))
+                out.closeEntry()
+            }
+        }
+        val raw = Files.readAllBytes(jar)
+        val from = "k/BBBB.class".toByteArray()
+        val to = "k/AAAA.class".toByteArray()
+        var index = 0
+        while (index <= raw.size - from.size) {
+            if (from.indices.all { raw[index + it] == from[it] }) {
+                to.copyInto(raw, index)
+                index += from.size
+            } else {
+                index++
+            }
+        }
+        jar.writeBytes(raw)
+        val expected = ClassGraphScanner.scan(listOf(jar))
+        val cold = CountingDigest()
+        CacheCorpus.assertSameGraph(expected, cache(CountingParser(), digest = cold).scan(listOf(jar)))
+        assertEquals(2, cold.count)
+        assertTrue(statsOf(jar).isEmpty())
+        val warm = CountingDigest()
+        CacheCorpus.assertSameGraph(expected, cache(CountingParser(), digest = warm).scan(listOf(jar)))
+        assertEquals(2, warm.count)
+    }
+
+    @Test
+    fun `the stat of a deleted file is dropped`() {
+        prepare()
+        cache(CountingParser()).scan(listOf(corpus))
+        val before = statsOf(corpus)
+        val victim = classFiles(corpus).first()
+        val name = corpus.toRealPath().relativize(victim.toRealPath()).joinToString("/")
+        assertTrue(name in before.keys, before.keys.toString())
+        victim.deleteExisting()
+        cache(CountingParser()).scan(listOf(corpus))
+        val after = statsOf(corpus)
+        assertFalse(name in after.keys)
+        assertEquals(before.size - 1, after.size)
+    }
+
+    @Test
+    fun `a file of the previous format is ignored logged and parsed again`() {
+        prepare()
+        val old = CountingParser()
+        cache(old, CacheStamp(1, stamp.pluginVersion)).scan(listOf(corpus))
+        val parser = CountingParser()
+        val result = cache(parser).scan(listOf(corpus))
+        assertEquals(old.count, parser.count)
+        assertTrue(logs.any { "ignored" in it && "format version 1" in it }, logs.toString())
+        CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(corpus)), result)
+        assertTrue(statsOf(corpus).isNotEmpty())
     }
 }
