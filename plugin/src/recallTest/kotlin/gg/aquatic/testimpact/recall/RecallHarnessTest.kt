@@ -33,7 +33,7 @@ class RecallHarnessTest {
     private fun project(): Path {
         val file = temp.resolve(relative)
         Files.createDirectories(file.parent)
-        Files.writeString(file, source)
+        if (!Files.exists(file)) Files.writeString(file, source)
         Files.createDirectories(temp.resolve("m/build/src/main"))
         Files.writeString(temp.resolve("m/build/src/main/Ignored.java"), source)
         return temp
@@ -45,12 +45,13 @@ class RecallHarnessTest {
         private val compiles: Boolean = true,
         private val failsOnce: Boolean = false,
         private val problems: List<String> = emptyList(),
+        private val original: String = source,
     ) : BuildRuns {
         private var lastMutated: String? = null
         private var calls = 0
 
         private fun content() = Files.readString(temp.resolve(relative))
-        private fun mutated() = content() != source
+        private fun mutated() = content() != original
 
         override fun full(): FullRun {
             if (!mutated()) return FullRun(true, mapOf("m:test" to TestResults(setOf("ATest", "BTest"), emptySet())))
@@ -118,6 +119,38 @@ class RecallHarnessTest {
         val before = Files.readAllBytes(project().resolve(relative))
         harness(FakeRuns(setOf("ATest"))).run()
         assertContentEquals(before, Files.readAllBytes(temp.resolve(relative)))
+    }
+
+    private val awkward = "package a;\r\n// café ü €\r\nclass A {\r\n    int f(int x) {\r\n        if (x > 0) {\r\n            return 1;\r\n        }\r\n        return 0;\r\n    }\r\n}\r\n"
+        .toByteArray(Charsets.UTF_8)
+
+    @Test
+    fun `non-ascii and crlf content is restored byte for byte after every mutant`() {
+        val file = temp.resolve(relative)
+        Files.createDirectories(file.parent)
+        Files.write(file, awkward)
+        val run = harness(FakeRuns(setOf("ATest"), original = String(awkward, Charsets.UTF_8))).run()
+        assertTrue(run.measured > 0)
+        assertContentEquals(awkward, Files.readAllBytes(file))
+    }
+
+    @Test
+    fun `the source file is restored when the build throws`() {
+        val file = temp.resolve(relative)
+        Files.createDirectories(file.parent)
+        Files.write(file, awkward)
+        val runs = object : BuildRuns {
+            private var calls = 0
+            override fun full(): FullRun {
+                if (calls++ > 0) throw IllegalStateException("build crashed")
+                return FullRun(true, mapOf("m:test" to TestResults(setOf("ATest"), emptySet())))
+            }
+
+            override fun selecting() = SelectedRun(emptyMap(), emptyMap())
+        }
+        val failure = kotlin.runCatching { harness(runs).run() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.message == "build crashed", failure.toString())
+        assertContentEquals(awkward, Files.readAllBytes(file))
     }
 
     @Test

@@ -38,11 +38,10 @@ internal class BuildDriver(
         clear(RESULTS)
         val execution = execute("off")
         val results = readResults()
-        val failing = results.values.any { it.failing.isNotEmpty() }
         return FullRun(
             compiled = !execution.compileFailed,
             results = results,
-            inconclusive = (execution.failed && !failing) || execution.overBudget,
+            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget,
         )
     }
 
@@ -58,13 +57,13 @@ internal class BuildDriver(
             val extra = (results[key]?.executed ?: emptySet()) - listed
             if (extra.isNotEmpty()) problems += "$key ran ${extra.size} class(es) its selection file does not list"
         }
-        if (execution.failed && results.values.none { it.failing.isNotEmpty() }) {
-            problems += "the selecting build failed without a failing test"
+        for (task in tasksWithoutVerdict(execution.failedTestTasks, results)) {
+            problems += "$task failed without a failing test"
         }
         return SelectedRun(results, records, problems)
     }
 
-    private class Execution(val failed: Boolean, val compileFailed: Boolean, val overBudget: Boolean)
+    private class Execution(val failedTestTasks: List<String>, val compileFailed: Boolean, val overBudget: Boolean)
 
     private fun execute(mode: String): Execution {
         val arguments = listOf(
@@ -76,18 +75,16 @@ internal class BuildDriver(
             .withArguments(arguments)
         if (external) distribution?.let { runner.withGradleDistribution(it) } else runner.withPluginClasspath()
         val started = System.nanoTime()
-        var failed = false
         val result: BuildResult = try {
             runner.build()
         } catch (e: UnexpectedBuildFailure) {
-            failed = true
             e.buildResult
         }
         val minutes = (System.nanoTime() - started) / NANOS_PER_MINUTE
-        val compileFailed = result.tasks.any {
-            it.outcome == TaskOutcome.FAILED && it.path.substringAfterLast(':').startsWith("compile")
-        }
-        return Execution(failed, compileFailed, minutes >= buildBudgetMinutes)
+        val failedTasks = result.tasks.filter { it.outcome == TaskOutcome.FAILED }.map { it.path }
+        val compileFailed = failedTasks.any { it.substringAfterLast(':').startsWith("compile") }
+        val failedTests = failedTasks.filter { it.substringAfterLast(':').contains("test", ignoreCase = true) }
+        return Execution(failedTests.map(::resultKey), compileFailed, minutes >= buildBudgetMinutes)
     }
 
     private fun buildDirectories(): List<Path> {
@@ -223,6 +220,17 @@ internal class BuildDriver(
         private const val SELECTION = "testimpact/selection"
         private const val NANOS_PER_MINUTE = 60_000_000_000L
         private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")
+
+        /** The key a task's reports carry in the results map: module directory and task name, from a Gradle path like `:a:b:test`. */
+        fun resultKey(taskPath: String): String =
+            taskPath.substringBeforeLast(':').removePrefix(":").replace(':', '/') + ":" + taskPath.substringAfterLast(':')
+
+        /**
+         * Failed test tasks that reported no failing test class, whatever the other tasks did: a timeout or crash leaves no
+         * report, and its failures would silently drop out of the full run.
+         */
+        fun tasksWithoutVerdict(failedTestTasks: List<String>, results: Map<String, TestResults>): List<String> =
+            failedTestTasks.filter { results[it]?.failing.isNullOrEmpty() }
 
         /** The classpath of the plugin under test, as the `java-gradle-plugin` test metadata lists it. */
         fun pluginUnderTest(): List<File> {

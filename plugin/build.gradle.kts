@@ -161,7 +161,7 @@ tasks.register<JavaExec>("recall") {
     argumentProviders.add(
         RecallArgumentProvider(
             providers.gradleProperty("recall.seed"),
-            providers.gradleProperty("recall.project"),
+            providers.gradleProperty("recall.project").map { gradle.startParameter.currentDir.resolve(it).absolutePath },
             providers.gradleProperty("recall.perKind"),
             providers.gradleProperty("recall.maxMutants"),
             providers.gradleProperty("recall.budgetMinutes"),

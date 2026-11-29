@@ -235,7 +235,7 @@ Mutant kinds:
 - `return_default`: replaces a returned value with a default.
 - `remove_call`: deletes a call statement.
 - `change_constant`: changes a constant.
-- `change_inherited`: changes a member of an abstract base class or interface.
+- `change_inherited`: changes the body of an overriding member (a class that implements or extends a base), so tests of the base and of its other subclasses have to be selected.
 - `change_resource`: changes a resource file.
 
 Outcomes of a mutant:
@@ -251,7 +251,7 @@ Ratios, over the mutants that compile and were killed:
 
 - recall: caught divided by killed. The selection is safe when it is 100 %.
 - precision: the share of selected test classes that failed in the full run.
-- saving: the share of test classes the selection did not run.
+- saving: the share of test classes the selection did not run, over every mutant that compiled (killed or not).
 
 The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules with test fixtures, inheritance, constants, inline functions, a service provider and a resource) gives 38 mutants, recall 100 %, precision 41.7 % and saving 77.4 %. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
 
@@ -262,7 +262,7 @@ The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules with test
 
 The reports are in `plugin/build/reports/recall` (`recall-corpus.txt`, `recall-blind.txt` and a `.json` of each); the first lines of a report hold the seed and the exact command that repeats the run. `recall.perKind`, `recall.maxMutants` and `recall.budgetMinutes` bound a run. CI runs `:plugin:recallTest` on Linux and Windows and uploads the reports.
 
-To measure another project, pass a path to its root:
+To measure another project, pass a path to its root (a relative path is taken from the directory Gradle was started in):
 
 ```
 ./gradlew :plugin:recall -Precall.project=<path>
