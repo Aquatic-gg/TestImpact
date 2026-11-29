@@ -25,14 +25,15 @@ class ClassGraphCacheBenchmarkTest {
 
         scanOnce(roots, temp.resolve("jit"))
 
-        val cold = (0 until RUNS).map { run -> scanOnce(roots, temp.resolve("cold$run")).first }.min()
+        val cold = (0 until RUNS).map { run -> scanOnce(roots, temp.resolve("cold$run")).time }.min()
         val warmDir = temp.resolve("cold${RUNS - 1}")
         val warmRuns = (0 until WARM_RUNS).map { scanOnce(roots, warmDir, expectedParses = 0) }
-        val warm = warmRuns.minOf { it.first }
+        val warm = warmRuns.minOf { it.time }
 
         val readDir = temp.resolve("read")
         scanOnce(roots, readDir, statPrefilter = false)
-        val readWarm = (0 until WARM_RUNS).map { scanOnce(roots, readDir, expectedParses = 0, statPrefilter = false).first }.min()
+        val readRuns = (0 until WARM_RUNS).map { scanOnce(roots, readDir, expectedParses = 0, statPrefilter = false) }
+        val readWarm = readRuns.minOf { it.time }
 
         println(
             "TestImpact cache benchmark: cold ${perThousand(cold)} ms per 1000 classes, warm with stat prefilter ${perThousand(warm)} ms per 1000 classes, " +
@@ -40,23 +41,32 @@ class ClassGraphCacheBenchmarkTest {
         )
         assertTrue(warm <= WARM_BUDGET, "warm $warm exceeds $WARM_BUDGET")
         assertTrue(cold <= COLD_BUDGET, "cold $cold exceeds $COLD_BUDGET")
-        assertTrue(
-            warm <= readWarm / 2,
-            "warm with stat prefilter $warm is not at most half of warm reading every file $readWarm (cold $cold, warm runs ${warmRuns.map { it.first }})",
-        )
+        // The saving is IO: a runner that serves every file from memory makes reading as cheap as statting, so the
+        // proof is that the prefilter hashes nothing while the control run hashes every class.
+        assertTrue(warmRuns.all { it.hashes == 0 }, "warm scans with the stat prefilter hashed ${warmRuns.map { it.hashes }} files")
+        assertTrue(readRuns.all { it.hashes == SIZE }, "warm scans without the stat prefilter hashed ${readRuns.map { it.hashes }} of $SIZE files")
     }
+
+    private class Scan(val time: Duration, val parses: Int, val hashes: Int)
 
     private fun scanOnce(
         roots: List<Path>,
         cacheDir: Path,
         expectedParses: Int? = null,
         statPrefilter: Boolean = true,
-    ): Pair<Duration, Int> {
+    ): Scan {
         val parser = CacheCorpus.CountingParser()
-        val cache = ClassGraphCache(cacheDir, parse = parser, now = { Instant.now().plus(java.time.Duration.ofHours(1)) }, statPrefilter = statPrefilter)
+        val digest = CacheCorpus.CountingDigest()
+        val cache = ClassGraphCache(
+            cacheDir,
+            parse = parser,
+            now = { Instant.now().plus(java.time.Duration.ofHours(1)) },
+            statPrefilter = statPrefilter,
+            digests = { digest },
+        )
         val time = measureTime { cache.scan(roots) }
         if (expectedParses != null) assertEquals(expectedParses, parser.count, "parses of a warm scan")
-        return time to parser.count
+        return Scan(time, parser.count, digest.count)
     }
 
     private fun perThousand(time: Duration): Long = time.inWholeMilliseconds * 1000 / SIZE
