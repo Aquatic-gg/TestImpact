@@ -24,8 +24,12 @@ import java.util.concurrent.atomic.AtomicReference
  * Scans class roots like [ClassGraphScanner] but parses only class files whose content it has not seen before.
  * Each root has its own file in [dir], holding exactly the facts of the last scan of that root. The cache never
  * changes a result and never fails a scan: a missing, damaged or foreign file means everything is parsed again.
- * A file whose stat equals the one recorded with its content is served without being read (see StatTrust); the
- * scan start is taken once per scan from [now].
+ * A file whose stat (size, times, device, inode; for a jar entry also jar size and CRC) equals the one recorded
+ * with its content is served without being read; a stat is recorded only when the file is older than the scan
+ * start by a safety margin (see StatTrust), and the scan start is taken once per scan from [now]. With
+ * [statPrefilter] off every file is read and hashed. Residual risk: an edit that keeps size and modification time
+ * and leaves no change time to compare (platforms without a unix view) is not noticed until the file changes
+ * otherwise.
  * Concurrent writers (other scans, other processes) race on whole files; the last one wins and a lost update only
  * costs a re-parse.
  */

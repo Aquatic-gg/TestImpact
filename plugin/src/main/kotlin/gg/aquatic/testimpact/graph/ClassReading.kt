@@ -11,7 +11,11 @@ internal fun interface ClassReading {
     /** Whether the scanner should build an [EntryStat] for each class entry. */
     val wantsStat: Boolean get() = false
 
-    /** The facts for [entry] without reading its bytes, only when its content is known to be unchanged and [entry] is at most [cap] bytes. */
+    /**
+     * The facts for [entry] without reading its bytes, only when its content is known to be unchanged and [entry] is
+     * at most [cap] bytes. The scanner still charges the entry size to the root budget, so a hit and a read give the
+     * same result.
+     */
     fun cached(root: Path, entry: EntryStat, cap: Int): ClassFacts? = null
 
     companion object {
