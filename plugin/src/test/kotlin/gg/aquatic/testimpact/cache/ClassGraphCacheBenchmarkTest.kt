@@ -40,7 +40,10 @@ class ClassGraphCacheBenchmarkTest {
         )
         assertTrue(warm <= WARM_BUDGET, "warm $warm exceeds $WARM_BUDGET")
         assertTrue(cold <= COLD_BUDGET, "cold $cold exceeds $COLD_BUDGET")
-        assertTrue(warm <= readWarm / 2, "warm with stat prefilter $warm is not at most half of warm reading every file $readWarm")
+        assertTrue(
+            warm <= readWarm / 2,
+            "warm with stat prefilter $warm is not at most half of warm reading every file $readWarm (cold $cold, warm runs ${warmRuns.map { it.first }})",
+        )
     }
 
     private fun scanOnce(
