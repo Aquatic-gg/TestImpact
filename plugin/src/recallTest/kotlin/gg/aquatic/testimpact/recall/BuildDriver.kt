@@ -49,6 +49,7 @@ internal class BuildDriver(
     override fun selecting(): SelectedRun {
         clear(RESULTS)
         clear(SELECTION)
+        clear(ESCALATION)
         val execution = execute("auto")
         val results = readResults()
         val problems = mutableListOf<String>()
@@ -241,6 +242,7 @@ internal class BuildDriver(
     companion object {
         private const val RESULTS = "test-results"
         private const val SELECTION = "testimpact/selection"
+        private const val ESCALATION = "testimpact/escalation"
         private const val NANOS_PER_MINUTE = 60_000_000_000L
         private const val MAX_REASON = 200
         private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")

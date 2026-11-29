@@ -323,7 +323,7 @@ Ratios, over the mutants that compile and were killed:
 - precision: the share of selected test classes that failed in the full run.
 - saving: the share of test classes the selection did not run, over every mutant that compiled (killed or not).
 
-The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives 51 mutants, recall 100 %, precision 24.5 % and saving 75.5 %. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
+The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules, one of them in a directory that differs from its project path, with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives 51 mutants, recall 100 %, precision 20.8 % and saving 71.2 %. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
 
 ```
 ./gradlew :plugin:recallTest
@@ -338,7 +338,7 @@ To measure another project, pass a path to its root (a relative path is taken fr
 ./gradlew :plugin:recall -Precall.project=<path>
 ```
 
-The project must be a git repository with a Gradle wrapper, and the build of its unmodified HEAD must compile and run tests; otherwise the run stops up front with exit code 2 and a message, instead of reporting every mutant as surviving. It is cloned into a throw-away work tree and never changed in place. For such a run the output is aggregate only: counts and ratios per mutant kind, with no file names, class names or mutant locations and no rerun command, so that the result can be shared without disclosing the project.
+The project must be a git repository with a Gradle wrapper, and the build of its unmodified HEAD must compile and run tests; otherwise the run stops up front with exit code 2 and a message, instead of reporting every mutant as surviving. It is cloned into a throw-away work tree and never changed in place. For such a run the output is aggregate only: counts and ratios per mutant kind, with no file names, class names or mutant locations and no rerun command, so that the result can be shared without disclosing the project. An external run writes only `recall-aggregate.txt` and `recall-aggregate.json` into the report directory, next to what it prints; `recall.txt` and `recall.json` (with file paths, class names and the rerun command) are written for the bundled corpus only.
 
 ### A large Kotlin project
 

@@ -84,9 +84,10 @@ internal object RecallMain {
             val report = RecallReport(header, run.score)
             val mismatchNote = mismatchNote(run, aggregateOnly = external)
             Files.createDirectories(arguments.reportDir)
-            Files.writeString(arguments.reportDir.resolve("recall.txt"), report.text() + mismatchNote(run, false))
-            Files.writeString(arguments.reportDir.resolve("recall.json"), report.json())
-            if (external) {
+            if (!external) {
+                Files.writeString(arguments.reportDir.resolve("recall.txt"), report.text() + mismatchNote(run, false))
+                Files.writeString(arguments.reportDir.resolve("recall.json"), report.json())
+            } else {
                 Files.writeString(arguments.reportDir.resolve("recall-aggregate.txt"), report.text(true) + mismatchNote)
                 Files.writeString(arguments.reportDir.resolve("recall-aggregate.json"), report.json(true))
             }
