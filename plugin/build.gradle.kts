@@ -28,6 +28,34 @@ val testJavaVersion: Int? = providers.gradleProperty("testimpact.testJava").orNu
         ?: throw GradleException("testimpact.testJava must be an integer JDK version of 17 or newer, got '$raw'")
 }
 
+val recallCorpusDir: Directory = layout.projectDirectory.dir("src/recallCorpus")
+val recallCorpusFiles: FileCollection = fileTree(recallCorpusDir)
+
+class RecallCorpusArgumentProvider(
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) val corpus: FileCollection,
+    @get:Internal val directory: Directory,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.recallCorpus=${directory.asFile.absolutePath}")
+}
+
+class RecallArgumentProvider(
+    @get:Input @get:Optional val seed: Provider<String>,
+    @get:Input @get:Optional val project: Provider<String>,
+    @get:Input @get:Optional val perKind: Provider<String>,
+    @get:Input @get:Optional val maxMutants: Provider<String>,
+    @get:Input @get:Optional val budgetMinutes: Provider<String>,
+    @get:Internal val reportDirectory: Directory,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = buildList {
+        seed.orNull?.let { add("--seed=$it") }
+        project.orNull?.let { add("--project=$it") }
+        perKind.orNull?.let { add("--per-kind=$it") }
+        maxMutants.orNull?.let { add("--max-mutants=$it") }
+        budgetMinutes.orNull?.let { add("--budget-minutes=$it") }
+        add("--report-dir=${reportDirectory.asFile.absolutePath}")
+    }
+}
+
 testing {
     suites {
         named<JvmTestSuite>("test") {
@@ -57,12 +85,34 @@ testing {
                 }
             }
         }
+        register<JvmTestSuite>("recallTest") {
+            useJUnitJupiter(libs.versions.junit)
+            dependencies {
+                implementation(project())
+                implementation(gradleTestKit())
+                implementation(libs.kotlin.test.junit5)
+            }
+            targets.configureEach {
+                testTask.configure {
+                    shouldRunAfter(tasks.named("test"))
+                    systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
+                    systemProperty("testimpact.junitVersion", libs.versions.junit.get())
+                    jvmArgumentProviders.add(RecallCorpusArgumentProvider(recallCorpusFiles, recallCorpusDir))
+                    testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
+                }
+            }
+        }
     }
 }
 
 gradlePlugin.testSourceSets.add(sourceSets["functionalTest"])
+gradlePlugin.testSourceSets.add(sourceSets["recallTest"])
 
 kotlin.target.compilations.named("functionalTest") {
+    associateWith(kotlin.target.compilations.getByName("main"))
+}
+
+kotlin.target.compilations.named("recallTest") {
     associateWith(kotlin.target.compilations.getByName("main"))
 }
 
@@ -91,12 +141,41 @@ val benchmarkTest = tasks.register<Test>("benchmarkTest") {
     shouldRunAfter(tasks.test)
 }
 
+val recallUnit = tasks.register<Test>("recallUnit") {
+    description = "Runs the recall harness unit tests, without the real-build corpus runs."
+    group = "verification"
+    testClassesDirs = sourceSets["recallTest"].output.classesDirs
+    classpath = sourceSets["recallTest"].runtimeClasspath
+    useJUnitPlatform { excludeTags("corpus") }
+    shouldRunAfter(tasks.test)
+}
+
+tasks.register<JavaExec>("recall") {
+    description = "Measures recall by injecting faults into a corpus or into -Precall.project and comparing with real builds."
+    group = "verification"
+    classpath = sourceSets["recallTest"].runtimeClasspath
+    mainClass = "gg.aquatic.testimpact.recall.RecallMain"
+    systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
+    systemProperty("testimpact.junitVersion", libs.versions.junit.get())
+    jvmArgumentProviders.add(RecallCorpusArgumentProvider(recallCorpusFiles, recallCorpusDir))
+    argumentProviders.add(
+        RecallArgumentProvider(
+            providers.gradleProperty("recall.seed"),
+            providers.gradleProperty("recall.project"),
+            providers.gradleProperty("recall.perKind"),
+            providers.gradleProperty("recall.maxMutants"),
+            providers.gradleProperty("recall.budgetMinutes"),
+            layout.buildDirectory.dir("reports/recall").get(),
+        )
+    )
+}
+
 tasks.named("check") {
-    dependsOn(testing.suites.named("functionalTest"), benchmarkTest)
+    dependsOn(testing.suites.named("functionalTest"), benchmarkTest, recallUnit)
 }
 
 tasks.test {
-    finalizedBy(testing.suites.named("functionalTest"))
+    finalizedBy(testing.suites.named("functionalTest"), recallUnit)
 }
 
 tasks.validatePlugins {
