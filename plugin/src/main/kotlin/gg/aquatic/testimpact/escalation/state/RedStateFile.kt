@@ -21,7 +21,7 @@ import java.util.TreeSet
  * ```
  *
  * Lines end with LF, keys are fixed, `red` lines are sorted. The file is untrusted input: anything that does not
- * parse, is too large, or holds a name that is not a plain class name reads as [RedState.CORRUPT].
+ * parse, is too large, or holds a refused name (see [validName]) reads as [RedState.CORRUPT].
  */
 internal object RedStateFile {
     const val HEADER = "testimpact-escalation 1"
@@ -109,7 +109,7 @@ internal object RedStateFile {
     }
 
     /**
-     * Splits [failures] into the names [read] accepts and whether any was left out (a name that is not a plain class name,
+     * Splits [failures] into the names [read] accepts and whether any was left out (a refused name,
      * or more names than the limits allow). The caller records a left-out name as an unknown failure, so what is written
      * never reads as [RedState.CORRUPT].
      */
@@ -135,6 +135,24 @@ internal object RedStateFile {
         else -> null
     }
 
-    private fun validName(name: String): Boolean =
-        name.isNotEmpty() && name.length <= MAX_NAME && name.all { it == '.' || (Character.isJavaIdentifierPart(it) && !Character.isIdentifierIgnorable(it)) }
+    /**
+     * Any JVM class name is stored, such as a Kotlin class named with backticks (spaces, parentheses); nested and
+     * generated classes arrive under their outer class. Refused are the
+     * characters a class name cannot hold (`;` `[` `/`), `*` (the test filter would read it as a wildcard and the next
+     * run could not narrow exactly), and line breaks, control, format and unpaired surrogate characters. The line format
+     * needs no escaping: a line is split at its first `=` and ends at a line break, so refusing those is the protection.
+     */
+    private fun validName(name: String): Boolean {
+        if (name.isEmpty() || name.length > MAX_NAME) return false
+        return name.codePoints().allMatch { isAllowed(it) }
+    }
+
+    private fun isAllowed(codePoint: Int): Boolean = when {
+        codePoint == ';'.code || codePoint == '['.code || codePoint == '/'.code || codePoint == '*'.code -> false
+        codePoint in Character.MIN_SURROGATE.code..Character.MAX_SURROGATE.code -> false
+        codePoint == 0x2028 || codePoint == 0x2029 -> false
+        Character.isISOControl(codePoint) -> false
+        Character.getType(codePoint) == Character.FORMAT.toInt() -> false
+        else -> true
+    }
 }

@@ -97,7 +97,8 @@ internal class RedListener(
     }
 
     private fun outerClass(name: String): String {
-        val dollar = name.indexOf('$')
+        val simpleStart = name.lastIndexOf('.') + 1
+        val dollar = name.indexOf('$', simpleStart + 1)
         return if (dollar > 0) name.substring(0, dollar) else name
     }
 }
