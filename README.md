@@ -177,7 +177,7 @@ The launcher is read from the toolchain of the test task. When it differs from t
 
 `testImpactReport` shows what would be selected for the current changes, and why. For every Test task of its project it runs, at execution time, the same decision as the task's `testImpactSelect<Task>`: the change detection against the task's own source roots, the selection, `mode`, `--tests`, the wide-change rule and the fallback rules, with the settings of the `testImpact` block. It also reads the history marker of each task, so a project without one is reported as `FIRST_RUN`. It writes the result and runs no test.
 
-Next to the selection it shows the red memory of each task, read from the task's state file (see [Red runs](#red-runs)); the report never changes the file. `result` stays the selection decision; `redMemory.fullRunRequired` says that a full run is owed whatever the selection or the `full` fallback rules decide. A task without a state file is `none`, a damaged file is `damaged` (a full run is owed); neither is a verdict, only `redMemory.verdict: true` is.
+Next to the selection it shows the red memory of each task, read from the task's state file (see [Red runs](#red-runs)); the report never changes the file. `result` stays the selection decision; `redMemory.fullRunRequired` says that a full run is owed whatever the selection or the `full` fallback rules decide. A task without a state file is `none`, a damaged file is `damaged` (a full run is owed); neither is a verdict, only `redMemory.verdict: true` is. `testImpactReport` is not ordered against the Test tasks, so it shows the memory and the history as they are at the moment it runs; run it before or after the tests, as wanted.
 
 ```
 ./gradlew testImpactReport
@@ -199,7 +199,9 @@ base main 0123456 merge-base 0123456: 1 changed files
   a/src/main/java/a/Core.java
 :c:test selected 1 of 2 test classes (2 recognised) in 12 ms
   c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- b.Service <-REFERENCE- c.ServiceTest$Inner
+  red memory: full run required, last quick red, red: c.ServiceTest
 :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
+  red memory: none
 analysis 85 ms (detection 60 ms, selection 25 ms)
 ```
 
