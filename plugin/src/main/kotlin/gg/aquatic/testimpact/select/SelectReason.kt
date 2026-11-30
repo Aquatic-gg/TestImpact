@@ -9,4 +9,10 @@ internal enum class SelectReason {
 
     /** The class matches an `alwaysRun` pattern. */
     ALWAYS_RUN,
+
+    /**
+     * The class is, or depends on, a class file that could not be read, so what it reaches is unknown; also every
+     * candidate when a changed class shares its package with such a file.
+     */
+    UNREADABLE,
 }

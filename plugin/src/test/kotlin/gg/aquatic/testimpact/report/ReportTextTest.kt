@@ -6,6 +6,7 @@ import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import kotlin.test.Test
@@ -113,6 +114,23 @@ class ReportTextTest {
             "red memory: no full run owed, last partial running",
             ReportText.memoryLine(memory(fullRunRequired = false, phase = "partial", result = "running")),
         )
+    }
+
+    @Test
+    fun `unreadable classes are capped at twenty and an unreadable test says why it was selected`() {
+        val unreadable = (1..23).map { UnreadableClass("c.B%02d".format(it), "c/B%02d.class".format(it), "truncated") }
+        val report = build(
+            ReportFixtures.changedCore(),
+            listOf(ReportFixtures.known(":c:test", listOf(ReportFixtures.unreadableTest()), unreadable = unreadable)),
+        )
+
+        val text = ReportText.render(report)
+
+        assertEquals(20, text.lines().count { it.startsWith("  unreadable class file ") })
+        assertTrue("  unreadable class file c.B01 at c/B01.class: truncated" in text)
+        assertTrue("c.B21" !in text)
+        assertTrue("  and 3 more unreadable class files" in text)
+        assertTrue("a class file that cannot be read may depend on the change: c.Broken" in text)
     }
 
     @Test

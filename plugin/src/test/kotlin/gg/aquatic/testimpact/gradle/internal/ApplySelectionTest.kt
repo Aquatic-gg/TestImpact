@@ -109,6 +109,14 @@ class ApplySelectionTest {
     }
 
     @kotlin.test.Test
+    fun `a class name with spaces and parentheses becomes an include pattern`() {
+        val task = testTask()
+        val name = "a.Result\$ok() keeps (its) value\$1"
+        apply(task, file("testimpact-selection 1\nselected\n$name\n"))
+        assertEquals(setOf(name, "$name\$*"), (task.filter as DefaultTestFilter).commandLineIncludePatterns)
+    }
+
+    @kotlin.test.Test
     fun `selected classes become include patterns with their nested classes`() {
         val task = testTask()
         apply(task, file("testimpact-selection 1\nselected\na.A\nb.B\n"))

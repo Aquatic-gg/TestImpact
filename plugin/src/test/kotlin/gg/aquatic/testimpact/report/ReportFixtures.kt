@@ -13,6 +13,7 @@ import gg.aquatic.testimpact.gradle.internal.SelectionSettings
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.graph.Edge
 import gg.aquatic.testimpact.graph.EdgeKind
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.ReachPath
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.SelectReason
@@ -57,8 +58,15 @@ internal object ReportFixtures {
         recognised = false,
     )
 
-    fun known(taskPath: String, tests: List<SelectedTest>, candidates: Int = 2) =
-        Selection.Known(taskPath, tests, recognisedCount = candidates, candidateCount = candidates)
+    fun known(taskPath: String, tests: List<SelectedTest>, candidates: Int = 2, unreadable: List<UnreadableClass> = emptyList()) =
+        Selection.Known(taskPath, tests, recognisedCount = candidates, candidateCount = candidates, unreadable = unreadable)
+
+    fun unreadableTest(): SelectedTest = SelectedTest(
+        className = "c.BrokenTest",
+        path = ReachPath("/r/proj/c/Broken.class", "c.Broken", listOf(Edge("c.BrokenTest", "c.Broken", EdgeKind.REFERENCE))),
+        reason = SelectReason.UNREADABLE,
+        recognised = true,
+    )
 
     /**
      * The report of runs that all read [detection] and [seeds], decided with the default settings in mode `auto`. The

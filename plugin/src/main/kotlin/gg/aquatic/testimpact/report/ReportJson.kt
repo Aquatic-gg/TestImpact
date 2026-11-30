@@ -60,6 +60,9 @@ internal object ReportJson {
             linkedMapOf("selected" to it.selected, "recognised" to it.recognised, "candidates" to it.candidates)
         },
         "tests" to task.tests.map(::test),
+        "unreadable" to task.unreadable.map {
+            linkedMapOf("className" to it.className, "location" to it.location, "problem" to it.problem)
+        },
         "durationsMs" to linkedMapOf("selection" to task.durationMs),
         "redMemory" to linkedMapOf(
             "state" to task.redMemory.state.name.lowercase(),

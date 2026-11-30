@@ -41,6 +41,11 @@ class CorpusRecallTest {
             assertEquals(1.0, total.recall, "recall below 100 %:\n$text")
             assertTrue(total.killed >= 25, "too few killed mutants to say anything about recall (${total.killed}):\n$text")
             assertTrue(total.fullFallback * 2 <= total.killed, "more than half of the killed mutants fell back to a full run:\n$text")
+            val unreadableFallbacks = run.score.results.filter { "no-index" in it.observation.fallbackRules }
+            assertTrue(
+                unreadableFallbacks.isEmpty(),
+                "a class file the reader refuses made ${unreadableFallbacks.size} mutants run in full (no-index):\n$text",
+            )
             val saving = total.saving ?: 0.0
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
             assertReadmeFigures(total)

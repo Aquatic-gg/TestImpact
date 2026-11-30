@@ -101,14 +101,18 @@ internal object ReportBuilder {
         val decision = outcome.decision
         val selection = outcome.selection
         val durationMs = (decision.analysisMillis - outcome.detectionMillis).coerceAtLeast(0)
+        val unreadable = (selection as? Selection.Known)?.unreadable.orEmpty().map {
+            ImpactReport.Unreadable(it.name, scrubber.scrub(it.location), scrubber.scrub(it.message))
+        }
         if (decision.outcome != TaskOutcome.FULL && selection is Selection.Known) {
             return ImpactReport.Task(
                 path = decision.taskPath,
                 result = ImpactReport.Result.SELECTED,
                 rule = null,
                 counts = ImpactReport.Counts(selection.tests.size, selection.recognisedCount, selection.candidateCount),
-                tests = selection.tests.map(::test),
+                tests = selection.tests.map { test(it, scrubber) },
                 durationMs = durationMs,
+                unreadable = unreadable,
             )
         }
         val rule = ReportRules.decisionRule(decision.fullRule.orEmpty(), scrubber.scrub(decision.fullDetail.orEmpty()))
@@ -119,16 +123,17 @@ internal object ReportBuilder {
             counts = null,
             tests = emptyList(),
             durationMs = durationMs,
+            unreadable = unreadable,
         )
     }
 
-    private fun test(selected: SelectedTest): ImpactReport.Test {
+    private fun test(selected: SelectedTest, scrubber: PathScrubber): ImpactReport.Test {
         val path = selected.path
         return ImpactReport.Test(
             className = selected.className,
             reason = selected.reason.name,
             recognised = selected.recognised,
-            changedFile = path.origin,
+            changedFile = scrubber.scrub(path.origin),
             seedClass = path.start,
             reachedClass = path.edges.lastOrNull()?.from ?: path.start,
             path = path.edges.mapIndexed { index, edge ->

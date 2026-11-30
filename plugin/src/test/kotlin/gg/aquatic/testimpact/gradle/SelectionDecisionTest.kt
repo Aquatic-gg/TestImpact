@@ -153,6 +153,23 @@ class SelectionDecisionTest {
     }
 
     @Test
+    fun `selected classes that are only unreadable stay selected`() {
+        val tests = listOf(test("a.A", recognised = false, reason = SelectReason.UNREADABLE), test("a.B", recognised = false, reason = SelectReason.UNREADABLE))
+        val result = decide(Selection.Known(":test", tests, 0, 20))
+
+        assertEquals(TaskOutcome.SELECTED, result.outcome)
+        assertNull(result.fullRule)
+    }
+
+    @Test
+    fun `unreadable entries do not hide that the reached classes are not tests`() {
+        val tests = listOf(test("a.A", recognised = false, reason = SelectReason.UNREADABLE), test("a.B", recognised = false))
+        val result = decide(Selection.Known(":test", tests, 0, 20))
+
+        assertEquals("not-recognised", result.fullRule)
+    }
+
+    @Test
     fun `nothing selected is empty`() {
         val result = decide(known(0, 20))
 

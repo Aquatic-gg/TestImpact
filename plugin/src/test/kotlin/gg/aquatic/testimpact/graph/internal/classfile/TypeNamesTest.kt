@@ -44,6 +44,44 @@ class TypeNamesTest {
     }
 
     @Test
+    fun `descriptors accept generated names with parentheses spaces and signature letters`() {
+        assertEquals(listOf("core.ResultTest\$x() says y\$1"), descriptor("(Lcore/ResultTest\$x() says y\$1;)V"))
+        assertEquals(listOf("p.A<b>:c"), descriptor("Lp/A<b>:c;"))
+    }
+
+    @Test
+    fun `a bracket or dot inside a descriptor name is rejected`() {
+        for (text in listOf("Lp/A[b;", "(Lp/A.b;)V")) {
+            assertFailsWith<MalformedClassException>(text) { descriptor(text) }
+        }
+    }
+
+    @Test
+    fun `signatures accept generated names with parentheses and spaces`() {
+        assertEquals(
+            listOf("java.util.Comparator", "p.A\$x() b\$1"),
+            signature("Ljava/util/Comparator<Lp/A\$x() b\$1;>;"),
+        )
+        assertEquals(
+            listOf("p.A", "p.A\$x() b\$1"),
+            signature("Lp/A.x() b\$1;"),
+        )
+    }
+
+    @Test
+    fun `class constants keep generated names`() {
+        assertEquals("p.A\$x() b\$1", TypeNames.fromClassConstant("[Lp/A\$x() b\$1;"))
+        assertEquals("p.A\$x() b\$1", TypeNames.fromClassConstant("p/A\$x() b\$1"))
+    }
+
+    @Test
+    fun `signature names reject characters the grammar reserves`() {
+        for (text in listOf("Lp/A>b;", "Lp/A:b;", "Lp/A[b;")) {
+            assertFailsWith<MalformedClassException>(text) { signature(text) }
+        }
+    }
+
+    @Test
     fun `type arguments wildcards and type variables`() {
         assertEquals(
             listOf("java.util.Map", "java.lang.String", "p.A"),

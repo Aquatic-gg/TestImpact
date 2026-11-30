@@ -18,7 +18,9 @@ class RealJarScanTest {
         val (result, duration) = measureTimedValue { ClassGraphScanner.scan(listOf(jar)) }
         val problems = (result as? ClassGraphResult.Unknown)?.problems.orEmpty()
         assertEquals(emptyList(), problems.take(20), "problems scanning ${jar.fileName}")
-        val graph = assertIs<ClassGraphResult.Known>(result).graph
+        val known = assertIs<ClassGraphResult.Known>(result)
+        assertEquals(emptyList(), known.unreadable.take(20), "unreadable classes in ${jar.fileName}")
+        val graph = known.graph
         assertTrue(graph.classes.size > 100, "${jar.fileName} has only ${graph.classes.size} classes")
         println("scanned ${jar.fileName}: ${graph.classes.size} classes in $duration")
     }

@@ -4,14 +4,22 @@ import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.graph.internal.classfile.ClassFileReader
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 import gg.aquatic.testimpact.graph.internal.classfile.bytes
+import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeBytes
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.function.Executable
+import org.junit.jupiter.api.io.TempDir
 
 class MalformedInputTest {
+    @TempDir
+    lateinit var temp: Path
+
     private val samples = listOf("inline.InlineUser", "refs.RuntimeAnnotated", "owner.OwnersKt").map(FixtureClasses::bytes)
 
     private fun readOrReject(bytes: ByteArray) {
@@ -47,6 +55,24 @@ class MalformedInputTest {
                 }
             },
         )
+    }
+
+    @Test
+    fun `hostile bytes in a root give one unreadable class and never throw`() {
+        val root = temp.resolve("hostile")
+        val random = Random(20_261_128)
+        val entry = root.resolve("p/Hostile.class")
+        entry.parent.createDirectories()
+        repeat(200) {
+            val copy = samples[random.nextInt(samples.size)].copyOf()
+            copy[random.nextInt(copy.size)] = random.nextInt(256).toByte()
+            entry.writeBytes(if (it % 2 == 0) copy else copy.copyOf(random.nextInt(copy.size)))
+
+            val result = assertIs<ClassGraphResult.Known>(ClassGraphScanner.scan(listOf(root)))
+
+            assertEquals(1, result.unreadable.size + result.graph.classes.size)
+            result.unreadable.forEach { assertEquals("p.Hostile", it.name) }
+        }
     }
 
     @Test

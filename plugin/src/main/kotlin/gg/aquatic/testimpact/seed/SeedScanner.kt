@@ -3,6 +3,8 @@ package gg.aquatic.testimpact.seed
 import gg.aquatic.testimpact.graph.ClassGraphScanner
 import gg.aquatic.testimpact.graph.ClassProblem
 import gg.aquatic.testimpact.graph.ScanBudget
+import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.graph.internal.ClassEntryName
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 import gg.aquatic.testimpact.seed.internal.ResourceTokens
 import gg.aquatic.testimpact.seed.internal.SeedEntry
@@ -12,8 +14,10 @@ import java.io.IOException
 import java.nio.file.Path
 
 /**
- * Reads class roots and resource roots into [SeedInputs]. Inputs are untrusted: any class, archive, link or
- * descriptor that cannot be read becomes a [ClassProblem] and the result is [SeedResult.Unknown], never partial.
+ * Reads class roots and resource roots into [SeedInputs]. Inputs are untrusted: a class that cannot be read but
+ * has a name derived from its entry path becomes an [UnreadableClass] and the result stays [SeedResult.Known]; any
+ * other archive, link, descriptor or class (`module-info.class`) that cannot be read becomes a [ClassProblem] and
+ * the result is [SeedResult.Unknown], never partial.
  * Class roots supply classes and the resources beside them; resource roots supply resources only. Only descriptors
  * are read, other resources contribute their path; a path found in several roots becomes one resource holding the
  * union of its tokens. The result does not depend on the order of the roots. Each root has its own budget of
@@ -32,11 +36,12 @@ internal object SeedScanner {
         val classes = ArrayList<SeedFacts>()
         val resources = ArrayList<ResourceFacts>()
         val problems = ArrayList<ClassProblem>()
+        val unreadable = ArrayList<UnreadableClass>()
         for (root in classRoots) {
             val budget = ScanBudget(maxRootBytes)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
-                if (entry.isClass) readClass(entry, maxClassBytes, budget, classes, problems)
+                if (entry.isClass) readClass(entry, maxClassBytes, budget, classes, unreadable, problems)
                 else readResource(entry, maxResourceBytes, budget, resources, problems)
             }
             budget.problem(root)?.let(problems::add)
@@ -52,7 +57,10 @@ internal object SeedScanner {
         if (problems.isNotEmpty()) {
             return SeedResult.Unknown(problems.sortedWith(compareBy({ it.location }, { it.message })))
         }
-        return SeedResult.Known(SeedInputs(classes.sortedBy { it.name }, mergeByPath(resources)))
+        return SeedResult.Known(
+            SeedInputs(classes.sortedBy { it.name }, mergeByPath(resources)),
+            unreadable.sortedWith(UnreadableClass.ORDER),
+        )
     }
 
     /** Combines the scans of single roots into what one scan of all of them gives. */
@@ -61,9 +69,11 @@ internal object SeedScanner {
         if (problems.isNotEmpty()) {
             return SeedResult.Unknown(problems.sortedWith(compareBy({ it.location }, { it.message })))
         }
-        val inputs = parts.filterIsInstance<SeedResult.Known>().map { it.inputs }
+        val known = parts.filterIsInstance<SeedResult.Known>()
+        val inputs = known.map { it.inputs }
         return SeedResult.Known(
             SeedInputs(inputs.flatMap { it.classes }.sortedBy { it.name }, mergeByPath(inputs.flatMap { it.resources })),
+            known.flatMap { it.unreadable }.sortedWith(UnreadableClass.ORDER),
         )
     }
 
@@ -78,23 +88,29 @@ internal object SeedScanner {
         cap: Int,
         budget: ScanBudget,
         facts: MutableList<SeedFacts>,
+        unreadable: MutableList<UnreadableClass>,
         problems: MutableList<ClassProblem>,
     ) {
+        val className = ClassEntryName.of(entry.name)
+        fun fail(message: String) {
+            if (className != null) unreadable.add(UnreadableClass(className, entry.location, message))
+            else problems.add(ClassProblem(entry.location, message))
+        }
         try {
             val bytes = entry.open().use { it.readNBytes(cap + 1) }
             budget.charge(bytes.size)
             if (budget.exceeded) return
             if (bytes.size > cap) {
-                problems.add(ClassProblem(entry.location, "class file larger than $cap bytes"))
+                fail("class file larger than $cap bytes")
                 return
             }
             facts.add(SeedFactsReader.read(bytes))
         } catch (e: MalformedClassException) {
-            problems.add(ClassProblem(entry.location, "malformed class: ${describe(e)}"))
+            fail("malformed class: ${describe(e)}")
         } catch (e: IOException) {
-            problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
+            fail("cannot read: ${describe(e)}")
         } catch (e: RuntimeException) {
-            problems.add(ClassProblem(entry.location, "unexpected failure: ${describe(e)}"))
+            fail("unexpected failure: ${describe(e)}")
         }
     }
 
