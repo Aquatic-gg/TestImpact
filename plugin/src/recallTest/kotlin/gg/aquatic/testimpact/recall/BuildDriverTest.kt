@@ -1,0 +1,68 @@
+package gg.aquatic.testimpact.recall
+
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class BuildDriverTest {
+
+    @Test
+    fun `a gradle task path maps to the key of its reports`() {
+        assertEquals("a/b:test", BuildDriver.resultKey(":a:b:test"))
+        assertEquals("m:integrationTest", BuildDriver.resultKey(":m:integrationTest"))
+        assertEquals(":test", BuildDriver.resultKey(":test"))
+    }
+
+    @Test
+    fun `a crashed task is flagged even when another module has failing tests`() {
+        val results = mapOf(
+            "a:test" to TestResults(setOf("ATest"), setOf("ATest")),
+            "b:test" to TestResults(setOf("BTest"), emptySet()),
+        )
+        assertEquals(listOf("b:test"), BuildDriver.tasksWithoutVerdict(listOf("a:test", "b:test"), results))
+    }
+
+    @Test
+    fun `a project mapped to another directory keys its tasks by that directory`() {
+        val directories = BuildDriver.parseProjectDirectories("=\n:testkit=testing/testkit\n:a:b=a/b")
+        assertEquals("testing/testkit:test", BuildDriver.resultKey(":testkit:test", directories))
+        assertEquals("a/b:test", BuildDriver.resultKey(":a:b:test", directories))
+        assertEquals(":test", BuildDriver.resultKey(":test", directories))
+        assertEquals("other:test", BuildDriver.resultKey(":other:test", directories))
+    }
+
+    @Test
+    fun `the first line of gradle's explanation is kept per failed task`() {
+        val output = "\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':a:b:test'.\n> Process 'Gradle Test Executor 1' finished with non-zero exit value 1\n\n* Try:\n"
+        assertEquals(
+            mapOf(":a:b:test" to "Process 'Gradle Test Executor 1' finished with non-zero exit value 1"),
+            BuildDriver.failureReasons(output),
+        )
+        assertEquals(emptyMap(), BuildDriver.failureReasons("BUILD SUCCESSFUL"))
+    }
+
+    @Test
+    fun `a project without a wrapper is refused with a clear message`() {
+        val project = Files.createTempDirectory("recall-wrapper")
+        try {
+            val failure = kotlin.runCatching { BuildDriver.requireWrapper(project) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+            assertTrue(failure.message.orEmpty().contains("no Gradle wrapper"), failure.message)
+            val properties = project.resolve("gradle/wrapper/gradle-wrapper.properties")
+            Files.createDirectories(properties.parent)
+            Files.writeString(properties, "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.0-bin.zip\n")
+            assertEquals("https://services.gradle.org/distributions/gradle-9.0-bin.zip", BuildDriver.requireWrapper(project).toString())
+        } finally {
+            Workspace.deleteTree(project)
+        }
+    }
+
+    @Test
+    fun `a task that left no report is flagged and failing tests clear it`() {
+        val results = mapOf("a:test" to TestResults(setOf("ATest"), setOf("ATest")))
+        assertEquals(listOf("c:test"), BuildDriver.tasksWithoutVerdict(listOf("a:test", "c:test"), results))
+        assertEquals(emptyList(), BuildDriver.tasksWithoutVerdict(listOf("a:test"), results))
+        assertEquals(emptyList(), BuildDriver.tasksWithoutVerdict(emptyList(), results))
+    }
+}

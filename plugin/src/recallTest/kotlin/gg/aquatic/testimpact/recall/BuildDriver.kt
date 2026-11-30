@@ -1,0 +1,326 @@
+package gg.aquatic.testimpact.recall
+
+import gg.aquatic.testimpact.gradle.internal.SelectionFile
+import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
+import java.io.File
+import java.io.IOException
+import java.net.URI
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.Properties
+import org.gradle.testkit.runner.BuildResult
+import org.gradle.testkit.runner.GradleRunner
+import org.gradle.testkit.runner.TaskOutcome
+import org.gradle.testkit.runner.UnexpectedBuildFailure
+
+/**
+ * Runs the two real Gradle builds of [BuildRuns] in [root] through TestKit. One TestKit directory is shared by every build of a
+ * harness run, so the daemon stays warm, and a private local build cache lets unchanged modules restore their reports.
+ * A corpus applies the plugin under test itself; an [external] project gets it from an init script and builds with the Gradle
+ * of its own wrapper ([distribution]). Reports and selection files of the previous build are deleted first, so nothing stale is read.
+ * The selecting build also clears `build/testimpact/escalation`: the red-run memory of a previous red mutant would owe the next
+ * build a full run and skip the selection under test. `build/testimpact/history` is kept, because the one [prime] build, a green
+ * `auto` run of the unmutated tree without the build cache, records it as a real user's earlier run would, and without it every
+ * task would run on the first-run fallback.
+ */
+internal class BuildDriver(
+    private val root: Path,
+    private val testKitDir: Path,
+    cacheDir: Path,
+    private val external: Boolean = false,
+    private val distribution: URI? = null,
+    private val injectedPlugin: List<File> = emptyList(),
+    private val testTimeoutMinutes: Int = 10,
+    private val buildBudgetMinutes: Int = 30,
+) : BuildRuns {
+    private val projectDirectories: Path = testKitDir.resolve("recall-projects.txt")
+    private val initScript: Path = writeInitScript(cacheDir)
+
+    override fun full(): FullRun {
+        clear(RESULTS)
+        val execution = execute("off")
+        val results = readResults()
+        return FullRun(
+            compiled = !execution.compileFailed,
+            results = results,
+            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget,
+        )
+    }
+
+    override fun prime(): FullRun {
+        clear(RESULTS)
+        clear(SELECTION)
+        clear(ESCALATION)
+        val execution = execute("auto", buildCache = false)
+        val results = readResults()
+        return FullRun(
+            compiled = !execution.compileFailed,
+            results = results,
+            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget,
+        )
+    }
+
+    override fun selecting(): SelectedRun {
+        clear(RESULTS)
+        clear(SELECTION)
+        clear(ESCALATION)
+        val execution = execute("auto")
+        val results = readResults()
+        val problems = mutableListOf<String>()
+        val records = readRecords(problems)
+        for ((key, record) in records) {
+            val listed = record.listed ?: continue
+            val extra = (results[key]?.executed ?: emptySet()) - listed
+            if (extra.isNotEmpty()) problems += "$key ran ${extra.size} class(es) its selection file does not list"
+        }
+        for (task in tasksWithoutVerdict(execution.failedTestTasks, results)) {
+            val why = execution.reasons[task]?.let { ": $it" }.orEmpty()
+            val record = records[task]?.let { ", ${it.describe()}" }.orEmpty()
+            problems += "$task failed without a failing test$why$record"
+        }
+        return SelectedRun(results, records, problems)
+    }
+
+    private class Execution(
+        val failedTestTasks: List<String>,
+        val compileFailed: Boolean,
+        val overBudget: Boolean,
+        val reasons: Map<String, String>,
+    )
+
+    private fun execute(mode: String, buildCache: Boolean = true): Execution {
+        val arguments = listOf(
+            "test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain",
+            "-PtestImpact=$mode", "--init-script", initScript.toString(),
+        )
+        val runner = GradleRunner.create()
+            .withProjectDir(root.toFile())
+            .withTestKitDir(testKitDir.toFile())
+            .withArguments(arguments)
+        if (external) distribution?.let { runner.withGradleDistribution(it) } else runner.withPluginClasspath()
+        val started = System.nanoTime()
+        val result: BuildResult = try {
+            runner.build()
+        } catch (e: UnexpectedBuildFailure) {
+            e.buildResult
+        }
+        val minutes = (System.nanoTime() - started) / NANOS_PER_MINUTE
+        val failedTasks = result.tasks.filter { it.outcome == TaskOutcome.FAILED }.map { it.path }
+        val compileFailed = failedTasks.any { it.substringAfterLast(':').startsWith("compile") }
+        val failedTests = failedTasks.filter { it.substringAfterLast(':').contains("test", ignoreCase = true) }
+        val directories = readProjectDirectories()
+        val reasons = failureReasons(result.output).mapKeys { resultKey(it.key, directories) }
+        return Execution(failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons)
+    }
+
+    private fun readProjectDirectories(): Map<String, String> =
+        if (Files.isRegularFile(projectDirectories)) parseProjectDirectories(Files.readString(projectDirectories)) else emptyMap()
+
+    private fun buildDirectories(): List<Path> {
+        val found = mutableListOf<Path>()
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult = when {
+                dir == root -> FileVisitResult.CONTINUE
+                dir.fileName.toString() in SKIPPED -> FileVisitResult.SKIP_SUBTREE
+                dir.fileName.toString() == "build" -> {
+                    found.add(dir)
+                    FileVisitResult.SKIP_SUBTREE
+                }
+                else -> FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+        return found
+    }
+
+    private fun moduleOf(buildDirectory: Path): String =
+        root.relativize(buildDirectory.parent).toString().replace('\\', '/')
+
+    private fun clear(directory: String) {
+        for (build in buildDirectories()) {
+            val target = build.resolve(directory)
+            Workspace.deleteTree(target)
+            check(!Files.exists(target)) { "Could not clear $target before the build" }
+        }
+    }
+
+    private fun readResults(): Map<String, TestResults> {
+        val results = linkedMapOf<String, TestResults>()
+        for (build in buildDirectories()) {
+            val reports = build.resolve(RESULTS)
+            if (!Files.isDirectory(reports)) continue
+            val tasks = Files.list(reports).use { stream -> stream.filter { Files.isDirectory(it) }.sorted().toList() }
+            for (task in tasks) results["${moduleOf(build)}:${task.fileName}"] = TestResults.read(task)
+        }
+        return results
+    }
+
+    private fun readRecords(problems: MutableList<String>): Map<String, SelectionRecord> {
+        val records = linkedMapOf<String, SelectionRecord>()
+        for (build in buildDirectories()) {
+            val directory = build.resolve(SELECTION)
+            if (!Files.isDirectory(directory)) continue
+            val files = Files.list(directory).use { stream ->
+                stream.filter { it.fileName.toString().endsWith(".sel") }.sorted().toList()
+            }
+            for (file in files) {
+                val key = "${moduleOf(build)}:${file.fileName.toString().removeSuffix(".sel")}"
+                record(file, key, problems)?.let { records[key] = it }
+            }
+        }
+        return records
+    }
+
+    private fun record(selection: Path, key: String, problems: MutableList<String>): SelectionRecord? {
+        val listed = try {
+            Result.success(SelectionFile.read(selection)?.map { it.substringBefore('$') }?.toSet())
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
+        if (listed.isFailure) {
+            problems += "$key has an unreadable selection file"
+            return null
+        }
+        val text = selection.resolveSibling(selection.fileName.toString().removeSuffix(".sel") + ".txt")
+        val detail = try {
+            TaskSelectionCodec.read(text)
+        } catch (e: IllegalArgumentException) {
+            null
+        } catch (e: IOException) {
+            null
+        }
+        return SelectionRecord(
+            listed = listed.getOrNull(),
+            outcome = detail?.outcome?.name,
+            fullRule = detail?.fullRule,
+            changed = detail?.changedFiles?.size,
+            selected = detail?.selected?.size,
+            candidates = detail?.candidateCount,
+            fullDetail = detail?.fullDetail,
+        )
+    }
+
+    private fun writeInitScript(cacheDir: Path): Path {
+        Files.createDirectories(cacheDir)
+        val classpath = injectedPlugin.joinToString(", ") { "'${quote(it.absolutePath)}'" }
+        val plugin = if (external && injectedPlugin.isNotEmpty()) {
+            "p.pluginManager.apply(gg.aquatic.testimpact.gradle.TestImpactPlugin)"
+        } else {
+            ""
+        }
+        val header = if (plugin.isEmpty()) "" else "initscript { dependencies { classpath files($classpath) } }\n"
+        val script = """
+            |import java.time.Duration
+            |$header
+            |gradle.settingsEvaluated { settings ->
+            |    settings.buildCache {
+            |        local {
+            |            enabled = true
+            |            directory = new File('${quote(cacheDir.toAbsolutePath().toString())}')
+            |        }
+            |    }
+            |}
+            |
+            |gradle.projectsLoaded { g ->
+            |    if (g.parent == null) {
+            |        def base = g.rootProject.projectDir.toPath()
+            |        new File('${quote(projectDirectories.toAbsolutePath().toString())}').text = g.rootProject.allprojects.collect { p ->
+            |            (p.path == ':' ? '' : p.path) + '=' + base.relativize(p.projectDir.toPath()).toString().replace('\\', '/')
+            |        }.join('\n')
+            |    }
+            |}
+            |
+            |def recallConfigure = { p ->
+            |    $plugin
+            |    p.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach { t ->
+            |        t.timeout.set(Duration.ofMinutes($testTimeoutMinutes))
+            |    }
+            |}
+            |try {
+            |    gradle.lifecycle.beforeProject(recallConfigure)
+            |} catch (MissingPropertyException e) {
+            |    gradle.beforeProject(recallConfigure)
+            |}
+            |
+        """.trimMargin()
+        val file = testKitDir.resolve("recall-init.gradle")
+        Files.createDirectories(testKitDir)
+        Files.writeString(file, script)
+        return file
+    }
+
+    private fun quote(path: String): String = path.replace('\\', '/').replace("'", "\\'")
+
+    companion object {
+        private const val RESULTS = "test-results"
+        private const val SELECTION = "testimpact/selection"
+        private const val ESCALATION = "testimpact/escalation"
+        private const val NANOS_PER_MINUTE = 60_000_000_000L
+        private const val MAX_REASON = 200
+        private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")
+
+        /**
+         * The key a task's reports carry in the results map: module directory and task name, from a Gradle path like `:a:b:test`.
+         * A project whose directory differs from its path (a custom `projectDir`) is found in [directories], path to directory.
+         */
+        fun resultKey(taskPath: String, directories: Map<String, String> = emptyMap()): String {
+            val project = taskPath.substringBeforeLast(':')
+            val directory = directories[project] ?: project.removePrefix(":").replace(':', '/')
+            return directory + ":" + taskPath.substringAfterLast(':')
+        }
+
+        /** Parses the `path=directory` lines the init script writes; the root project has an empty path and directory. */
+        fun parseProjectDirectories(text: String): Map<String, String> = text.lineSequence()
+            .filter { '=' in it }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
+
+        /**
+         * Failed test tasks that reported no failing test class, whatever the other tasks did: a timeout or crash leaves no
+         * report, and its failures would silently drop out of the full run.
+         */
+        fun tasksWithoutVerdict(failedTestTasks: List<String>, results: Map<String, TestResults>): List<String> =
+            failedTestTasks.filter { results[it]?.failing.isNullOrEmpty() }
+
+        private val FAILED_TASK = Regex("^Execution failed for task '([^']+)'\\.\\s*$")
+
+        /** The first line of Gradle's explanation for each failed task of [output], keyed by task path. */
+        fun failureReasons(output: String): Map<String, String> {
+            val lines = output.lines()
+            val reasons = linkedMapOf<String, String>()
+            for ((index, line) in lines.withIndex()) {
+                val task = FAILED_TASK.matchEntire(line.trimEnd())?.groupValues?.get(1) ?: continue
+                val reason = lines.drop(index + 1).firstOrNull { it.isNotBlank() }?.trim()?.removePrefix("> ") ?: continue
+                reasons.putIfAbsent(task, reason.take(MAX_REASON))
+            }
+            return reasons
+        }
+
+        /** The classpath of the plugin under test, as the `java-gradle-plugin` test metadata lists it. */
+        fun pluginUnderTest(): List<File> {
+            val stream = BuildDriver::class.java.classLoader.getResourceAsStream("plugin-under-test-metadata.properties")
+                ?: return emptyList()
+            val properties = stream.use { Properties().apply { load(it) } }
+            return properties.getProperty("implementation-classpath").orEmpty()
+                .split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
+        }
+
+        /** The Gradle distribution the project's wrapper names; a project without a usable wrapper cannot be measured. */
+        fun requireWrapper(project: Path): URI = requireNotNull(wrapperDistribution(project)) {
+            "The project has no Gradle wrapper (gradle/wrapper/gradle-wrapper.properties with a distributionUrl), so its own build cannot be reproduced"
+        }
+
+        /** The Gradle distribution the project's wrapper names, or null when it has none. */
+        fun wrapperDistribution(project: Path): URI? {
+            val file = project.resolve("gradle/wrapper/gradle-wrapper.properties")
+            if (!Files.isRegularFile(file)) return null
+            val properties = Files.newBufferedReader(file).use { Properties().apply { load(it) } }
+            return properties.getProperty("distributionUrl")?.trim()?.takeIf { it.isNotEmpty() }?.let(URI::create)
+        }
+    }
+}
