@@ -68,11 +68,55 @@ class RedStateFileTest {
             "blank line" to valid + "\nred=a.A\n",
             "glob" to valid + "red=a*b\n",
             "empty name" to valid + "red=\n",
-            "space" to valid + "red=a b\n",
-            "control char" to valid + "red=a\u0001b\n",
             "long name" to valid + "red=" + "a".repeat(1_025) + "\n",
         )
         for ((label, text) in cases) assertTrue(read(text).isCorrupt(), label)
+        for ((label, name) in refusedNames) assertTrue(RedStateFile.parse(valid + "red=$name\n").isCorrupt(), label)
+    }
+
+    private val refusedNames = mapOf(
+        "line feed" to "a\nb",
+        "carriage return" to "a\rb",
+        "control char" to "a\u0001b",
+        "next line" to "a\u0085b",
+        "line separator" to "a\u2028b",
+        "format char" to "a\u200Bb",
+        "lone surrogate" to "a\uD800b",
+        "semicolon" to "a;b",
+        "bracket" to "a[b",
+        "slash" to "a/b",
+        "glob" to "a*b",
+        "empty" to "",
+        "long" to "a".repeat(1_025),
+    )
+
+    private val acceptedNames = setOf(
+        "app.x() says y",
+        "app.Calc (1)",
+        "app.\$Odd name",
+        "app.Ünï",
+        "app.a=b",
+        " app.Padded ",
+        "app.😀",
+    )
+
+    @Test
+    fun `names with spaces, parentheses and other printable characters round trip`() {
+        val state = RedState(true, acceptedNames, false, RunPhase.FULL, RunResult.RED)
+        assertEquals(state, read(RedStateFile.render(state)))
+        val (state2, leftOut) = written(acceptedNames)
+        assertFalse(leftOut)
+        assertEquals(acceptedNames, state2.red)
+    }
+
+    @Test
+    fun `fit leaves out each refused name and the file stays readable`() {
+        for ((label, name) in refusedNames) {
+            val (state, leftOut) = written(setOf("app.CalcTest", name))
+            assertTrue(leftOut, label)
+            assertFalse(state.isCorrupt(), label)
+            assertEquals(setOf("app.CalcTest"), state.red, label)
+        }
     }
 
     @Test
@@ -92,7 +136,7 @@ class RedStateFileTest {
 
     @Test
     fun `fit leaves out what the reader would reject`() {
-        val (state, leftOut) = written(setOf("app.CalcTest", "Login works", "", "a".repeat(1_025)))
+        val (state, leftOut) = written(setOf("app.CalcTest", "Login\nworks", "", "a".repeat(1_025)))
         assertTrue(leftOut)
         assertEquals(setOf("app.CalcTest"), state.red)
         assertFalse(state.isCorrupt())
