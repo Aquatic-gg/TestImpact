@@ -84,7 +84,8 @@ internal class DocsLinkChecker(private val root: Path) {
             }
             val title = HEADING.matchEntire(line)?.groupValues?.get(1)?.takeUnless { fenced } ?: continue
             val slug = slug(title)
-            val count = seen.merge(slug, 1, Int::plus)!!
+            val count = (seen[slug] ?: 0) + 1
+            seen[slug] = count
             slugs += if (count == 1) slug else "$slug-${count - 1}"
         }
         slugs

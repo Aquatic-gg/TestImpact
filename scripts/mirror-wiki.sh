@@ -10,7 +10,7 @@ set -euo pipefail
 
 remote="https://github.com/Aquatic-gg/TestImpact.wiki.git"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-clone_dir="$repo_root/build/wiki-mirror"
+clone_dir="$(dirname "$repo_root")/TestImpact.wiki"
 message="Mirror docs/wiki from the repository"
 
 while [ $# -gt 0 ]; do
@@ -26,7 +26,14 @@ done
 source_dir="$repo_root/docs/wiki"
 [ -d "$source_dir" ] || { echo "no $source_dir" >&2; exit 1; }
 
+clone_abs="$(mkdir -p "$clone_dir" && cd "$clone_dir" && pwd)"
+case "$clone_abs/" in
+  "$repo_root/"*) echo "$clone_dir is inside this repository; use a separate directory" >&2; exit 1 ;;
+esac
+[ -n "$(ls -A "$clone_dir")" ] || rmdir "$clone_dir"
+
 if [ -d "$clone_dir/.git" ]; then
+  [ "$(git -C "$clone_dir" remote get-url origin)" = "$remote" ] || { echo "$clone_dir is not a clone of $remote" >&2; exit 1; }
   [ -z "$(git -C "$clone_dir" status --porcelain)" ] || { echo "$clone_dir has uncommitted changes; commit, discard or remove it first" >&2; exit 1; }
   git -C "$clone_dir" pull --ff-only --quiet
 else
