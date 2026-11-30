@@ -95,7 +95,7 @@ testing {
                         StagingRepositoryArgumentProvider(layout.buildDirectory.dir("staging-repo"), project.version.toString())
                     )
                     dependsOn(tasks.withType<PublishToMavenRepository>().matching { it.repository.name == "staging" })
-                    inputs.files(tasks.jar, tasks.withType<GenerateMavenPom>())
+                    inputs.files(tasks.jar, tasks.withType<GenerateMavenPom>(), tasks.withType<GenerateModuleMetadata>())
                         .withPropertyName("stagedArtifacts")
                         .withPathSensitivity(PathSensitivity.NONE)
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }

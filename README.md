@@ -63,7 +63,7 @@ plugins {
 }
 ```
 
-Run `publishDryRun` again after pulling changes to replace the staged copy; each run empties `build/staging-repo` first. Requirements are listed under [Requirements](#requirements).
+Run `publishDryRun` again after pulling changes to replace the staged copy; each run empties `plugin/build/staging-repo` first. Requirements are listed under [Requirements](#requirements).
 
 ## Usage
 
