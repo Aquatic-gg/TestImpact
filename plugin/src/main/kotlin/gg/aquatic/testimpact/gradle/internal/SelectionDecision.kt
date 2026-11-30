@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.fallback.WideChange
 import gg.aquatic.testimpact.gradle.SelectedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.TaskSelection
+import gg.aquatic.testimpact.select.SelectReason
 import gg.aquatic.testimpact.select.SelectedTest
 import gg.aquatic.testimpact.select.Selection
 
@@ -87,15 +88,16 @@ internal object SelectionDecision {
             fullDetail = null,
             analysisMillis = millis,
         )
+        val judged = tests.filter { it.reason != SelectReason.UNREADABLE }
         val wide = WideChange.exceeds(tests.size, candidates, settings.wideChangePercent, settings.wideChangeMinClasses)
         return when {
             wide -> base.asFull(
                 FullRunRule.WIDE_CHANGE.id,
                 "${tests.size} of $candidates test classes are affected, above ${settings.wideChangePercent}%",
             )
-            tests.isNotEmpty() && tests.none { it.recognised } -> base.asFull(
+            judged.isNotEmpty() && judged.none { it.recognised } -> base.asFull(
                 FullRunRule.NOT_RECOGNISED.id,
-                "none of the ${tests.size} selected classes is recognised as a test",
+                "none of the ${judged.size} selected classes is recognised as a test",
             )
             tests.isEmpty() -> base.copy(outcome = TaskOutcome.EMPTY)
             else -> base

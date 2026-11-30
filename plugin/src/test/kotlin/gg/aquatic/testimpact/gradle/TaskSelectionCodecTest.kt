@@ -42,6 +42,14 @@ class TaskSelectionCodecTest {
     }
 
     @Test
+    fun `an unreadable entry with spaces and parentheses round trips`() {
+        val name = "a.Result\$ok() keeps (its) value\$1"
+        val selection = sample().copy(selected = listOf(entry(name).copy(reason = SelectReason.UNREADABLE, recognised = false)))
+
+        assertEquals(selection, TaskSelectionCodec.read(TaskSelectionCodec.write(selection)))
+    }
+
+    @Test
     fun `a full selection with unknown changes round trips`() {
         val selection = TaskSelection(
             taskPath = ":test",

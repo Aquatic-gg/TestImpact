@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassProblem
 import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.graph.EdgeKind
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.internal.EngineCatalog
 import gg.aquatic.testimpact.select.internal.FactsBuilder.ABSTRACT
 import gg.aquatic.testimpact.select.internal.FactsBuilder.PUBLIC
@@ -27,8 +28,16 @@ class TestSelectorTest {
     private val kotest = "io.kotest.runner.junit.platform.KotestJunitPlatformTestEngine"
     private val jupiterTest = "org.junit.jupiter.api.Test"
 
-    private fun scanner(tests: DependencyGraph, others: DependencyGraph = graph()): (List<Path>) -> ClassGraphResult =
-        { roots -> ClassGraphResult.Known(if (roots == listOf(testRoot)) tests else others) }
+    private fun scanner(
+        tests: DependencyGraph,
+        others: DependencyGraph = graph(),
+        testUnreadable: List<UnreadableClass> = emptyList(),
+        otherUnreadable: List<UnreadableClass> = emptyList(),
+    ): (List<Path>) -> ClassGraphResult = { roots ->
+        if (roots == listOf(testRoot)) ClassGraphResult.Known(tests, testUnreadable) else ClassGraphResult.Known(others, otherUnreadable)
+    }
+
+    private fun bad(name: String) = UnreadableClass(name, "jar!/${name.replace('.', '/')}.class", "truncated")
 
     private fun input(
         framework: TestFrameworkKind = TestFrameworkKind.JUNIT_PLATFORM,
@@ -222,17 +231,106 @@ class TestSelectorTest {
     }
 
     @Test
-    fun `a malformed class in a real root is graph unknown`() {
+    fun `a malformed class in a real root is listed and selected as unreadable`() {
         val dir = createTempDirectory("selector")
         try {
             Files.write(dir.resolve("Bad.class"), byteArrayOf(1, 2, 3))
             val input = TestTaskInput(":m:test", listOf(dir), emptyList(), TestFrameworkKind.JUNIT_PLATFORM, listOf(jupiter))
-            val result = unknown(TestSelector.select(input, seedsOf("m.Core")))
-            assertEquals(SelectionUnknownReason.GRAPH_UNKNOWN, result.reason)
-            assertTrue("Bad.class" in result.detail)
+            val result = known(TestSelector.select(input, seedsOf("m.Core")))
+            assertEquals(listOf("Bad"), result.unreadable.map { it.name })
+            val selected = result.tests.single()
+            assertEquals("Bad", selected.className)
+            assertEquals(SelectReason.UNREADABLE, selected.reason)
         } finally {
             dir.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun `a corrupt archive in a real root is still graph unknown`() {
+        val dir = createTempDirectory("selector")
+        try {
+            val jar = dir.resolve("broken.jar")
+            Files.write(jar, byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8))
+            val input = TestTaskInput(":m:test", listOf(jar), emptyList(), TestFrameworkKind.JUNIT_PLATFORM, listOf(jupiter))
+            val result = unknown(TestSelector.select(input, seedsOf("m.Core")))
+            assertEquals(SelectionUnknownReason.GRAPH_UNKNOWN, result.reason)
+            assertTrue("broken.jar" in result.detail)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `an unreadable test root class is selected by an unrelated change and not recognised`() {
+        val tests = graph(facts("t.Ok", references = listOf(jupiterTest)))
+        val result = known(
+            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), testUnreadable = listOf(bad("t.Bad")))),
+        )
+        val selected = result.tests.single()
+        assertEquals("t.Bad", selected.className)
+        assertEquals(SelectReason.UNREADABLE, selected.reason)
+        assertEquals(false, selected.recognised)
+        assertEquals("jar!/t/Bad.class", selected.path.origin)
+        assertEquals("t.Bad", selected.path.start)
+        assertEquals(2, result.candidateCount)
+        assertEquals(listOf("t.Bad"), result.unreadable.map { it.name })
+    }
+
+    @Test
+    fun `an unreadable main class reached by a change selects its dependents from itself`() {
+        val tests = graph(
+            facts("t.T", references = listOf("x.Bad", jupiterTest)),
+            facts("t.Unrelated", references = listOf(jupiterTest)),
+        )
+        val result = known(
+            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("x.Bad")))),
+        )
+        val selected = result.tests.single()
+        assertEquals("t.T", selected.className)
+        assertEquals(SelectReason.UNREADABLE, selected.reason)
+        assertEquals("x.Bad", selected.path.start)
+        assertEquals(listOf(EdgeKind.REFERENCE), selected.path.edges.map { it.kind })
+        assertEquals(listOf("x.Bad"), result.unreadable.map { it.name })
+    }
+
+    @Test
+    fun `an unreadable class is only listed when nothing changed`() {
+        val tests = graph(facts("t.T", references = listOf("m.Bad")))
+        val result = known(
+            TestSelector.select(input(), SeedSet(emptyList()), scanner(tests, otherUnreadable = listOf(bad("m.Bad")))),
+        )
+        assertEquals(emptyList(), result.tests)
+        assertEquals(listOf("m.Bad"), result.unreadable.map { it.name })
+    }
+
+    @Test
+    fun `a change in the package of an unreadable class selects every candidate`() {
+        val tests = graph(
+            facts("t.T", references = listOf(jupiterTest)),
+            facts("t.Unrelated", references = listOf(jupiterTest)),
+        )
+        val result = known(
+            TestSelector.select(
+                input(),
+                seedsOf("m.Core"),
+                scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("m.Bad"))),
+            ),
+        )
+        assertEquals(listOf("t.T", "t.Unrelated"), result.tests.map { it.className })
+        for (test in result.tests) {
+            assertEquals(SelectReason.UNREADABLE, test.reason)
+            assertEquals("change.kt", test.path.origin)
+            assertEquals("m.Bad", test.path.start)
+        }
+    }
+
+    @Test
+    fun `an unverified seed whose class is unreadable is not dropped`() {
+        val tests = graph(facts("t.T", references = listOf("m.Bad", jupiterTest)))
+        val seeds = SeedSet(listOf(Seed("lib/m/Bad.kt", listOf("m.Bad"), listOf("m/Bad.kt"), true)))
+        val result = known(TestSelector.select(input(), seeds, scanner(tests, otherUnreadable = listOf(bad("m.Bad")))))
+        assertEquals(listOf("t.T"), result.tests.map { it.className })
     }
 
     @Test

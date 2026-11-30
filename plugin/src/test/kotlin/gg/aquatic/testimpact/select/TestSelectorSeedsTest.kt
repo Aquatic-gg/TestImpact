@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.select
 
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassProblem
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.seed.SeedFixtures
 import gg.aquatic.testimpact.seed.SeedFixtures.name
 import gg.aquatic.testimpact.seed.SeedInputs
@@ -108,6 +109,17 @@ class TestSelectorSeedsTest {
         val unknown = assertIs<Selection.Unknown>(result)
         assertEquals(SelectionUnknownReason.GRAPH_UNKNOWN, unknown.reason)
         assertContains(unknown.detail, "res/a.properties")
+    }
+
+    @Test
+    fun `a class only the seed scan cannot read selects its dependents`() {
+        val target = name("reflect.target.ForNameTarget")
+        val bad = UnreadableClass(target, "other-root!/reflect/target/ForNameTarget.class", "truncated")
+        val result = select(name("service.impl.LoudGreeter"), seedScan = { SeedResult.Known(SeedFixtures.inputs, listOf(bad)) })
+        val selected = result.test(name("reflect.user.ForNameCheck"))
+        assertEquals(SelectReason.UNREADABLE, selected?.reason)
+        assertEquals(target, selected?.path?.start)
+        assertEquals(listOf(bad), result.unreadable)
     }
 
     @Test
