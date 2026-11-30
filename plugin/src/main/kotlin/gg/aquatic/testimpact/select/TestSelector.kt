@@ -143,8 +143,8 @@ internal object TestSelector {
         val otherKnown = others as ClassGraphResult.Known
         val otherGraph = otherKnown.graph
 
-        // The seed facts only add links to walk from a changed class, so with nothing changed, or only files that match no entry of
-        // a root, they are not read at all.
+        // The seed facts only add links to walk from a changed class, so with nothing changed, or only existing files that match no
+        // entry of a root, they are not read at all.
         var seedUnreadable = emptyList<UnreadableClass>()
         val roots = input.testRoots + input.otherRoots
         // A changed file of this build can only become an entry of the build's own outputs, never of an external module.

@@ -176,8 +176,9 @@ class TestSelectorResourceTest {
     private fun selectOther(
         vararg paths: String,
         resources: List<ResourceFacts> = packaged,
+        gone: List<String> = emptyList(),
     ): Selection {
-        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("config.txt", paths.toList())))
+        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("config.txt", paths.toList(), gone)))
         val inputs = SeedInputs(exactClasses, resources)
         return TestSelector.select(input, seeds, scan, SeedRules.NONE) { SeedResult.Known(inputs) }
     }
@@ -199,15 +200,45 @@ class TestSelectorResourceTest {
 
     @Test
     fun `a moved file outside the roots whose other side has no entry runs in full`() {
-        val unknown = assertIs<Selection.Unknown>(selectOther("old/place.txt", "new/$res/static.txt"))
+        val unknown = assertIs<Selection.Unknown>(selectOther("new/$res/static.txt", "old/place.txt", gone = listOf("old/place.txt")))
         assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
         assertContains(unknown.detail, "no entry")
     }
 
     @Test
-    fun `a deleted file outside the roots that lay in the directory of an entry runs in full`() {
-        val unknown = assertIs<Selection.Unknown>(selectOther("config/$res/gone.txt"))
+    fun `a renamed copied resource runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(
+            selectOther("config/$res/gone.txt", "config/$res/static.txt", gone = listOf("config/$res/gone.txt")),
+        )
         assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
+    }
+
+    @Test
+    fun `a deleted file outside the roots that lay in the directory of an entry runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("config/$res/gone.txt", gone = listOf("config/$res/gone.txt")))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
+    }
+
+    @Test
+    fun `a deleted root level copied file runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("config/banner.txt", gone = listOf("config/banner.txt")))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
+        assertContains(unknown.detail, "config.txt")
+    }
+
+    @Test
+    fun `a deleted copied file that was the only resource of the roots runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(
+            selectOther("api/config/$res/limits.properties", resources = emptyList(), gone = listOf("api/config/$res/limits.properties")),
+        )
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
+    }
+
+    @Test
+    fun `a deleted docs file runs in full but an edited one selects nothing`() {
+        val deleted = assertIs<Selection.Unknown>(selectOther("docs/guide.md", gone = listOf("docs/guide.md")))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, deleted.reason)
+        assertEquals(emptyList(), assertIs<Selection.Known>(selectOther("docs/guide.md")).tests)
     }
 
     @Test
@@ -223,7 +254,7 @@ class TestSelectorResourceTest {
 
     private fun selectOtherByEntries(path: String, entryScan: () -> SeedResult): Pair<Selection, Int> {
         var factScans = 0
-        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("config.txt", listOf(path))))
+        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("config.txt", listOf(path), emptyList())))
         val selection = TestSelector.select(
             input,
             seeds,
@@ -254,7 +285,7 @@ class TestSelectorResourceTest {
     private fun selectOtherWithExternal(path: String): Pair<Selection, Int> {
         var factScans = 0
         val withJar = input.copy(otherRoots = listOf(otherRoot, external), externalRoots = setOf(external))
-        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("README.md", listOf(path))))
+        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("README.md", listOf(path), emptyList())))
         val selection = TestSelector.select(
             withJar,
             seeds,

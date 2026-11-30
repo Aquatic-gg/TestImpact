@@ -54,7 +54,9 @@ internal object Seeds {
 
                 FileKind.OTHER in kinds -> {
                     val paths = listOfNotNull(file.before, file.after).map { it.path.replace('\\', '/') }
-                    others.add(OtherChange(file.path, paths.distinct().sorted()))
+                    val after = file.after?.path?.replace('\\', '/')
+                    val gone = listOfNotNull(file.before?.path?.replace('\\', '/')?.takeIf { it != after })
+                    others.add(OtherChange(file.path, paths.distinct().sorted(), gone))
                     null
                 }
 

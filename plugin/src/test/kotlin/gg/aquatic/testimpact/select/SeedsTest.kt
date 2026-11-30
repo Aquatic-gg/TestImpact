@@ -178,7 +178,26 @@ class SeedsTest {
         val set = Seeds.from(known(moved))
         assertNull(set.forced)
         assertEquals(emptyList(), set.seeds)
-        assertEquals(listOf(OtherChange("config/new.properties", listOf("config/new.properties", "config/old.properties"))), set.others)
+        assertEquals(
+            listOf(OtherChange("config/new.properties", listOf("config/new.properties", "config/old.properties"), listOf("config/old.properties"))),
+            set.others,
+        )
+    }
+
+    @Test
+    fun `only the old side of a deleted or moved file outside every root is gone`() {
+        val deleted = ChangedFile(ChangeStatus.DELETED, FileSnapshot("docs/a.md", FileKind.OTHER), null)
+        val added = ChangedFile(ChangeStatus.ADDED, null, FileSnapshot("docs/b.md", FileKind.OTHER))
+        val modified = modified(FileSnapshot("docs/c.md", FileKind.OTHER))
+        val others = Seeds.from(known(deleted, added, modified)).others
+        assertEquals(
+            listOf(
+                OtherChange("docs/a.md", listOf("docs/a.md"), listOf("docs/a.md")),
+                OtherChange("docs/b.md", listOf("docs/b.md"), emptyList()),
+                OtherChange("docs/c.md", listOf("docs/c.md"), emptyList()),
+            ),
+            others,
+        )
     }
 
     @Test
