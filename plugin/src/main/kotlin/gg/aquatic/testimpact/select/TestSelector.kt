@@ -147,18 +147,20 @@ internal object TestSelector {
         // a root, they are not read at all.
         var seedUnreadable = emptyList<UnreadableClass>()
         val roots = input.testRoots + input.otherRoots
-        var needFacts = seeds.seeds.isNotEmpty()
-        if (!needFacts && seeds.others.isNotEmpty()) {
-            when (val entries = entryScan(roots)) {
+        // A changed file of this build can only become an entry of the build's own outputs, never of an external module.
+        var copied = emptyList<Seed>()
+        if (seeds.others.isNotEmpty()) {
+            when (val entries = entryScan(roots.filter { it !in input.externalRoots })) {
                 is SeedResult.Unknown -> return unknown(
                     input,
                     SelectionUnknownReason.GRAPH_UNKNOWN,
                     describe(entries.problems),
                 )
 
-                is SeedResult.Known -> needFacts = OtherResources.seeds(seeds.others, entries.inputs.resources).isNotEmpty()
+                is SeedResult.Known -> copied = OtherResources.seeds(seeds.others, entries.inputs.resources)
             }
         }
+        val needFacts = seeds.seeds.isNotEmpty() || copied.isNotEmpty()
         val seedInputs = if (!needFacts) SeedInputs(emptyList(), emptyList()) else when (val scanned = seedScan(roots)) {
             is SeedResult.Unknown -> return unknown(
                 input,
@@ -203,7 +205,6 @@ internal object TestSelector {
             }
             reachable.add(seed)
         }
-        val copied = OtherResources.seeds(seeds.others, seedInputs.resources)
         reachable.addAll(copied)
 
         val seedGraph = SeedGraph.of(seedInputs, rules)

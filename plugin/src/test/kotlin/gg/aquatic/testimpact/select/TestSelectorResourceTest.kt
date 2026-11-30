@@ -249,6 +249,40 @@ class TestSelectorResourceTest {
         assertEquals(1, factScans)
     }
 
+    private val external = Path.of("ext.jar").toAbsolutePath().normalize()
+
+    private fun selectOtherWithExternal(path: String): Pair<Selection, Int> {
+        var factScans = 0
+        val withJar = input.copy(otherRoots = listOf(otherRoot, external), externalRoots = setOf(external))
+        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("README.md", listOf(path))))
+        val selection = TestSelector.select(
+            withJar,
+            seeds,
+            scan,
+            SeedRules.NONE,
+            { roots ->
+                val readme = if (external in roots) listOf(ResourceFacts("README.md", emptyList(), false)) else emptyList()
+                SeedResult.Known(SeedInputs(emptyList(), packaged + readme))
+            },
+            { factScans++; SeedResult.Known(SeedInputs(exactClasses, packaged + ResourceFacts("README.md", emptyList(), false))) },
+        )
+        return selection to factScans
+    }
+
+    @Test
+    fun `a README entry of an external jar is no match for a changed README`() {
+        val (selection, factScans) = selectOtherWithExternal("README.md")
+        assertEquals(emptyList(), assertIs<Selection.Known>(selection).tests)
+        assertEquals(0, factScans)
+    }
+
+    @Test
+    fun `a copied resource matching an own root entry still seeds beside an external jar`() {
+        val (selection, factScans) = selectOtherWithExternal("config/$res/static.txt")
+        assertNotNull(assertIs<Selection.Known>(selection).tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
+        assertEquals(1, factScans)
+    }
+
     @Test
     fun `an entry scan that cannot read a root makes the task unknown`() {
         val (selection, factScans) = selectOtherByEntries("docs/readme.md") {

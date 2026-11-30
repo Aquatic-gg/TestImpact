@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.select.gradle.internal.ServiceFiles
 import gg.aquatic.testimpact.select.internal.EngineCatalog
 import org.gradle.api.artifacts.ConfigurationContainer
 import org.gradle.api.artifacts.component.ComponentIdentifier
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.file.FileCollection
 import org.gradle.api.model.ObjectFactory
@@ -37,6 +38,7 @@ internal class TestTaskCapture private constructor(
     val framework: Provider<TestFrameworkKind>,
     val excludedRoots: Provider<List<File>>,
     val compileOnlyRoots: FileCollection,
+    val externalModules: FileCollection,
 ) {
 
     /**
@@ -57,7 +59,16 @@ internal class TestTaskCapture private constructor(
         val known = own.toSet()
         val compileOnly = ClasspathPartition.split(emptyList(), compileOnlyRoots.files.map(File::toPath), excluded)
             .otherRoots.filter { it !in known }
-        return TestTaskInput(taskPath, split.testRoots, split.otherRoots + compileOnly, framework.get(), engines, globals)
+        val external = externalModules.files.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() }
+        return TestTaskInput(
+            taskPath,
+            split.testRoots,
+            split.otherRoots + compileOnly,
+            framework.get(),
+            engines,
+            globals,
+            external,
+        )
     }
 
     companion object {
@@ -82,7 +93,25 @@ internal class TestTaskCapture private constructor(
             val compileOnly = objects.fileCollection().from(
                 Callable { compileOnlyProjects(sourceSets, configurations, testClassesDirs.files + classpath.files) },
             )
-            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, compileOnly)
+            val external = objects.fileCollection().from(
+                Callable { externalModules(sourceSets, configurations, testClassesDirs.files + classpath.files) },
+            )
+            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, compileOnly, external)
+        }
+
+        /** The jars of resolved external modules on the runtime classpath of the source sets under test. */
+        private fun externalModules(
+            sourceSets: SourceSetContainer?,
+            configurations: ConfigurationContainer,
+            onPath: Set<File>,
+        ): List<FileCollection> {
+            if (sourceSets == null) return emptyList()
+            return sourceSets.filter { set -> set.output.classesDirs.any { it in onPath } }.map { set ->
+                configurations.getByName(set.runtimeClasspathConfigurationName).incoming.artifactView { view ->
+                    view.isLenient = true
+                    view.componentFilter { it is ModuleComponentIdentifier }
+                }.files
+            }
         }
 
         /**
