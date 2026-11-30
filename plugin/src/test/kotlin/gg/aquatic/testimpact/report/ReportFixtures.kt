@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.change.ChangeStatus
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
+import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.gradle.internal.SelectionDecision
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
@@ -73,6 +74,7 @@ internal object ReportFixtures {
         project: String = ":c",
         settings: SelectionSettings = SelectionSettings.of(null, 60, 12, emptySet(), emptySet()),
         changeRule: FallbackRules.Verdict? = null,
+        memory: Map<String, RedState> = emptyMap(),
     ): ImpactReport {
         val first = selections.minOfOrNull { it.taskPath }
         val outcomes = selections.map { selection ->
@@ -86,6 +88,6 @@ internal object ReportFixtures {
                 SelectionOutcome(decision, detection, seeds, selection, detected)
             }
         }
-        return ReportBuilder.build(project, outcomes, scrubber)
+        return ReportBuilder.build(project, outcomes, scrubber, memory)
     }
 }

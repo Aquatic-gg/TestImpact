@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
+import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.select.SelectedTest
@@ -20,9 +21,17 @@ internal object ReportBuilder {
      * only whether a file maps to classes can differ, and that shows in the task's rule. [ImpactReport.forced] is set
      * only when every task that read the changes is decided by the same change rule.
      */
-    fun build(project: String, outcomes: List<SelectionOutcome>, scrubber: PathScrubber): ImpactReport {
+    fun build(
+        project: String,
+        outcomes: List<SelectionOutcome>,
+        scrubber: PathScrubber,
+        memory: Map<String, RedState> = emptyMap(),
+    ): ImpactReport {
         val sorted = outcomes.sortedBy { it.decision.taskPath }
-        val tasks = sorted.map { task(it, scrubber) }
+        val tasks = sorted.map { outcome ->
+            val shown = memory[outcome.decision.taskPath]?.let(RedMemory::of) ?: RedMemory.NONE
+            task(outcome, scrubber).copy(redMemory = shown)
+        }
         val known = tasks.filter { it.result == ImpactReport.Result.SELECTED }
         val first = sorted.firstOrNull { it.detection != null }
         val forced = first?.changeRule?.takeIf { shown ->
