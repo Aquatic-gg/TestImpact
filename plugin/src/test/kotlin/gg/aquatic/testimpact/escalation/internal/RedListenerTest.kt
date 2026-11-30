@@ -94,6 +94,17 @@ class RedListenerTest {
     }
 
     @Test
+    fun `a class whose simple name starts with a dollar is recorded whole and folds its nested classes`() {
+        val listener = listener(RunPhase.FULL)
+        listener.beforeSuite(root)
+        listener.afterTest(descriptor("app.\$Odd name", descriptor("app.\$Odd name", root)), failed)
+        listener.afterTest(descriptor("app.\$Odd\$Inner", descriptor("app.\$Odd\$Inner", root)), failed)
+        listener.afterTest(descriptor("Plain\$Inner", descriptor("Plain\$Inner", root)), failed)
+        listener.afterSuite(root, failed)
+        assertEquals(setOf("app.\$Odd name", "app.\$Odd", "Plain"), stateOf().red)
+    }
+
+    @Test
     fun `a failing class with spaces and parentheses is recorded by name`() {
         val listener = listener(RunPhase.FULL)
         listener.beforeSuite(root)

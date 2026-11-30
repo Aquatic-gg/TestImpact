@@ -79,8 +79,8 @@ class RedStateFileTest {
         "carriage return" to "a\rb",
         "control char" to "a\u0001b",
         "next line" to "a\u0085b",
-        "line separator" to "a b",
-        "format char" to "a​b",
+        "line separator" to "a\u2028b",
+        "format char" to "a\u200Bb",
         "lone surrogate" to "a\uD800b",
         "semicolon" to "a;b",
         "bracket" to "a[b",

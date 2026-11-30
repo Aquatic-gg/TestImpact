@@ -136,7 +136,8 @@ internal object RedStateFile {
     }
 
     /**
-     * Any JVM class name is stored, including the spaces and parentheses of Kotlin backtick tests. Refused are the
+     * Any JVM class name is stored, such as a Kotlin class named with backticks (spaces, parentheses); nested and
+     * generated classes arrive under their outer class. Refused are the
      * characters a class name cannot hold (`;` `[` `/`), `*` (the test filter would read it as a wildcard and the next
      * run could not narrow exactly), and line breaks, control, format and unpaired surrogate characters. The line format
      * needs no escaping: a line is split at its first `=` and ends at a line break, so refusing those is the protection.
