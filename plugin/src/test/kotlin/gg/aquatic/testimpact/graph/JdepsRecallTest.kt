@@ -27,6 +27,8 @@ class JdepsRecallTest {
         for (line in out.toString().lineSequence()) {
             val match = pair.find(line) ?: continue
             val (from, to) = match.destructured
+            // jdeps pads columns with spaces, so a generated name containing spaces is cut off; GeneratedNamesTest covers those
+            if ('(' in from || '(' in to) continue
             if (from != to && from != "module-info") pairs.add(from to to)
         }
         return pairs

@@ -4,6 +4,10 @@ package gg.aquatic.testimpact.graph.internal.classfile
  * Class names referenced by descriptors and generic signatures (JVMS 4.3, 4.7.9.1), as binary names
  * (`p.Outer$Inner`). Scanning is iterative, so nesting depth cannot overflow the stack, and anything that
  * does not follow the grammar throws [MalformedClassException].
+ *
+ * The JVM allows every character in a class name except `. ; [ /`, so generated names such as
+ * `p.Test$x() says y$1` are legal. A descriptor name therefore ends only at `;`, while a signature name also
+ * ends at `<` and `.`; `>`, `:` and `[` cannot occur in a signature name and are rejected there.
  */
 internal object TypeNames {
 
@@ -78,7 +82,7 @@ internal object TypeNames {
                     }
                     '.' -> {
                         if (!generic) fail("inner class suffix in a descriptor")
-                        val end = nameEnd(text, i + 1)
+                        val end = nameEnd(text, i + 1, generic)
                         if (end == i + 1) fail("empty inner class name")
                         top.name = top.name + "$" + text.substring(i + 1, end)
                         into.add(toBinary(top.name))
@@ -110,7 +114,7 @@ internal object TypeNames {
             }
             when (c) {
                 'L' -> {
-                    val end = nameEnd(text, i + 1)
+                    val end = nameEnd(text, i + 1, generic)
                     if (end == i + 1) fail("empty class name")
                     val name = text.substring(i + 1, end)
                     into.add(toBinary(name))
@@ -153,14 +157,22 @@ internal object TypeNames {
         if (frames.isNotEmpty() || inFormals) fail("unterminated type")
     }
 
-    private fun nameEnd(text: String, from: Int): Int {
+    private fun nameEnd(text: String, from: Int, generic: Boolean): Int {
         var end = from
         while (end < text.length) {
             val c = text[end]
-            if (c == ';' || c == '<' || c == '.') break
-            if (c in ">:[()") throw MalformedClassException("invalid character '$c' in class name \"${text.take(80)}\"")
+            if (c == ';') break
+            if (generic) {
+                if (c == '<' || c == '.') break
+                if (c == '>' || c == ':' || c == '[') throw invalidCharacter(c, text)
+            } else if (c == '.' || c == '[') {
+                throw invalidCharacter(c, text)
+            }
             end++
         }
         return end
     }
+
+    private fun invalidCharacter(c: Char, text: String) =
+        MalformedClassException("invalid character '$c' in class name \"${text.take(80)}\"")
 }
