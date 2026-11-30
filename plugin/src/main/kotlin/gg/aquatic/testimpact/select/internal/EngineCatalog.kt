@@ -28,5 +28,7 @@ internal object EngineCatalog {
     fun isSupportedEngine(engine: String): Boolean =
         engine == JUPITER || engine == VINTAGE || engine.startsWith(KOTEST_PREFIX)
 
+    fun isKotestEngine(engine: String): Boolean = engine.startsWith(KOTEST_PREFIX)
+
     fun isKotestGlobalReference(name: String): Boolean = name == KOTEST_AUTO_SCAN
 }

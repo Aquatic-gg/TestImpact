@@ -17,10 +17,11 @@ import java.util.zip.ZipFile
 /**
  * Reads class directories and jars into a [DependencyGraph]. Class files and archives are untrusted: a class that
  * cannot be read but has a name derived from its entry path becomes an [UnreadableClass] and the result stays
- * [ClassGraphResult.Known]; every other failure (archive, walk, link, budget, `module-info.class`) becomes a
- * [ClassProblem] and the result is [ClassGraphResult.Unknown], never a partial graph. A root that is a link is resolved, a link inside a walked directory is not followed and
- * becomes a problem when it names a class or a directory; this covers symbolic links and other reparse points such
- * as Windows junctions, whose target is never walked. Entries are processed in sorted order, multi-release
+ * [ClassGraphResult.Known]; every other failure (archive, walk, link, budget) becomes a
+ * [ClassProblem] and the result is [ClassGraphResult.Unknown], never a partial graph. A root that is a link is
+ * resolved, a link inside a walked directory is not followed and becomes a problem when it names a class or a
+ * directory; this covers symbolic links and other reparse points such as Windows junctions, whose target is never
+ * walked. Entries are processed in sorted order, multi-release
  * entries and `module-info.class` are ignored, and the result does not depend on the order of the roots.
  */
 internal object ClassGraphScanner {
@@ -49,7 +50,9 @@ internal object ClassGraphScanner {
             val budget = ScanBudget(maxRootBytes)
             when {
                 Files.notExists(root) -> Unit
-                Files.isDirectory(root) -> scanDirectory(root, maxClassBytes, reading, budget, facts, unreadable, problems)
+                Files.isDirectory(root) ->
+                    scanDirectory(root, maxClassBytes, reading, budget, facts, unreadable, problems)
+
                 else -> scanJar(root, maxClassBytes, reading, budget, facts, unreadable, problems)
             }
             budget.problem(root)?.let(problems::add)
@@ -88,7 +91,10 @@ internal object ClassGraphScanner {
                     val name = relative(real, file)
                     when {
                         attrs.isSymbolicLink || attrs.isOther ->
-                            if (isClassEntry(name) || Files.isDirectory(file)) problems.add(ClassProblem(file.toString(), linkProblem))
+                            if (isClassEntry(name) || Files.isDirectory(file)) {
+                                problems.add(ClassProblem(file.toString(), linkProblem))
+                            }
+
                         attrs.isRegularFile && isClassEntry(name) -> files.add(WalkedFile(file, name, attrs))
                     }
                     return FileVisitResult.CONTINUE
@@ -105,7 +111,9 @@ internal object ClassGraphScanner {
             if (budget.exceeded) break
             val path = walked.path
             val stat = if (reading.wantsStat) EntryStat.ofFile(walked.name, path, walked.attrs) else null
-            readClass(root, walked.name, path.toString(), cap, reading, budget, facts, unreadable, problems, stat) { Files.newInputStream(path) }
+            readClass(root, walked.name, path.toString(), cap, reading, budget, facts, unreadable, problems, stat) {
+                Files.newInputStream(path)
+            }
         }
     }
 
@@ -129,7 +137,10 @@ internal object ClassGraphScanner {
                 for (entry in entries) {
                     if (budget.exceeded) break
                     val stat = if (entry.name in duplicated) null else jarStat?.forJarEntry(entry)
-                    readClass(root, entry.name, "$root!/${entry.name}", cap, reading, budget, facts, unreadable, problems, stat) { zip.getInputStream(entry) }
+                    val location = "$root!/${entry.name}"
+                    readClass(root, entry.name, location, cap, reading, budget, facts, unreadable, problems, stat) {
+                        zip.getInputStream(entry)
+                    }
                 }
             }
         } catch (e: ZipException) {

@@ -295,6 +295,41 @@ class TestSelectorTest {
     }
 
     @Test
+    fun `a test that a real change reaches is not explained by an unreadable class`() {
+        val tests = graph(
+            facts("t.A", references = listOf("x.Bad", "t.Mid", jupiterTest)),
+            facts("t.Mid", references = listOf("m.Core")),
+        )
+        val result = known(
+            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("x.Bad")))),
+        )
+        val selected = result.tests.single { it.className == "t.A" }
+        assertEquals(SelectReason.REACHED, selected.reason)
+        assertEquals("m.Core", selected.path.start)
+        assertEquals(true, selected.recognised)
+    }
+
+    @Test
+    fun `an unreadable class may be a kotest project config so it selects every test class`() {
+        val tests = graph(facts("t.Spec"))
+        val unreadable = listOf(bad("t.Cfg"))
+        val withKotest = known(
+            TestSelector.select(
+                input(engines = listOf(kotest)),
+                seedsOf("m.Core"),
+                scanner(tests, graph(facts("m.Core")), testUnreadable = unreadable),
+            ),
+        )
+        assertEquals(listOf("t.Cfg", "t.Spec"), withKotest.tests.map { it.className })
+        assertEquals(SelectReason.GLOBAL, withKotest.tests.single { it.className == "t.Spec" }.reason)
+
+        val withJupiter = known(
+            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), testUnreadable = unreadable)),
+        )
+        assertEquals(listOf("t.Cfg"), withJupiter.tests.map { it.className })
+    }
+
+    @Test
     fun `an unreadable class is only listed when nothing changed`() {
         val tests = graph(facts("t.T", references = listOf("m.Bad")))
         val result = known(

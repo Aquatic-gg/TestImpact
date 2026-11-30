@@ -205,26 +205,21 @@ internal class ClassGraphCacheTest {
         assertIs<ClassGraphResult.Known>(cache(CountingParser()).scan(listOf(corpus)))
         val known = entriesOf(corpus)
         val knownStats = statsOf(corpus)
+        val limit = totalBytes(corpus) / 2
         val victim = classFiles(corpus).first()
         victim.deleteExisting()
-        corpus.resolve("k0/Broken.class").writeBytes(byteArrayOf(1, 2, 3, 4, 5))
-        assertIs<ClassGraphResult.Unknown>(cache(CountingParser()).scan(listOf(corpus)))
+        assertIs<ClassGraphResult.Unknown>(cache(CountingParser()).scan(listOf(corpus), maxRootBytes = limit))
         assertEquals(known, entriesOf(corpus))
         assertEquals(knownStats.keys, statsOf(corpus).keys)
-        val cap = CountingParser()
-        assertIs<ClassGraphResult.Unknown>(cache(cap).scan(listOf(corpus), maxClassBytes = 64))
-        assertEquals(known, entriesOf(corpus))
     }
 
     @Test
     fun `a known scan after an unknown one prunes the entries of deleted classes`() {
         prepare()
         cache(CountingParser()).scan(listOf(corpus))
-        val broken = corpus.resolve("k0/Broken.class")
-        broken.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
-        classFiles(corpus).first { it != broken }.deleteExisting()
-        assertIs<ClassGraphResult.Unknown>(cache(CountingParser()).scan(listOf(corpus)))
-        broken.deleteExisting()
+        classFiles(corpus).first().deleteExisting()
+        val limit = totalBytes(corpus) / 2
+        assertIs<ClassGraphResult.Unknown>(cache(CountingParser()).scan(listOf(corpus), maxRootBytes = limit))
         val parser = CountingParser()
         assertIs<ClassGraphResult.Known>(cache(parser).scan(listOf(corpus)))
         assertEquals(0, parser.count)

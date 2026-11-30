@@ -130,7 +130,7 @@ For every test task the plugin reads the compiled classes on the task's runtime 
 - Test classes matching `alwaysRun` are selected in every automatic run, also when nothing changed.
 - JUnit 4, JUnit Jupiter, the Vintage engine and Kotest are supported. A global extension or listener registration, or a Kotest project or package config (also through a base class), that a change reaches selects every test of the task.
 - The result is "unknown", and the whole task runs, when the change cannot be mapped to classes (build logic, resources, unresolved sources, a changed source file that declares no classes such as `package-info.java`, unknown change detection), when the framework is TestNG or another runner, when a JUnit Platform engine is missing or not one of the supported ones, or when a service file, an archive or a classpath root cannot be read. Each of these cases has an id, see Full-run rules. A descriptor (a scanned text resource) over 8 MiB, or more than 512 MiB read from one classpath root also make it unknown.
-- A class file that cannot be read (damaged, truncated, in a broken archive entry, or over 64 MiB) does not make the result unknown as long as its class name follows from its path. Its outgoing links are unknown, so the class is treated as depending on every changed class: when a change reaches the class, the test classes that depend on it are selected (reason `UNREADABLE`), the class itself is selected when it is a test class, and a change in its package selects every test class of the task. Such classes are listed under `tasks[].unreadable` in the report. A problem that is not tied to a class name, such as `module-info.class`, a corrupt archive or an unreadable root, still makes the result unknown.
+- A class file that cannot be read (damaged, truncated, in a broken archive entry, or over 64 MiB) does not make the result unknown as long as its class name follows from its path. Its outgoing links are unknown, so the class is treated as depending on every changed class: when the task has any reachable change, the class counts as reached: the test classes that depend on it are selected (reason `UNREADABLE`) unless a real change already reaches them, the class itself is selected when it is a test class, and a change in its package selects every test class of the task. With a Kotest engine it may also be a project configuration, so it selects every test class like one. Such classes are listed under `tasks[].unreadable` in the report. A problem that is not tied to a class name, such as a corrupt archive, an unreadable root or a `module-info.class` the seed scan cannot read, still makes the result unknown.
 
 Known gaps:
 
@@ -155,7 +155,7 @@ A task runs in full, and the console line says `full: <id>`, in these cases. The
 | `build-logic` | a build script, `buildSrc`, `build-logic` or another file of the build logic changed |
 | `unknown-file-type` | a changed file inside a `src/<set>/` tree is not Java, Kotlin or a resource, for example `.proto`, or a `.java`, `.kt`, `.groovy` or `.scala` file lies outside every source root |
 | `resource-change` | a resource file of the task's project changed |
-| `no-index` | a changed source file resolves to no class, or an archive, a classpath root or a class file whose name cannot be derived from its path (`module-info.class`) could not be read into the class graph (also more than 512 MiB read from one root); a single unreadable class file does not cause it, see Selection |
+| `no-index` | a changed source file resolves to no class, or an archive or a classpath root could not be read into the class graph (also more than 512 MiB read from one root), or the seed scan could not read a class file whose name cannot be derived from its path (`module-info.class`); a single unreadable class file does not cause it, see Selection |
 | `first-run` | no earlier full run of this task is recorded |
 | `wide-change` | the change reaches more than `wideChangePercent` of the test classes and at least `wideChangeMinClasses` |
 | `not-recognised` | no selected class is recognised as a test class |
@@ -246,8 +246,8 @@ tasks[].tests | array | selected test classes, sorted by name; empty for a full 
 tasks[].tests[].className | string | binary class name
 tasks[].tests[].reason | string | REACHED, GLOBAL, ALWAYS_RUN or UNREADABLE
 tasks[].tests[].recognised | boolean | the class is recognised as a test class
-tasks[].tests[].changedFile | string | the changed file that started the path
-tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts
+tasks[].tests[].changedFile | string | the changed file that started the path; for reason `UNREADABLE` it is the unreadable class file, or `archive!/entry`, or the changed file of a package-wide selection, without absolute paths
+tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts; for reason `UNREADABLE` the unreadable class
 tasks[].tests[].reachedClass | string | the class reached: the test class or a class nested in it; for GLOBAL the class registering the extension
 tasks[].tests[].path | array | edges from the seed class outward
 tasks[].tests[].path[].from | string | the dependent class

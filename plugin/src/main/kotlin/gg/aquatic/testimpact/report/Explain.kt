@@ -4,12 +4,19 @@ package gg.aquatic.testimpact.report
 internal object Explain {
 
     private const val MAX_NAME_LENGTH = 512
-    private const val PART = "[\\p{L}_$][\\p{L}\\p{N}_$ ()]*"
+    private const val PART = "[^.;\\[/\\p{Cc}\\p{Zl}\\p{Zp}]+"
     private val BINARY_NAME = Regex("$PART(\\.$PART)*")
 
-    /** Returns [name] when it is a Java binary class name; anything else is refused naming the option. */
+    /**
+     * Returns [name] when it is a Java binary class name: the JVM forbids only `. ; [ /` inside a segment, and control
+     * characters and blanks at either end are refused as well. Anything else is refused naming the option.
+     */
     fun validate(name: String): String {
-        require(name.length in 1..MAX_NAME_LENGTH && BINARY_NAME.matches(name)) {
+        require(
+            name.length in 1..MAX_NAME_LENGTH &&
+                !name.first().isWhitespace() && !name.last().isWhitespace() &&
+                BINARY_NAME.matches(name),
+        ) {
             "--explain expects a class name such as com.example.FooTest (1 to $MAX_NAME_LENGTH characters)"
         }
         return name
@@ -36,7 +43,8 @@ internal object Explain {
 
                     test != null -> "${task.path}: selected: ${ReportText.testLine(test)}"
                     task.unreadable.any { topLevel(it.className) == top } ->
-                        "${task.path}: not selected: no changed file reaches it; its class file cannot be read, see the unreadable list of ${task.path}"
+                        "${task.path}: not selected: no changed file reaches it; " +
+                            "its class file cannot be read, see the unreadable list of ${task.path}"
 
                     else ->
                         "${task.path}: not selected: no changed file reaches it, or it is not a test class of ${task.path}"

@@ -110,7 +110,7 @@ internal object ReportBuilder {
                 result = ImpactReport.Result.SELECTED,
                 rule = null,
                 counts = ImpactReport.Counts(selection.tests.size, selection.recognisedCount, selection.candidateCount),
-                tests = selection.tests.map(::test),
+                tests = selection.tests.map { test(it, scrubber) },
                 durationMs = durationMs,
                 unreadable = unreadable,
             )
@@ -127,13 +127,13 @@ internal object ReportBuilder {
         )
     }
 
-    private fun test(selected: SelectedTest): ImpactReport.Test {
+    private fun test(selected: SelectedTest, scrubber: PathScrubber): ImpactReport.Test {
         val path = selected.path
         return ImpactReport.Test(
             className = selected.className,
             reason = selected.reason.name,
             recognised = selected.recognised,
-            changedFile = path.origin,
+            changedFile = scrubber.scrub(path.origin),
             seedClass = path.start,
             reachedClass = path.edges.lastOrNull()?.from ?: path.start,
             path = path.edges.mapIndexed { index, edge ->

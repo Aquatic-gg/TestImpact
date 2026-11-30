@@ -256,6 +256,7 @@ class ReportBuilderTest {
         assertTrue("/r/proj" !in listed.unreadable.single().location, listed.unreadable.single().location)
         assertTrue("/r/proj" !in listed.unreadable.single().problem, listed.unreadable.single().problem)
         assertEquals("UNREADABLE", listed.tests.single().reason)
+        assertEquals("<root>/c/Broken.class", listed.tests.single().changedFile)
         assertEquals(emptyList(), report.tasks.single { it.path == ":c:other" }.unreadable)
     }
 

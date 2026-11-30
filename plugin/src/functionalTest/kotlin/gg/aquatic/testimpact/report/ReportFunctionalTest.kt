@@ -144,7 +144,7 @@ class ReportFunctionalTest {
         val none = report("--explain", "c.Nope").output
         assertTrue(":c:test: not selected" in none, none)
 
-        val refused = runner("--explain=-x").buildAndFail()
+        val refused = runner("--explain=a;b").buildAndFail()
         assertTrue("--explain" in refused.output, refused.output)
     }
 

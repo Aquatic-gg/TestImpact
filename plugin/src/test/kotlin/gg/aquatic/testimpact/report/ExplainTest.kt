@@ -56,7 +56,10 @@ class ExplainTest {
 
     @Test
     fun `refused names name the option`() {
-        val refused = listOf("", "-x", "x".repeat(513), "a..b", ".a", "a.", "1a", "a;b", "a\nb", " a", "a\tb", "a(b)\nc")
+        val refused = listOf(
+            "", "x".repeat(513), "a..b", ".a", "a.", "a;b", "a/b", "a[b", "a\nb", " a", "a ", "a\tb", "a(b)\nc",
+            "a b", "a\u0000b",
+        )
         for (name in refused) {
             val failure = assertFailsWith<IllegalArgumentException>("name <$name>") { Explain.validate(name) }
             assertTrue("--explain" in failure.message.orEmpty())
@@ -87,7 +90,11 @@ class ExplainTest {
 
     @Test
     fun `accepted names`() {
-        for (name in listOf("A", "a.b.C", "a.b.C\$D", "_a.\$b", "pkg.Tëst", "a.B\$x() says (y) z\$1", "x".repeat(512))) {
+        val names = listOf(
+            "A", "a.b.C", "a.b.C\$D", "_a.\$b", "pkg.Tëst", "a.B\$x() says (y) z\$1", "x".repeat(512),
+            "1a", "-x", "a.b-c.D", "a.B\$x, y -> z", "a.B\$x<T>", "a.B\$'quoted'",
+        )
+        for (name in names) {
             assertEquals(name, Explain.validate(name))
         }
     }

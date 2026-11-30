@@ -63,7 +63,7 @@ internal object ReportFixtures {
 
     fun unreadableTest(): SelectedTest = SelectedTest(
         className = "c.BrokenTest",
-        path = ReachPath("a/src/main/java/a/Core.java", "c.Broken", listOf(Edge("c.BrokenTest", "c.Broken", EdgeKind.REFERENCE))),
+        path = ReachPath("/r/proj/c/Broken.class", "c.Broken", listOf(Edge("c.BrokenTest", "c.Broken", EdgeKind.REFERENCE))),
         reason = SelectReason.UNREADABLE,
         recognised = true,
     )
