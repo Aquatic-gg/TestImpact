@@ -72,9 +72,9 @@ class ReportSchemaTest {
     }
 
     private fun documented(): Map<String, Pair<String, Boolean>> {
-        val readme = Files.readAllLines(readme())
+        val readme = Files.readAllLines(page())
         val start = readme.indexOfFirst { it.trim() == "```text json-schema-v1" }
-        assertTrue(start >= 0, "README has no json-schema-v1 block")
+        assertTrue(start >= 0, "the Report and JSON schema page has no json-schema-v1 block")
         val fields = LinkedHashMap<String, Pair<String, Boolean>>()
         for (line in readme.drop(start + 1).takeWhile { it.trim() != "```" }) {
             val parts = line.split(" | ")
@@ -85,10 +85,11 @@ class ReportSchemaTest {
         return fields
     }
 
-    private fun readme(): Path = Path.of(requireNotNull(System.getProperty("testimpact.readme")) { "testimpact.readme is not set" })
+    private fun page(): Path =
+        Path.of(requireNotNull(System.getProperty("testimpact.docsRoot")) { "testimpact.docsRoot is not set" }).resolve("docs/wiki/Report-and-JSON-schema.md")
 
     @Test
-    fun `the readme field table equals the fields of the json`() {
+    fun `the wiki field table equals the fields of the json`() {
         val observed = Observed()
         for (report in listOf(populated(), forced(), unknown())) {
             observe(JsonSlurper().parseText(ReportJson.render(report)), "", observed)

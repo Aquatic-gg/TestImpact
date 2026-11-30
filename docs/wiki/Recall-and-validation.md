@@ -1,0 +1,61 @@
+# Recall and validation
+
+## Recall
+
+A selection is only worth having if it never drops a test that would have failed. The recall harness measures that. It injects a small fault (a mutant) into a project, runs the whole test suite, and runs the selection for the same change. A mutant is caught when every test class that failed in the full run was also selected, and escaped when a failing class was left out.
+
+Mutant kinds:
+
+- `negate_condition`: flips a condition.
+- `return_default`: replaces a returned value with a default.
+- `remove_call`: deletes a call statement.
+- `change_constant`: changes a constant.
+- `change_inherited`: changes the body of an overriding member (a class that implements or extends a base), so tests of the base and of its other subclasses have to be selected.
+- `change_resource`: changes a resource file.
+
+Outcomes of a mutant:
+
+- `CAUGHT`: the full run failed and the selection ran every failing class.
+- `ESCAPED`: the full run failed in a class the selection did not run.
+- `STILLBORN`: the mutated project did not compile; it takes no part in the ratios.
+- `FLAKY`: an escape whose failure did not reproduce on a second full run.
+
+A mutant that no test notices (`SURVIVED`), and one whose failure cannot be tied to a test class (`UNATTRIBUTED`), say nothing about the selection and are counted apart.
+
+Ratios, over the mutants that compile and were killed:
+
+- recall: caught divided by killed. The selection is safe when it is 100 %.
+- precision: the share of selected test classes that failed in the full run.
+- saving: the share of test classes the selection did not run, over every mutant that compiled (killed or not).
+
+The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules, one of them in a directory that differs from its project path, with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives, with the fixed seed 20260101 of `:plugin:recallTest`, 51 mutants, recall 100 %, precision 24.5 % and saving 75.5 % (two mutants, the changed resource files, run in full by `resource-change`). The figures are reproducible: the same seed gives the same report. Before the first mutant the harness builds the unmutated project once in `auto` mode, so the run history a user has after one green build exists and no mutant is measured on the `first-run` fallback; a `first-run` in a mutant run is reported as a harness fault and fails the corpus test. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
+
+```
+./gradlew :plugin:recallTest
+./gradlew :plugin:recall -Precall.seed=<seed>
+```
+
+`:plugin:recallTest` is the pass or fail check CI runs, with a fixed seed. `:plugin:recall` is the one command that repeats a measurement: without `-Precall.project` it runs the bundled corpus with the seed you pass, and it always runs again. The reports are in `plugin/build/reports/recall` (`recall-corpus.txt`, `recall-blind.txt` and a `.json` of each from `recallTest`; `recall.txt` and `recall.json` from `recall`); the first lines of a report hold the seed and the exact command that repeats the run. `recall.perKind`, `recall.maxMutants` and `recall.budgetMinutes` bound a run. CI runs `:plugin:recallTest` on Linux and Windows and uploads the reports. The text report also counts which rule made a killed mutant's tasks run in full (`full-fallback rules`).
+
+To measure another project, pass a path to its root (a relative path is taken from the directory Gradle was started in):
+
+```
+./gradlew :plugin:recall -Precall.project=<path>
+```
+
+The project must be a git repository with a Gradle wrapper, and the build of its unmodified HEAD must compile and run tests; otherwise the run stops up front with exit code 2 and a message, instead of reporting every mutant as surviving. It is cloned into a throw-away work tree and never changed in place. For such a run the output is aggregate only: counts and ratios per mutant kind, with no file names, class names or mutant locations and no rerun command, so that the result can be shared without disclosing the project. An external run writes only `recall-aggregate.txt` and `recall-aggregate.json` into the report directory, next to what it prints; `recall.txt` and `recall.json` (with file paths, class names and the rerun command) are written for the bundled corpus only.
+
+## A large Kotlin project
+
+One run on a large multi-module Kotlin project of the same family, 3 mutants per kind, seed 1, took about 30 minutes: 18 mutants, of which 2 did not compile (stillborn), 5 were not noticed by any test (survived) and 11 failed a test (killed). All 11 were caught: recall 100 %, 0 escaped, 0 filter mismatches. Precision was 0.5 % and the saving 65.1 % over the mutants that compiled. This run is from before the harness recorded a full run in `auto` mode ahead of the mutants, so a mutant may have run in full only because the project had no run history yet; read the saving as a lower bound. The saving per kind:
+
+| Kind | Saving |
+| --- | --- |
+| `negate_condition` | 73.2 % |
+| `return_default` | 71.9 % |
+| `remove_call` | 65.0 % |
+| `change_constant` | 89.9 % |
+| `change_inherited` | 71.0 % |
+| `change_resource` | 0.4 % |
+
+10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refused could not be read (`no-index`; the reader now accepts such names, and a class file it still cannot read is selected as unreadable instead of making the task run in full), and 1 because a changed resource file is not mapped to any class (`resource-change`). The recall is safe, but the saving on such a project is far below the bundled corpus.

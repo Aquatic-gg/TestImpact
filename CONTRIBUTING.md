@@ -29,7 +29,11 @@ CI runs `./gradlew build :build-logic:validatePlugins` and `:plugin:recallTest` 
 
 ## Documentation
 
-The README is the product page and is kept in step with the code. Some of it is checked by tests: the full-run rule table against the rule ids, the JSON schema against the report writer, the Installation, Usage and Configuration snippets against a real build (`ReadmeUsageFunctionalTest` and `InstallationFunctionalTest`) and the recall figures against the corpus recall run (`:plugin:recallTest`). Change the code and the README in the same commit.
+The README is the product page; the reference documentation is the wiki, whose source is `docs/wiki/` (reviewed in the pull request like code). Some of it is checked by tests: the full-run rule table against the rule ids, the JSON schema against the report writer, the Getting started and Configuration snippets against a real build (`ReadmeUsageFunctionalTest` and `InstallationFunctionalTest`), the recall figures against the corpus recall run (`:plugin:recallTest`) and the relative links and anchors of the README, `CHANGELOG.md`, this file and `docs/wiki/` (`DocsLinksTest`). Change the code and the documentation in the same commit.
+
+Write links between wiki pages as `Page-name.md#anchor`, so they resolve in the repository and in the checks. Links from the README and the changelog to the wiki are absolute (`https://github.com/Aquatic-gg/TestImpact/wiki/Page-name#anchor`); the check maps each of them to a file of `docs/wiki/`.
+
+`scripts/mirror-wiki.sh` copies `docs/wiki/` into a clone of the wiki repository (`Aquatic-gg/TestImpact.wiki.git`), rewrites the `.md` links to the form the wiki serves and commits there. It never pushes and no Gradle task runs it; the maintainer reads the printed diff and pushes the clone by hand. GitHub creates the wiki repository only after a first page has been saved in the web interface.
 
 ## Releases
 

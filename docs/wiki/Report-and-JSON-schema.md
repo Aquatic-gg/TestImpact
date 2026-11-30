@@ -1,0 +1,110 @@
+# Report and JSON schema
+
+## Report
+
+`testImpactReport` shows what would be selected for the current changes, and why. For every Test task of its project it runs, at execution time, the same decision as the task's `testImpactSelect<Task>`: the change detection against the task's own source roots, the selection, `mode`, `--tests`, the wide-change rule and the fallback rules, with the settings of the `testImpact` block. It also reads the history marker of each task, so a project without one is reported as `FIRST_RUN`. It writes the result and runs no test.
+
+Next to the selection it shows the red memory of each task, read from the task's state file (see [Red runs](Modes-and-red-runs.md#red-runs)); the report never changes the file. `result` stays the selection decision; `redMemory.fullRunRequired` says that a full run is owed whatever the selection or the `full` fallback rules decide. A task without a state file is `none`, a damaged file is `damaged` (a full run is owed); neither is a verdict, only `redMemory.verdict: true` is. `testImpactReport` is not ordered against the Test tasks, so it shows the memory and the history as they are at the moment it runs; run it before or after the tests, as wanted.
+
+```
+./gradlew testImpactReport
+./gradlew testImpactReport --base main
+./gradlew testImpactReport --explain com.example.FooTest
+```
+
+- `--base <ref>` compares with that git ref instead of the `baseRef` of the `testImpact` block, or the default bases when that is not set. It is checked like `baseRef` (at most 255 characters, no whitespace or control characters, no leading `-`, no `..` at either end), and an invalid ref fails the task. The report applies the same `alwaysRun` and `dynamicPackages` rules and the same resource links as the selection of a build; in `report.txt` a hop through such a link is named by its seed kind (for example `SERVICE`), in `report.json` by `path[].seed`.
+- `--explain <class>` prints, for each Test task of the project, the chain from the changed file to the class, the rule that forced a full run, or that the class is not selected. A nested class is explained by its top-level class. An invalid class name fails the task.
+- `changes` are the files the first task (by path) read; every task of the project reads the same files. `forced` is set when every task that read them is forced to a full run by the same rule decided from the change set; a rule that does not depend on the changes, such as `FIRST_RUN`, leaves it unset. When no task read the changes, because the project has no Test task or `mode` or `--tests` decided every task first, `changes.state` is `unknown` with the reason `NOT_ANALYSED`. In mode `off` each task is reported as a full run with the rule `MODE_OFF`.
+- The files are `build/reports/testimpact/report.json` and `report.txt` of the project. The report lists only what the selection returns: a class that is not selected is not listed, so `--explain` says "not selected" for a class that no change reaches and for a name that is not a test class of the task.
+- All paths are relative to the repository. Absolute paths in free text are shown as `<root>` (the settings directory), `<gradle-user-home>` and `<home>`.
+- The report is deterministic: two runs on the same tree give the same `report.json` except the `durationsMs` values.
+
+Sample `report.txt`:
+
+```
+base main 0123456 merge-base 0123456: 1 changed files
+  a/src/main/java/a/Core.java
+:c:test selected 1 of 2 test classes (2 recognised) in 12 ms
+  c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- b.Service <-REFERENCE- c.ServiceTest$Inner
+  red memory: full run required, last quick red, red: c.ServiceTest
+:f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
+  red memory: none
+analysis 85 ms (detection 60 ms, selection 25 ms)
+```
+
+## JSON schema, version 1
+
+One line per field: path, type, meaning. `[]` marks the elements of an array, `?` a value that is `null` when it does not apply. Every field is always present.
+
+```text json-schema-v1
+schemaVersion | number | layout version of this file, 1
+project | string | path of the project, `:` for the root
+changes | object | what changed
+changes.state | string | `known` or `unknown`
+changes.baseRef | string? | the ref compared with
+changes.baseCommit | string? | commit of the base ref
+changes.mergeBase | string? | merge base of the base and HEAD
+changes.reason | string? | why the changes are unknown
+changes.detail | string? | detail of the reason
+changes.files | array | changed files, sorted by path
+changes.files[].path | string | repository-relative path
+changes.files[].status | string | ADDED, MODIFIED, DELETED, RENAMED or UNTRACKED
+changes.files[].kind | string | SOURCE, RESOURCE, BUILD_LOGIC or OTHER
+changes.files[].classes | array | classes compiled from the file
+changes.files[].classes[] | string | binary class name
+forced | object? | the rule that forces a full run of every task
+forced.reason | string | reason code
+forced.text | string | sentence for the reason
+forced.detail | string | what triggered it
+tasks | array | Test tasks of the project, sorted by path
+tasks[].path | string | task path
+tasks[].result | string | `selected` or `full`
+tasks[].rule | object? | why the task runs in full
+tasks[].rule.reason | string | reason code
+tasks[].rule.text | string | sentence for the reason
+tasks[].rule.detail | string | what triggered it
+tasks[].counts | object? | set when the result is `selected`
+tasks[].counts.selected | number | selected test classes
+tasks[].counts.recognised | number | candidates identified as tests by framework markers, over all candidate classes of the test roots
+tasks[].counts.candidates | number | concrete top-level classes of the test roots
+tasks[].tests | array | selected test classes, sorted by name; empty for a full run
+tasks[].tests[].className | string | binary class name
+tasks[].tests[].reason | string | REACHED, GLOBAL, ALWAYS_RUN or UNREADABLE
+tasks[].tests[].recognised | boolean | the class is recognised as a test class
+tasks[].tests[].changedFile | string | the changed file that started the path; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class (a Kotest stand-in, or a global class depending on one), it is the unreadable class file, or `archive!/entry`, or the changed file of a package-wide selection, without absolute paths
+tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class, the unreadable class
+tasks[].tests[].reachedClass | string | the class reached: the test class or a class nested in it; for GLOBAL the class registering the extension
+tasks[].tests[].path | array | edges from the seed class outward
+tasks[].tests[].path[].from | string | the dependent class
+tasks[].tests[].path[].to | string | the class it depends on
+tasks[].tests[].path[].kind | string | SUPERTYPE, REFERENCE, INLINE, CONSTANT or TYPEALIAS
+tasks[].tests[].path[].seed | string? | for a hop through a link bytecode does not show: SERVICE, CLASS_NAME, PACKAGE_NAME, DESCRIPTOR, RESOURCE_NAME, RESOURCE_LOADER or DYNAMIC
+tasks[].unreadable | array | class files of the task that could not be read, sorted by name; also set for a full run decided by a wide change, empty when the analysis did not get that far
+tasks[].unreadable[].className | string | binary class name derived from the entry path
+tasks[].unreadable[].location | string | the class file, or `archive!/entry`, without absolute paths
+tasks[].unreadable[].problem | string | why it could not be read
+tasks[].durationsMs | object | time spent on the task
+tasks[].durationsMs.selection | number | milliseconds
+tasks[].redMemory | object | the red memory of the task, read from its state file
+tasks[].redMemory.state | string | `none` (no file), `known` or `damaged` (the file cannot be trusted)
+tasks[].redMemory.fullRunRequired | boolean | a full run is owed; true for `damaged`
+tasks[].redMemory.unknownFailure | boolean | a failure no class could be named for is remembered; true for `damaged`
+tasks[].redMemory.lastPhase | string? | `quick`, `partial` or `full`
+tasks[].redMemory.lastResult | string? | `running`, `green` or `red`
+tasks[].redMemory.verdict | boolean | the last run was a green full run with nothing owed; false for `none` and `damaged`
+tasks[].redMemory.red | array | red classes, sorted
+tasks[].redMemory.red[] | string | binary class name
+totals | object | sums over the tasks
+totals.tasks | number | Test tasks
+totals.fullRunTasks | number | tasks that run in full
+totals.selectedTests | number | selected test classes of the tasks with a selection
+totals.candidates | number | test classes of the tasks with a selection
+durationsMs | object | time spent on the analysis
+durationsMs.detection | number | milliseconds
+durationsMs.selection | number | milliseconds
+durationsMs.total | number | milliseconds
+```
+
+Reason codes of `forced.reason` and `tasks[].rule.reason` are the ids of the [Full-run rules](Full-run-rules.md) in upper case with underscores: `ANALYSIS_ERROR`, `NO_BASE`, `DEPENDENCY_CHANGE`, `TOOLCHAIN_CHANGE`, `BUILD_LOGIC`, `UNKNOWN_FILE_TYPE`, `RESOURCE_CHANGE`, `NO_INDEX`, `FIRST_RUN`, `WIDE_CHANGE`, `NOT_RECOGNISED`, `UNSUPPORTED_FRAMEWORK`, `UNKNOWN_ENGINE`, `MODE_FULL`, `MODE_OFF`, `USER_TESTS`. `forced` is set when every task is forced by the same rule decided from the change set. Codes of `changes.reason`: `NOT_A_REPOSITORY`, `GIT_UNAVAILABLE`, `GIT_FAILED`, `NO_HEAD_COMMIT`, `DETACHED_HEAD`, `SHALLOW_CLONE`, `BASE_REF_NOT_FOUND`, `NO_MERGE_BASE`, `ANALYSIS_ERROR`, `NOT_ANALYSED`.
+
+New fields and new codes may appear without a new version: ignore fields you do not know and treat a code you do not know as a full run. Removing or renaming a field, or changing what it means, raises `schemaVersion`.
