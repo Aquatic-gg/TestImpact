@@ -15,7 +15,8 @@ class SeedGraphTest {
         dynamic: Boolean = false,
         loads: Boolean = false,
         provides: List<ServiceProvision> = emptyList(),
-    ) = SeedFacts(name, literals.sorted(), dynamic, loads, provides)
+        words: List<String> = emptyList(),
+    ) = SeedFacts(name, literals.sorted(), dynamic, loads, provides, words.sorted())
 
     private fun res(path: String, tokens: List<String> = emptyList(), descriptor: Boolean = tokens.isNotEmpty()) =
         ResourceFacts(path, tokens.sorted(), descriptor)
@@ -171,6 +172,34 @@ class SeedGraphTest {
         assertTrue(g.isAttributed("/x/named.txt"))
         assertTrue(g.isAttributed("a.Plain"))
         assertTrue(g.isAttributed("never.Scanned"))
+    }
+
+    @Test
+    fun `a dotted bundle base name makes the resource unattributed`() {
+        fun attributed(path: String, literal: String) =
+            graph(listOf(cls("p.Reader", listOf(path, literal)))).isAttributed("/$path")
+        assertTrue(attributed("api/limits.properties", "p.Other"))
+        assertFalse(attributed("api/limits.properties", "api.limits"))
+        assertFalse(attributed("config/api/limits.properties", "config.api.limits"))
+        assertFalse(attributed("config/api/limits.properties", "api.limits"))
+    }
+
+    @Test
+    fun `a bare word equal to the stem of a resource makes it unattributed`() {
+        fun attributed(path: String, vararg words: String) =
+            graph(listOf(cls("p.Reader", listOf(path)), cls("p.Words", words = words.toList()))).isAttributed("/$path")
+        assertTrue(attributed("api/limits.properties"))
+        assertTrue(attributed("api/limits.properties", "quota", "limit"))
+        assertFalse(attributed("api/limits.properties", "limits"))
+        assertFalse(attributed("config/api/limits.properties", "limits"))
+    }
+
+    @Test
+    fun `words of one class on several roots are merged`() {
+        val merged = graph(
+            listOf(cls("p.A", listOf("api/limits.properties"), words = listOf("x1")), cls("p.A", words = listOf("limits"))),
+        )
+        assertFalse(merged.isAttributed("/api/limits.properties"))
     }
 
     @Test

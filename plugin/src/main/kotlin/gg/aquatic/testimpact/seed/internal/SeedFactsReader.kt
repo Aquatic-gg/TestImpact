@@ -33,6 +33,7 @@ internal object SeedFactsReader {
             dynamic = flags and SeedApis.DYNAMIC != 0,
             loadsResources = flags and SeedApis.LOADER != 0,
             provides = provides,
+            words = words(pool),
         )
     }
 
@@ -51,7 +52,31 @@ internal object SeedFactsReader {
             val text = pool.stringValue(index)
             if (text.length in MIN_LITERAL..MAX_LITERAL && '/' in text && text.none { it in FORBIDDEN_IN_LITERAL }) {
                 found.add(text)
+            } else if (text.any { it in CONCAT_TAGS }) {
+                recipeFragments(text, found)
             }
+        }
+        return found.toList()
+    }
+
+    /**
+     * The constant parts of an `invokedynamic` string concatenation recipe (`"api/\u0001.properties"`): the compiler
+     * folds the pieces of `"api/" + kind + ".properties"` into one constant, so each piece is kept as the separate
+     * constant a `StringBuilder` chain would have had.
+     */
+    private fun recipeFragments(recipe: String, found: MutableSet<String>) {
+        for (fragment in recipe.split(*CONCAT_TAG_CHARS)) {
+            if (fragment.length !in MIN_LITERAL..MAX_LITERAL || fragment.any { it in FORBIDDEN_IN_LITERAL }) continue
+            if ('/' in fragment || '.' in fragment) found.add(fragment)
+        }
+    }
+
+    /** Identifier-like string constants: the bare stem of a resource (`limits`) is one of them. */
+    private fun words(pool: ConstantPool): List<String> {
+        val found = TreeSet<String>()
+        pool.forEachOfTag(ConstantPool.STRING) { index ->
+            val text = pool.stringValue(index)
+            if (text.length in MIN_LITERAL..MAX_WORD && text.all { it.isLetterOrDigit() || it == '_' || it == '-' }) found.add(text)
         }
         return found.toList()
     }
@@ -136,6 +161,9 @@ internal object SeedFactsReader {
     private const val REQUIRES_SIZE = 6
     private const val MIN_LITERAL = 2
     private const val MAX_LITERAL = 1024
+    private const val MAX_WORD = 64
+    private val CONCAT_TAG_CHARS = charArrayOf('\u0001', '\u0002')
+    private val CONCAT_TAGS: Set<Char> = CONCAT_TAG_CHARS.toSet()
 
     private val CONTROL: String = buildString {
         for (code in 0..31) append(code.toChar())

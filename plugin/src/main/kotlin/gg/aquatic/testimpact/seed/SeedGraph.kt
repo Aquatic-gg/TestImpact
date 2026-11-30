@@ -25,6 +25,7 @@ internal class SeedGraph private constructor(
     private val dynamicByPackage: Map<String, List<String>> = classes.filter { it in dynamicNames }.groupBy { PackageNames.of(it) }
     private val loaders: List<String> = classes.filter { byName.getValue(it).loadsResources }
     private val reflectors: List<String> = classes.filter { byName.getValue(it).dynamic }
+    private val words: Set<String> = byName.values.flatMapTo(HashSet()) { it.words }
 
     /** True when [name] was scanned and either calls reflection APIs or lies under a `dynamicPackages` entry. */
     fun isDynamic(name: String): Boolean = name in dynamicNames
@@ -45,20 +46,25 @@ internal class SeedGraph private constructor(
         val path = node.substring(1)
         if (path !in holders) return false
         val forms = LooseForms(path)
-        return holders.keys.none(forms::matches)
+        return holders.keys.none(forms::matches) && !forms.matchesWord(words)
     }
 
     private class LooseForms(private val path: String) {
         private val directory = path.substringBeforeLast('/', "")
         private val names: Set<String>
         private val directories: Set<String>
+        private val bareStem: String
 
         init {
             val dot = path.lastIndexOf('.')
             val stem = if (dot > path.lastIndexOf('/') + 1) path.substring(0, dot) else path
-            names = (suffixesOf(path) + suffixesOf(stem)).toHashSet()
+            bareStem = stem.substringAfterLast('/')
+            names = (suffixesOf(path) + suffixesOf(stem) + dottedSuffixesOf(stem)).toHashSet()
             directories = if (directory.isEmpty()) emptySet() else suffixesOf(directory).toHashSet()
         }
+
+        /** A bare word equal to the stem: a bundle base name or a name a library completes with its directory. */
+        fun matchesWord(words: Set<String>): Boolean = bareStem in words
 
         fun matches(literal: String): Boolean {
             if (literal == path) return false
@@ -167,6 +173,18 @@ internal class SeedGraph private constructor(
             return result
         }
 
+        /** `api/limits` as a bundle base name is `api.limits`; every dotted tail of it counts as well. */
+        private fun dottedSuffixesOf(stem: String): List<String> {
+            val dotted = stem.replace('/', '.')
+            val result = arrayListOf(dotted)
+            var from = dotted.indexOf('.')
+            while (from >= 0) {
+                result.add(dotted.substring(from + 1))
+                from = dotted.indexOf('.', from + 1)
+            }
+            return result
+        }
+
         private const val SERVICES_DIRECTORY = "META-INF/services/"
 
         /**
@@ -192,6 +210,7 @@ internal class SeedGraph private constructor(
             return SeedFacts(
                 name = group[0].name,
                 literals = group.flatMap { it.literals }.distinct().sorted(),
+                words = group.flatMap { it.words }.distinct().sorted(),
                 dynamic = group.any { it.dynamic },
                 loadsResources = group.any { it.loadsResources },
                 provides = group.flatMap { it.provides }.groupBy { it.service }

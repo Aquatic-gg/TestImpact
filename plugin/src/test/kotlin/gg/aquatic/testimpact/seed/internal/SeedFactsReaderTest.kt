@@ -2,13 +2,17 @@ package gg.aquatic.testimpact.seed.internal
 
 import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
+import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
+import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
+import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SeedFactsReaderTest {
@@ -193,6 +197,64 @@ class SeedFactsReaderTest {
         val self = b.classRef("module-info")
 
         assertEquals(emptyList(), SeedFactsReader.read(b.classFile(self, access = 0x8000)).provides)
+    }
+
+    private fun compiled(type: Class<*>): SeedFacts {
+        val bytes = assertNotNull(type.getResourceAsStream("${type.simpleName}.class")).use { it.readBytes() }
+        return SeedFactsReader.read(bytes)
+    }
+
+    @Test
+    fun `the constant parts of a javac string concatenation recipe are literals`() {
+        val facts = compiled(JavaConcat::class.java)
+
+        assertTrue("api/" in facts.literals, facts.literals.toString())
+        assertTrue(".properties" in facts.literals, facts.literals.toString())
+        assertTrue("gg.aquatic.fixture." in facts.literals, facts.literals.toString())
+        assertTrue(facts.literals.none { '\u0001' in it })
+    }
+
+    @Test
+    fun `the constant parts of a kotlin string concatenation recipe are literals`() {
+        val facts = compiled(KotlinConcat::class.java)
+
+        assertTrue("api/" in facts.literals, facts.literals.toString())
+        assertTrue(".properties" in facts.literals, facts.literals.toString())
+    }
+
+    @Test
+    fun `a recipe with tags only or fragments of a shape that is no name adds nothing`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("\u0001\u0001")
+        b.string("\u0001two words\u0002")
+        b.string("x\u0001y/ z")
+
+        assertEquals(emptyList(), SeedFactsReader.read(b.classFile(self)).literals)
+    }
+
+    @Test
+    fun `a slash fragment of a recipe is kept with its tag removed`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("/\u0001/conf/\u0002.yml")
+
+        assertEquals(listOf("/conf/", ".yml").sorted(), SeedFactsReader.read(b.classFile(self)).literals)
+    }
+
+    @Test
+    fun `words are the identifier-like string constants only`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("limits")
+        b.string("snake_case-1")
+        b.string("a.b")
+        b.string("two words")
+        b.string("x")
+        b.string("q".repeat(65))
+        b.utf8("notAString")
+
+        assertEquals(listOf("limits", "snake_case-1"), SeedFactsReader.read(b.classFile(self)).words)
     }
 
     @Test
