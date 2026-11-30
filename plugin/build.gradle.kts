@@ -91,6 +91,10 @@ testing {
                             .joinToString(",") { it.get() }
                     )
                     jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+                    jvmArgumentProviders.add(
+                        StagingRepositoryArgumentProvider(layout.buildDirectory.dir("staging-repo"), project.version.toString())
+                    )
+                    dependsOn(tasks.withType<PublishToMavenRepository>().matching { it.repository.name == "staging" })
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -127,6 +131,16 @@ kotlin.target.compilations.named("recallTest") {
     associateWith(kotlin.target.compilations.getByName("main"))
 }
 
+class StagingRepositoryArgumentProvider(
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) val repository: Provider<Directory>,
+    @get:Input val version: String,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf(
+        "-Dtestimpact.stagingRepository=${repository.get().asFile.absolutePath}",
+        "-Dtestimpact.version=$version",
+    )
+}
+
 class ReadmeArgumentProvider(@get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) val readme: RegularFile) :
     CommandLineArgumentProvider {
     override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.readme=${readme.asFile.absolutePath}")
@@ -146,16 +160,9 @@ class RepositoryArgumentProvider(
 }
 
 val repositoryRoot: Directory = layout.settingsDirectory
-val repositoryDocuments: FileCollection = files(
-    repositoryRoot.file("README.md"),
-    repositoryRoot.file("CHANGELOG.md"),
-    repositoryRoot.file("CONTRIBUTING.md"),
-    repositoryRoot.file("settings.gradle.kts"),
-    repositoryRoot.file("gradle/libs.versions.toml"),
-    repositoryRoot.file("plugin/build.gradle.kts"),
-    repositoryRoot.file("build-logic/build.gradle.kts"),
-    repositoryRoot.dir(".github").asFileTree,
-)
+val repositoryDocuments: FileCollection = fileTree(repositoryRoot) {
+    exclude("**/build/**", "**/.gradle/**", "**/.git/**", "**/.kotlin/**", "**/.idea/**")
+}
 
 tasks.test {
     useJUnitPlatform { excludeTags("benchmark") }

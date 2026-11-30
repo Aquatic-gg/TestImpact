@@ -30,7 +30,7 @@ Run the full suite on your main branch and before a release. Treat selection as 
 
 ## Installation
 
-The plugin id is `gg.aquatic.testimpact`. It is meant to be applied from the Gradle Plugin Portal:
+The plugin id is `gg.aquatic.testimpact`. Once a release is on the Gradle Plugin Portal, apply it from there:
 
 ```kotlin
 plugins {
@@ -38,7 +38,32 @@ plugins {
 }
 ```
 
-No release has been published to the Plugin Portal yet; the project version is a `-SNAPSHOT`. See [Changelog](#changelog) for released versions once there are any. Requirements are listed under [Requirements](#requirements).
+No release has been published yet; see [Changelog](#changelog) for released versions once there are any. Until then, build the plugin from a checkout of this repository and resolve it from the repository it stages:
+
+```
+./gradlew publishDryRun
+```
+
+This publishes the plugin and its marker to `plugin/build/staging-repo` inside the checkout without contacting the Plugin Portal. In the `settings.gradle.kts` of the project that should use it, add that directory as a plugin repository, ahead of the Portal (the plugin's own dependencies still come from there):
+
+```kotlin
+pluginManagement {
+    repositories {
+        maven { url = uri("<path to the checkout>/plugin/build/staging-repo") }
+        gradlePluginPortal()
+    }
+}
+```
+
+Then apply the plugin with the version the checkout is at, `0.1.0-SNAPSHOT` (the `version` in its `gradle.properties`):
+
+```kotlin
+plugins {
+    id("gg.aquatic.testimpact") version "0.1.0-SNAPSHOT"
+}
+```
+
+Run `publishDryRun` again after pulling changes to refresh the staged copy; a project resolves a `-SNAPSHOT` again after Gradle's cache expires or with `--refresh-dependencies`. Requirements are listed under [Requirements](#requirements).
 
 ## Usage
 
@@ -378,7 +403,7 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 | `change_inherited` | 71.0 % |
 | `change_resource` | 0.4 % |
 
-10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refuses could not be read (`graph-unknown`), and 1 because a changed resource file is not mapped to any class (`change-not-mapped`). The recall is safe, but the saving on such a project is far below the bundled corpus.
+10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refuses could not be read (`no-index`), and 1 because a changed resource file is not mapped to any class (`unknown-file-type`). The recall is safe, but the saving on such a project is far below the bundled corpus.
 
 ## Build
 
@@ -400,7 +425,7 @@ The first runs the recall harness on the bundled corpus and its self-test (see [
 
 ### A flaky test failed, what now?
 
-A red run puts a full run owed and the next `test` first reruns the red classes in the quick phase; only a green full run clears the memory (see [Red runs](#red-runs)). The plugin has no retry feature. To skip the quick phase for one run, pass `-x testImpactQuick<Name>`, for example `-x testImpactQuickTest`.
+A failing test run records its failed classes and owes a full run. With mode `auto`, the next `test` first runs the red classes and the selected ones in the quick phase, then the full run; only a green full run clears the memory (see [Red runs](#red-runs)). The plugin has no retry feature. To skip the quick phase for one run, pass `-x testImpactQuick<Name>`, for example `-x testImpactQuickTest`.
 
 ### Why does CI run everything?
 

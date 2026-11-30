@@ -9,9 +9,9 @@ import kotlin.test.assertTrue
 /**
  * Keeps a public repository free of local paths and credentials.
  *
- * The test, functional-test and recall sources and the recall corpus are not scanned: they hold fixtures that name home
- * directories on purpose (path scrubbing, classpath partitioning). Everything else is scanned: the README and the other
- * documents, `.github`, the build scripts, the version catalog and the production sources.
+ * Every tracked text file is scanned, sources, fixtures and the recall corpus included. The few lines that name a home
+ * directory on purpose (path scrubbing, classpath partitioning, this test) are allowed by file and pattern in [ALLOWED],
+ * so a credential or an internal path in the same files is still found.
  */
 class RepositoryHygieneTest {
 
@@ -19,7 +19,6 @@ class RepositoryHygieneTest {
     fun `tracked files hold no local path and no credential`() {
         val root = repoRoot()
         val findings = files(root)
-            .filterNot { relative -> FIXTURE_PREFIXES.any { relative.startsWith(it) } }
             .filterNot { relative -> relative.substringAfterLast('.', "") in BINARY_EXTENSIONS }
             .flatMap { relative -> scan(relative, Files.readAllLines(root.resolve(relative))) }
             .toList()
@@ -30,6 +29,7 @@ class RepositoryHygieneTest {
     @Test
     fun `the patterns recognise what they are meant to`() {
         assertTrue(scan("a", listOf("path C:\\Users\\someone\\x")).isNotEmpty())
+        assertTrue(scan("a", listOf("path C:/Users/someone/x")).isNotEmpty())
         assertTrue(scan("a", listOf("path /Users/someone/x")).isNotEmpty())
         assertTrue(scan("a", listOf("path /home/someone/x")).isNotEmpty())
         assertTrue(scan("a", listOf("-----BEGIN PGP PRIVATE KEY BLOCK-----")).isNotEmpty())
@@ -43,7 +43,7 @@ class RepositoryHygieneTest {
 
     private fun scan(relative: String, lines: List<String>): List<String> =
         lines.withIndex().mapNotNull { (index, line) ->
-            val reason = FORBIDDEN.firstOrNull { it.second.containsMatchIn(line) }?.first
+            val reason = FORBIDDEN.firstOrNull { (name, regex) -> regex.containsMatchIn(line) && (relative to name) !in ALLOWED }?.first
             reason?.let { "$relative:${index + 1}: $it" }
         }
 
@@ -72,12 +72,33 @@ class RepositoryHygieneTest {
     private companion object {
         val SKIPPED_DIRECTORIES = setOf(".git", "build", ".gradle", ".kotlin", ".idea")
         val BINARY_EXTENSIONS = setOf("jar", "png", "jpg", "ico", "class", "zip")
-        val FIXTURE_PREFIXES = listOf("plugin/src/test/", "plugin/src/functionalTest/", "plugin/src/recallTest/", "plugin/src/recallCorpus/")
+
+        /** Files that hold a forbidden pattern on purpose, by file and pattern, each with the reason. */
+        val ALLOWED: Map<Pair<String, String>, String> = mapOf(
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/report/PathScrubberTest.kt" to "a Linux home path") to
+                "scrubs a path that looks like a home directory",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/select/gradle/internal/ClasspathPartitionTest.kt" to "a Linux home path") to
+                "a relative classpath entry named home",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "a Windows home path") to
+                "the pattern examples of this test",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "a macOS home path") to
+                "the pattern examples of this test",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "a Linux home path") to
+                "the pattern examples of this test",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "an internal worktree path") to
+                "the pattern of this test",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "an internal journal path") to
+                "the pattern of this test",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "a private key block") to
+                "the pattern of this test",
+            ("plugin/src/test/kotlin/gg/aquatic/testimpact/repository/RepositoryHygieneTest.kt" to "a credential value") to
+                "the pattern examples of this test",
+        )
 
         private const val KEY_NAMES = "gradle\\.publish\\.key|gradle\\.publish\\.secret|signingKey|signingPassword|signing\\.key"
 
         val FORBIDDEN: List<Pair<String, Regex>> = listOf(
-            "a Windows home path" to Regex("[A-Za-z]:\\\\Users\\\\", RegexOption.IGNORE_CASE),
+            "a Windows home path" to Regex("[A-Za-z]:[\\\\/]Users[\\\\/]", RegexOption.IGNORE_CASE),
             "a macOS home path" to Regex("/Users/[^/\\s]+"),
             "a Linux home path" to Regex("/home/[A-Za-z0-9_.-]+"),
             "an internal worktree path" to Regex("aquatic-worktrees"),
