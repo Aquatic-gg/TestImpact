@@ -1,15 +1,20 @@
 plugins {
     id("testimpact.kotlin-jvm")
     `java-gradle-plugin`
+    alias(libs.plugins.plugin.publish)
+    signing
 }
 
 gradlePlugin {
+    website = "https://github.com/Aquatic-gg/TestImpact"
+    vcsUrl = "https://github.com/Aquatic-gg/TestImpact.git"
     plugins {
         register("testImpact") {
             id = "gg.aquatic.testimpact"
             implementationClass = "gg.aquatic.testimpact.gradle.TestImpactPlugin"
             displayName = "TestImpact"
             description = "Runs only the tests a change can reach, with a full-run safety net."
+            tags = listOf("testing", "test-selection", "test-impact", "incremental", "performance")
         }
     }
 }
@@ -85,6 +90,14 @@ testing {
                         listOf(libs.versions.gradle.oldest, libs.versions.gradle.previous, libs.versions.gradle.newest)
                             .joinToString(",") { it.get() }
                     )
+                    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+                    jvmArgumentProviders.add(
+                        StagingRepositoryArgumentProvider(layout.buildDirectory.dir("staging-repo"), project.version.toString())
+                    )
+                    dependsOn(tasks.withType<PublishToMavenRepository>().matching { it.repository.name == "staging" })
+                    inputs.files(tasks.jar, tasks.withType<GenerateMavenPom>(), tasks.withType<GenerateModuleMetadata>())
+                        .withPropertyName("stagedArtifacts")
+                        .withPathSensitivity(PathSensitivity.NONE)
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -102,6 +115,7 @@ testing {
                     systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
                     systemProperty("testimpact.junitVersion", libs.versions.junit.get())
                     jvmArgumentProviders.add(RecallCorpusArgumentProvider(recallCorpusFiles, recallCorpusDir))
+                    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -120,6 +134,16 @@ kotlin.target.compilations.named("recallTest") {
     associateWith(kotlin.target.compilations.getByName("main"))
 }
 
+class StagingRepositoryArgumentProvider(
+    @get:Internal val repository: Provider<Directory>,
+    @get:Input val version: String,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf(
+        "-Dtestimpact.stagingRepository=${repository.get().asFile.absolutePath}",
+        "-Dtestimpact.version=$version",
+    )
+}
+
 class ReadmeArgumentProvider(@get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) val readme: RegularFile) :
     CommandLineArgumentProvider {
     override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.readme=${readme.asFile.absolutePath}")
@@ -131,9 +155,22 @@ testJavaVersion?.let { jdk ->
     }
 }
 
+class RepositoryArgumentProvider(
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) val files: FileCollection,
+    @get:Internal val root: Directory,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.repoRoot=${root.asFile.absolutePath}")
+}
+
+val repositoryRoot: Directory = layout.settingsDirectory
+val repositoryDocuments: FileCollection = fileTree(repositoryRoot) {
+    exclude("**/build/**", "**/.gradle/**", "**/.git/**", "**/.kotlin/**", "**/.idea/**")
+}
+
 tasks.test {
     useJUnitPlatform { excludeTags("benchmark") }
     jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+    jvmArgumentProviders.add(RepositoryArgumentProvider(repositoryDocuments, repositoryRoot))
 }
 
 val benchmarkTest = tasks.register<Test>("benchmarkTest") {
@@ -187,4 +224,45 @@ tasks.test {
 tasks.validatePlugins {
     enableStricterValidation = true
     failOnWarning = true
+}
+
+val stagingRepository: Directory = layout.buildDirectory.dir("staging-repo").get()
+
+publishing {
+    repositories {
+        maven {
+            name = "staging"
+            url = stagingRepository.asFile.toURI()
+        }
+    }
+}
+
+val signingKey: Provider<String> = providers.gradleProperty("signingKey")
+val signingPassword: Provider<String> = providers.gradleProperty("signingPassword")
+
+signing {
+    setRequired(provider { gradle.taskGraph.hasTask(":plugin:publishPlugins") })
+    if (signingKey.isPresent) {
+        useInMemoryPgpKeys(signingKey.get(), signingPassword.orNull)
+        sign(publishing.publications)
+    }
+}
+
+val cleanStagingRepository = tasks.register("cleanStagingRepository") {
+    description = "Empties build/staging-repo so a -SNAPSHOT publish never accumulates timestamped files."
+    val directory = stagingRepository.asFile
+    doLast { directory.deleteRecursively() }
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    if (name.endsWith("ToStagingRepository")) {
+        dependsOn(cleanStagingRepository)
+    }
+}
+
+tasks.register("publishDryRun") {
+    description = "Publishes every publication to build/staging-repo and validates the plugin; never contacts the Plugin Portal."
+    group = "publishing"
+    dependsOn(tasks.withType<PublishToMavenRepository>().matching { it.repository.name == "staging" })
+    dependsOn(tasks.validatePlugins)
 }

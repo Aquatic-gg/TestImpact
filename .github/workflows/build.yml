@@ -40,6 +40,22 @@ jobs:
           path: '**/build/reports/'
           if-no-files-found: ignore
 
+  publish-dry-run:
+    name: publish dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle and validate the wrapper
+        uses: gradle/actions/setup-gradle@v6
+      - name: Publish to the local staging repository
+        shell: bash
+        run: ./gradlew publishDryRun --warning-mode=fail --stacktrace
+
   recall:
     name: recall (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
