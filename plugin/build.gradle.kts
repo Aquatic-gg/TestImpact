@@ -33,6 +33,14 @@ val testJavaVersion: Int? = providers.gradleProperty("testimpact.testJava").orNu
         ?: throw GradleException("testimpact.testJava must be an integer JDK version of 17 or newer, got '$raw'")
 }
 
+val repositoryRoot: Directory = layout.settingsDirectory
+val documentationFiles: FileCollection = files(
+    repositoryRoot.file("README.md").asFile,
+    repositoryRoot.file("CHANGELOG.md").asFile,
+    repositoryRoot.file("CONTRIBUTING.md").asFile,
+    fileTree(repositoryRoot.dir("docs/wiki").asFile),
+)
+
 val recallCorpusDir: Directory = layout.projectDirectory.dir("src/recallCorpus")
 val recallCorpusFiles: FileCollection = fileTree(recallCorpusDir)
 
@@ -90,7 +98,7 @@ testing {
                         listOf(libs.versions.gradle.oldest, libs.versions.gradle.previous, libs.versions.gradle.newest)
                             .joinToString(",") { it.get() }
                     )
-                    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+                    jvmArgumentProviders.add(DocumentationArgumentProvider(documentationFiles, repositoryRoot))
                     jvmArgumentProviders.add(
                         StagingRepositoryArgumentProvider(layout.buildDirectory.dir("staging-repo"), project.version.toString())
                     )
@@ -115,7 +123,7 @@ testing {
                     systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
                     systemProperty("testimpact.junitVersion", libs.versions.junit.get())
                     jvmArgumentProviders.add(RecallCorpusArgumentProvider(recallCorpusFiles, recallCorpusDir))
-                    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+                    jvmArgumentProviders.add(DocumentationArgumentProvider(documentationFiles, repositoryRoot))
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -144,9 +152,11 @@ class StagingRepositoryArgumentProvider(
     )
 }
 
-class ReadmeArgumentProvider(@get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) val readme: RegularFile) :
-    CommandLineArgumentProvider {
-    override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.readme=${readme.asFile.absolutePath}")
+class DocumentationArgumentProvider(
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) val files: FileCollection,
+    @get:Internal val root: Directory,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.docsRoot=${root.asFile.absolutePath}")
 }
 
 testJavaVersion?.let { jdk ->
@@ -162,14 +172,13 @@ class RepositoryArgumentProvider(
     override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.repoRoot=${root.asFile.absolutePath}")
 }
 
-val repositoryRoot: Directory = layout.settingsDirectory
 val repositoryDocuments: FileCollection = fileTree(repositoryRoot) {
     exclude("**/build/**", "**/.gradle/**", "**/.git/**", "**/.kotlin/**", "**/.idea/**")
 }
 
 tasks.test {
     useJUnitPlatform { excludeTags("benchmark") }
-    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+    jvmArgumentProviders.add(DocumentationArgumentProvider(documentationFiles, repositoryRoot))
     jvmArgumentProviders.add(RepositoryArgumentProvider(repositoryDocuments, repositoryRoot))
 }
 

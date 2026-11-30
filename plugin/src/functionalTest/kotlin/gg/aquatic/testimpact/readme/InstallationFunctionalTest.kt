@@ -11,7 +11,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Applies the plugin by id and version from the staged repository, the way the README Installation section says. */
+/** Applies the plugin by id and version from the staged repository, the way the Installation section of the wiki says. */
 class InstallationFunctionalTest {
 
     @TempDir
@@ -22,9 +22,9 @@ class InstallationFunctionalTest {
         val staging = Path.of(property("testimpact.stagingRepository"))
         val version = property("testimpact.version")
         assertTrue(Files.isDirectory(staging), "the staged repository $staging does not exist; run publishDryRun first")
-        val readme = Files.readString(Path.of(property("testimpact.readme")))
-        assertContains(readme, "publishDryRun", message = "the README Installation section no longer names publishDryRun")
-        assertContains(readme, "version \"$version\"", message = "the README Installation section does not show version $version")
+        val readme = Files.readString(Path.of(property("testimpact.docsRoot")).resolve("docs/wiki/Getting-started.md"))
+        assertContains(readme, "publishDryRun", message = "the Installation section of Getting started no longer names publishDryRun")
+        assertContains(readme, "version \"$version\"", message = "the Installation section of Getting started does not show version $version")
 
         ImpactFixture.singleModule(projectDir, pluginLine = "id(\"gg.aquatic.testimpact\") version \"$version\"")
         Files.writeString(

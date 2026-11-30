@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Runs the snippets of the README on a real project, so the documented setup keeps working. */
+/** Runs the snippets of the README and the wiki on a real project, so the documented setup keeps working. */
 class ReadmeUsageFunctionalTest {
 
     @TempDir
@@ -21,12 +21,11 @@ class ReadmeUsageFunctionalTest {
 
     @Test
     fun `the usage and configuration snippets build a project and write the report`() {
-        val readme = Files.readAllLines(readmePath())
-        val usage = kotlinBlock(readme, "Usage")
+        val usage = kotlinBlock(page("Getting-started"), "Usage")
         val pluginLine = usage.dropWhile { it.trim() != "plugins {" }.drop(1).takeWhile { it.trim() != "}" }
             .joinToString("\n") { it.trim() }
-        assertTrue(pluginLine.startsWith("id(\""), "the plugins block of the README Usage section holds no id(...) line:\n${usage.joinToString("\n")}")
-        val configuration = kotlinBlock(readme, "Configuration").joinToString("\n")
+        assertTrue(pluginLine.startsWith("id(\""), "the plugins block of the Getting started Usage section holds no id(...) line:\n${usage.joinToString("\n")}")
+        val configuration = kotlinBlock(page("Configuration"), "Configuration").joinToString("\n")
 
         ImpactFixture.singleModule(projectDir, pluginLine = pluginLine, extra = configuration)
 
@@ -43,14 +42,20 @@ class ReadmeUsageFunctionalTest {
     }
 
     @Test
+    fun `the readme usage snippet is the one of the wiki`() {
+        val readme = kotlinBlock(Files.readAllLines(docsRoot().resolve("README.md")), "Usage")
+        assertEquals(kotlinBlock(page("Getting-started"), "Usage"), readme, "the README Usage snippet differs from Getting started")
+    }
+
+    @Test
     fun `the installation snippet names the registered plugin id`() {
-        val install = kotlinBlock(Files.readAllLines(readmePath()), "Installation").joinToString("\n")
+        val install = kotlinBlock(page("Getting-started"), "Installation").joinToString("\n")
         val documented = assertNotNull(Regex("id\\(\"([^\"]+)\"\\)").find(install), "no id(...) in the Installation snippet").groupValues[1]
 
         val descriptor = "META-INF/gradle-plugins/$documented.properties"
         val stream = assertNotNull(
             javaClass.classLoader.getResourceAsStream(descriptor),
-            "the README names $documented but the plugin registers no such id ($descriptor)",
+            "the wiki names $documented but the plugin registers no such id ($descriptor)",
         )
         val implementation = stream.use { Properties().apply { load(it) }.getProperty("implementation-class") }
         assertEquals("gg.aquatic.testimpact.gradle.TestImpactPlugin", implementation)
@@ -58,16 +63,18 @@ class ReadmeUsageFunctionalTest {
     }
 
     private fun kotlinBlock(lines: List<String>, section: String): List<String> {
-        val start = lines.indexOfFirst { it.trim() == "## $section" }
-        assertTrue(start >= 0, "README has no '## $section' section")
+        val start = lines.indexOfFirst { it.trim() == "## $section" || it.trim() == "# $section" }
+        assertTrue(start >= 0, "no '$section' section")
         val body = lines.drop(start + 1).takeWhile { !it.startsWith("## ") }
         val open = body.indexOfFirst { it.trim() == "```kotlin" }
-        assertTrue(open >= 0, "README section '$section' has no kotlin code block")
+        assertTrue(open >= 0, "section '$section' has no kotlin code block")
         val block = body.drop(open + 1).takeWhile { it.trim() != "```" }
-        assertTrue(block.size < body.size - open - 1, "README section '$section' has an unterminated code block")
+        assertTrue(block.size < body.size - open - 1, "section '$section' has an unterminated code block")
         return block
     }
 
-    private fun readmePath(): Path =
-        Path.of(requireNotNull(System.getProperty("testimpact.readme")) { "testimpact.readme is not set" })
+    private fun page(name: String): List<String> = Files.readAllLines(docsRoot().resolve("docs/wiki/$name.md"))
+
+    private fun docsRoot(): Path =
+        Path.of(requireNotNull(System.getProperty("testimpact.docsRoot")) { "testimpact.docsRoot is not set" })
 }
