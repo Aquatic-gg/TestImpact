@@ -4,6 +4,7 @@ package gg.aquatic.testimpact.report
 internal object ReportText {
 
     const val MAX_LISTED_FILES = 50
+    const val MAX_LISTED_RED = 50
 
     fun render(report: ImpactReport): String {
         val lines = ArrayList<String>()
@@ -33,6 +34,7 @@ internal object ReportText {
                 )
                 task.tests.forEach { lines.add("  ${testLine(it)}") }
             }
+            lines.add("  ${memoryLine(task.redMemory)}")
         }
         val durations = report.durations
         lines.add(
@@ -51,6 +53,27 @@ internal object ReportText {
         if (!test.recognised) notes.add("not recognised as a test class")
         val suffix = if (notes.isEmpty()) "" else " (${notes.joinToString("; ")})"
         return oneLine("${test.className} <- ${test.changedFile}: $chain$suffix")
+    }
+
+    /** `red memory: ...`; a missing or damaged state file is never worded as a green verdict. */
+    fun memoryLine(memory: RedMemory): String = when {
+        memory.state == RedMemory.MemoryState.NONE -> "red memory: none"
+        memory.state == RedMemory.MemoryState.DAMAGED -> "red memory: damaged, a full run is owed, no verdict"
+        memory.verdict -> "red memory: verdict green (last full run green, nothing owed)"
+        else -> {
+            val parts = ArrayList<String>()
+            parts.add(if (memory.fullRunRequired) "full run required" else "no full run owed")
+            if (memory.lastPhase != null && memory.lastResult != null) {
+                parts.add(oneLine("last ${memory.lastPhase} ${memory.lastResult}"))
+            }
+            if (memory.unknownFailure) parts.add("unknown failure")
+            if (memory.red.isNotEmpty()) {
+                val shown = memory.red.take(MAX_LISTED_RED).joinToString(", ") { oneLine(it) }
+                val more = memory.red.size - MAX_LISTED_RED
+                parts.add("red: $shown" + if (more > 0) " and $more more" else "")
+            }
+            "red memory: ${parts.joinToString(", ")}"
+        }
     }
 
     fun describe(rule: ImpactReport.Rule): String {

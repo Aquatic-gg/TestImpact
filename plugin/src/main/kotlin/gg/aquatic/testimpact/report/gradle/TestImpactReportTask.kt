@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.report.gradle
 
+import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
@@ -13,7 +14,9 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
@@ -45,6 +48,10 @@ internal abstract class TestImpactReportTask : DefaultTask() {
     /** The decision paths of the project's Test tasks, built like the ones of their selection tasks. */
     @get:Internal
     abstract val runs: ListProperty<SelectionRun>
+
+    /** The red memory file of each Test task, by task path; the report only reads them. */
+    @get:Internal
+    abstract val states: MapProperty<String, RegularFile>
 
     @get:Internal
     abstract val settingsDir: DirectoryProperty
@@ -127,7 +134,8 @@ internal abstract class TestImpactReportTask : DefaultTask() {
             System.getProperty("user.home")?.takeIf(String::isNotBlank)?.let { Path.of(it) },
             ignoreCase = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
         )
-        val report = ReportBuilder.build(projectPath(), outcomes, scrubber)
+        val memory = states.get().mapValues { (_, file) -> RedStateFile.read(file.asFile.toPath()) }
+        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory)
 
         val directory = reportDir.get().asFile.toPath()
         Files.createDirectories(directory)

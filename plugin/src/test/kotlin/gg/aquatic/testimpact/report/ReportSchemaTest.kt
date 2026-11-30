@@ -2,6 +2,9 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.escalation.state.RedState
+import gg.aquatic.testimpact.escalation.state.RunPhase
+import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.select.Selection
@@ -22,7 +25,13 @@ class ReportSchemaTest {
             ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest(), ReportFixtures.globalTest())),
             Selection.Unknown(":f:test", SelectionUnknownReason.UNKNOWN_ENGINE, "f.FakeEngine"),
         )
-        return ReportFixtures.report(selections, detectionMs = 3, selectionMs = mapOf(":c:test" to 4L))
+        val red = RedState(true, setOf("c.ServiceTest"), false, RunPhase.QUICK, RunResult.RED)
+        return ReportFixtures.report(
+            selections,
+            detectionMs = 3,
+            selectionMs = mapOf(":c:test" to 4L),
+            memory = mapOf(":c:test" to red, ":f:test" to RedState.CORRUPT),
+        )
     }
 
     private fun forced(): ImpactReport = ReportFixtures.report(

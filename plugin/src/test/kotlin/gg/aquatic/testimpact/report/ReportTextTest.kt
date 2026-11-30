@@ -33,7 +33,9 @@ class ReportTextTest {
             :c:test selected 2 of 2 test classes (2 recognised) in 12 ms
               c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- c.Service <-REFERENCE- c.ServiceTest${'$'}Inner
               c.OtherTest <- a/src/main/java/a/Core.java: a.Core <-SUPERTYPE- c.Ext (a reached class registers a global extension: c.Ext; not recognised as a test class)
+              red memory: none
             :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
+              red memory: none
             analysis 15 ms (detection 3 ms, selection 12 ms)
         """.trimIndent() + "\n"
         assertEquals(expected, ReportText.render(report))
@@ -47,6 +49,7 @@ class ReportTextTest {
         assertEquals(
             "changes unknown: DETACHED_HEAD: HEAD is detached\n" +
                 ":c:test full run: the analysis failed (ANALYSIS_ERROR): HEAD is detached\n" +
+                "  red memory: none\n" +
                 "analysis 15 ms (detection 3 ms, selection 12 ms)\n",
             ReportText.render(report),
         )
@@ -75,5 +78,49 @@ class ReportTextTest {
         )
 
         assertTrue(":c:test full run: the analysis failed (ANALYSIS_ERROR): first second  third" in ReportText.render(report).lines())
+    }
+
+    private fun memory(
+        state: RedMemory.MemoryState = RedMemory.MemoryState.KNOWN,
+        fullRunRequired: Boolean = true,
+        unknownFailure: Boolean = false,
+        phase: String? = "quick",
+        result: String? = "red",
+        verdict: Boolean = false,
+        red: List<String> = emptyList(),
+    ) = RedMemory(state, fullRunRequired, unknownFailure, phase, result, verdict, red)
+
+    @Test
+    fun `red memory lines of every form`() {
+        assertEquals("red memory: none", ReportText.memoryLine(RedMemory.NONE))
+        assertEquals(
+            "red memory: damaged, a full run is owed, no verdict",
+            ReportText.memoryLine(memory(RedMemory.MemoryState.DAMAGED, phase = null, result = null)),
+        )
+        assertEquals(
+            "red memory: full run required, last quick red, red: a.ATest, b.BTest",
+            ReportText.memoryLine(memory(red = listOf("a.ATest", "b.BTest"))),
+        )
+        assertEquals(
+            "red memory: full run required, last full red, unknown failure",
+            ReportText.memoryLine(memory(phase = "full", unknownFailure = true)),
+        )
+        assertEquals(
+            "red memory: verdict green (last full run green, nothing owed)",
+            ReportText.memoryLine(memory(fullRunRequired = false, phase = "full", result = "green", verdict = true)),
+        )
+        assertEquals(
+            "red memory: no full run owed, last partial running",
+            ReportText.memoryLine(memory(fullRunRequired = false, phase = "partial", result = "running")),
+        )
+    }
+
+    @Test
+    fun `red classes are capped at fifty`() {
+        val red = (1..53).map { "a.T%03d".format(it) }
+        val line = ReportText.memoryLine(memory(red = red))
+
+        assertTrue(line.endsWith("a.T050 and 3 more"), line)
+        assertTrue("a.T051" !in line)
     }
 }

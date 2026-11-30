@@ -61,6 +61,15 @@ internal object ReportJson {
         },
         "tests" to task.tests.map(::test),
         "durationsMs" to linkedMapOf("selection" to task.durationMs),
+        "redMemory" to linkedMapOf(
+            "state" to task.redMemory.state.name.lowercase(),
+            "fullRunRequired" to task.redMemory.fullRunRequired,
+            "unknownFailure" to task.redMemory.unknownFailure,
+            "lastPhase" to task.redMemory.lastPhase,
+            "lastResult" to task.redMemory.lastResult,
+            "verdict" to task.redMemory.verdict,
+            "red" to task.redMemory.red,
+        ),
     )
 
     private fun test(test: ImpactReport.Test) = linkedMapOf(

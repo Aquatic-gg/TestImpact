@@ -46,7 +46,9 @@ internal object ReportTasks {
                 task.userTests.set(TestTaskWiring.userTests(project))
                 for (test in project.tasks.withType(Test::class.java).toList()) {
                     if (EscalationWiring.isQuick(test)) continue
-                    task.runs.add(SelectionRun.of(project, test))
+                    val run = SelectionRun.of(project, test)
+                    task.runs.add(run)
+                    task.states.put(run.taskPath, EscalationWiring.stateFile(project, test.name))
                     task.runtimeFiles.from(test.testClassesDirs, test.classpath)
                 }
             }
