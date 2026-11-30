@@ -14,12 +14,15 @@ internal class RecordCachedRun(
     private val check: FullRunCheck,
     private val recorder: Provider<CachedRunRecorder>,
     private val capture: FallbackCapture,
+    private val taskPath: String,
 ) : Spec<Task> {
     override fun isSatisfiedBy(element: Task): Boolean {
         try {
             val test = element as? Test
-            if (test != null && check.isFull(test)) {
-                recorder.get().plan(test.path, capture.historyFile.toPath(), capture.currentToolchain())
+            // A cached result cannot tell a green run from a red one that ignoreFailures turned into SUCCESS, and the
+            // red memory of such a run is not restored with it.
+            if (test != null && !test.ignoreFailures && check.isFull(test)) {
+                recorder.get().plan(taskPath, capture.historyFile.toPath(), capture.currentToolchain())
             }
         } catch (e: Exception) {
             Logging.getLogger(RecordCachedRun::class.java).debug("TestImpact: a cached run is not recorded ({})", e.message)

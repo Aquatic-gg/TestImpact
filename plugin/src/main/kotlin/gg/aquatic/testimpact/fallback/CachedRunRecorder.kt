@@ -14,8 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Writes the history marker for a full run that Gradle restored from the build cache. No action of the task runs then,
  * so [RecordHistory] cannot. The task announces a full run with [plan] while its `onlyIf` specs are evaluated, and the
  * task finish event says whether it was restored from the cache. A task that was up to date, executed, skipped or
- * failed writes nothing here. Two plans for one task path (included builds share `:test`) cancel each other: a marker
- * for the wrong build would hide tests.
+ * failed writes nothing here. Plans are keyed by the build-tree path of the task (`:incl:test` for an included build),
+ * which is what the finish event reports, so builds of a composite never meet. Two plans for one path still cancel each
+ * other: a marker for the wrong build would hide tests.
  */
 internal abstract class CachedRunRecorder : BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
     private class Plan(val historyFile: Path, val toolchain: String?, val ambiguous: Boolean)

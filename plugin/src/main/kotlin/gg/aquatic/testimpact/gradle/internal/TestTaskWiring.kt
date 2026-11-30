@@ -93,6 +93,7 @@ internal object TestTaskWiring {
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
             val path = test.path
+            val buildTreeTaskPath = project.buildTreePath.trimEnd(':') + ":" + test.name
             test.inputs.property("testImpactSelectionRan", selectionInputs.map { it.hasSelected(path) })
             val baseline = test.filter.includePatterns.toSet()
             val notEmpty = SelectionNotEmpty(selection, selectionInputs, baseline)
@@ -105,7 +106,7 @@ internal object TestTaskWiring {
             test.usesService(cachedRun)
             test.onlyIf(
                 "TestImpact records a cached full run",
-                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture),
+                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture, buildTreeTaskPath),
             )
         }
     }

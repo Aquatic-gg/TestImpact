@@ -145,9 +145,80 @@ class BuildCacheFunctionalTest {
         assertEquals(old, Files.getLastModifiedTime(marker(projectDir)), repeat.output)
     }
 
-    private fun prepare(prime: Boolean = true) {
+    @Test
+    fun `a full run with ignored failures restored from the cache leaves no marker`() {
+        prepare(prime = false, extra = "tasks.test { ignoreFailures = true }\n")
+        ImpactFixture.file(projectDir, "src/test/java/app/CalcTest.java", ImpactFixture.test("CalcTest", "org.junit.jupiter.api.Assertions.fail(\"red\");"))
+
+        val first = run(projectDir, "test")
+        assertEquals(TaskOutcome.SUCCESS, first.task(":test")?.outcome, first.output)
+
+        run(projectDir, "clean")
+        assertFalse(Files.exists(marker(projectDir)))
+        val restored = run(projectDir, "test")
+
+        assertEquals(TaskOutcome.FROM_CACHE, restored.task(":test")?.outcome, restored.output)
+        assertFalse(Files.exists(marker(projectDir)), restored.output)
+    }
+
+    @Test
+    fun `an included build gets only its own marker when both runs are restored from the cache`() {
+        prepareComposite()
+        val first = run(projectDir, "test")
+        assertEquals(TaskOutcome.SUCCESS, first.task(":test")?.outcome, first.output)
+        assertEquals(TaskOutcome.SUCCESS, first.task(":incl:test")?.outcome, first.output)
+
+        run(projectDir, "clean")
+        assertFalse(Files.exists(marker(projectDir)))
+        assertFalse(Files.exists(marker(includedDir())))
+        val restored = run(projectDir, "test")
+
+        assertEquals(TaskOutcome.FROM_CACHE, restored.task(":test")?.outcome, restored.output)
+        assertEquals(TaskOutcome.FROM_CACHE, restored.task(":incl:test")?.outcome, restored.output)
+        assertTrue(Files.exists(marker(projectDir)), restored.output)
+        assertTrue(Files.exists(marker(includedDir())), restored.output)
+    }
+
+    @Test
+    fun `an included build restored from the cache does not mark an up to date root build`() {
+        prepareComposite()
+        run(projectDir, "test")
+        Files.delete(marker(projectDir))
+        run(projectDir, "cleanIncluded")
+        assertFalse(Files.exists(marker(includedDir())))
+
+        val restored = run(projectDir, "test")
+
+        assertEquals(TaskOutcome.UP_TO_DATE, restored.task(":test")?.outcome, restored.output)
+        assertEquals(TaskOutcome.FROM_CACHE, restored.task(":incl:test")?.outcome, restored.output)
+        assertTrue(Files.exists(marker(includedDir())), restored.output)
+        assertFalse(Files.exists(marker(projectDir)), restored.output)
+    }
+
+    private fun includedDir(): Path = projectDir.resolve("incl")
+
+    private fun prepareComposite() {
+        prepare(
+            prime = false,
+            extra = """
+                tasks.test { dependsOn(gradle.includedBuild("incl").task(":test")) }
+                tasks.register("cleanIncluded") { dependsOn(gradle.includedBuild("incl").task(":clean")) }
+                tasks.clean { dependsOn(gradle.includedBuild("incl").task(":clean")) }
+            """.trimIndent() + "\n",
+            settingsExtra = "includeBuild(\"incl\")\n",
+        )
+        ImpactFixture.singleModule(includedDir())
+        ImpactFixture.file(includedDir(), "settings.gradle.kts", "rootProject.name = \"incl\"\n")
+        GitFixture.commitAll(projectDir, "included build")
+    }
+
+    private fun prepare(prime: Boolean = true, extra: String = "", settingsExtra: String = "") {
         val cache = cacheDir.toString().replace('\\', '/')
-        ImpactFixture.singleModule(projectDir, settingsExtra = "buildCache { local { directory = file(\"$cache\") } }\n")
+        ImpactFixture.singleModule(
+            projectDir,
+            extra = extra,
+            settingsExtra = "buildCache { local { directory = file(\"$cache\") } }\n$settingsExtra",
+        )
         GitFixture.init(projectDir)
         if (prime) FallbackFixture.primeHistory(projectDir)
         ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
