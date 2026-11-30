@@ -92,8 +92,14 @@ class EscalationFunctionalTest {
         assertEquals(TaskOutcome.FAILED, again.task(":test")?.outcome, again.output)
     }
 
+    /**
+     * Gradle reports a dying test JVM either on the executor, which names no class (`unknown-failure=true`), or on the
+     * class that was running when it died (`red=app.CrashTest`), depending on which event reaches the listener first;
+     * under load (the whole functional suite in parallel) both were seen. The memory must keep a full run owed and the
+     * red result in either case; the plugin does not choose between the two.
+     */
     @Test
-    fun `a test that kills its jvm leaves a failure without a class and a full run owed`() {
+    fun `a test that kills its jvm leaves a failure and a full run owed`() {
         EscalationFixture.singleModule(projectDir)
         EscalationFixture.crashTest(projectDir)
 
@@ -102,7 +108,11 @@ class EscalationFunctionalTest {
         assertEquals(TaskOutcome.FAILED, result.task(":test")?.outcome, result.output)
         val state = EscalationFixture.state(projectDir)
         assertContains(state, "full-run-required=true")
-        assertContains(state, "unknown-failure=true")
+        assertContains(state, "last-result=red")
+        assertTrue(
+            "unknown-failure=true" in state || "red=app.CrashTest" in state,
+            "the crash must be remembered without a class or under its class: $state",
+        )
     }
 
     @Test

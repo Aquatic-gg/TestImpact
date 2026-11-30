@@ -6,9 +6,12 @@ package gg.aquatic.testimpact.seed
  * - [path]: path relative to its root with forward slashes, no leading slash.
  * - [tokens]: sorted, distinct dotted identifier tokens found in the bytes; empty unless [descriptor].
  * - [descriptor]: the file was content-scanned because it is under `META-INF/` or has a text extension.
+ * - [onClassRoot]: the file was found in a class root (the build output or a jar) and not only in a source folder; a
+ *   source file that processing renames, moves or excludes is not on the classpath under its source path.
  */
 internal data class ResourceFacts(
     val path: String,
     val tokens: List<String>,
     val descriptor: Boolean,
+    val onClassRoot: Boolean = true,
 )

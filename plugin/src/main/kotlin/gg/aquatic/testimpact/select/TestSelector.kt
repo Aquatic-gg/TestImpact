@@ -230,9 +230,11 @@ internal object TestSelector {
 
     /**
      * The detail of the first changed resource the graph cannot prove a reader for, null when every one can be walked.
-     * A resource narrows only when its entry exists on the task's roots, its directory is the package of a scanned
-     * class (root-level files, `META-INF`, `db`, `templates` and `static` are read by libraries by convention, which
-     * bytecode does not show) and a scanned class is known to read it; a loader of unknown name alone does not count.
+     * A resource narrows only when its entry exists in a class root of the task (a source folder alone does not
+     * count: processing may rename, move or exclude the file), its directory is the package of a scanned class
+     * (root-level files, `META-INF`, `db`, `templates` and `static` are read by libraries by convention, which
+     * bytecode does not show) and every reader is known: a class holds its full path and none holds a looser form of
+     * it; a loader of unknown name alone does not count.
      */
     private fun unmappedResource(
         seeds: List<Seed>,
@@ -241,7 +243,7 @@ internal object TestSelector {
         seedGraph: SeedGraph,
     ): String? {
         if (seeds.none { it.resources.isNotEmpty() }) return null
-        val entries = inputs.resources.mapTo(HashSet()) { it.path.replace('\\', '/') }
+        val entries = inputs.resources.filter { it.onClassRoot }.mapTo(HashSet()) { it.path.replace('\\', '/') }
         val packages = graph.classes.mapTo(HashSet()) { PackageNames.of(it) }
         for (seed in seeds) {
             for (raw in seed.resources) {

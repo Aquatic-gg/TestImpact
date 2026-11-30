@@ -84,6 +84,9 @@ internal object ReverseReach {
             for (index in expand(graph, seed, bySource)) {
                 if (parent[index] == ReachResult.UNVISITED) enqueue(index, ReachResult.ROOT, 0, seedIndex)
             }
+            require(extra != null || seed.resources.isEmpty()) {
+                "seed ${seed.origin} changes resources, which need the seed graph to be walked"
+            }
             if (extra == null) continue
             for (path in seed.resources) {
                 val index = resourceIndexOf(SeedGraph.resourceNode(path))

@@ -14,6 +14,7 @@ import gg.aquatic.testimpact.select.internal.FactsBuilder.facts
 import gg.aquatic.testimpact.select.internal.FactsBuilder.graph
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -130,6 +131,13 @@ class ReverseReachTest {
     fun `an unscanned seed selects nothing`() {
         val graph = graph(facts("t.T"))
         assertEquals(emptyList(), ReverseReach.reach(graph, listOf(seed("nope.X")), setOf("t.T")).selected)
+    }
+
+    @Test
+    fun `a resource seed without the seed graph is rejected instead of selecting nothing`() {
+        val graph = graph(facts("t.T"))
+        val seed = Seed("app.yml", emptyList(), emptyList(), resources = listOf("app.yml"))
+        assertFailsWith<IllegalArgumentException> { ReverseReach.reach(graph, listOf(seed), setOf("t.T")) }
     }
 
     @Test

@@ -42,7 +42,7 @@ internal object SeedScanner {
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
                 if (entry.isClass) readClass(entry, maxClassBytes, budget, classes, unreadable, problems)
-                else readResource(entry, maxResourceBytes, budget, resources, problems)
+                else readResource(entry, maxResourceBytes, budget, resources, problems, true)
             }
             budget.problem(root)?.let(problems::add)
         }
@@ -50,7 +50,7 @@ internal object SeedScanner {
             val budget = ScanBudget(maxRootBytes)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
-                if (!entry.isClass) readResource(entry, maxResourceBytes, budget, resources, problems)
+                if (!entry.isClass) readResource(entry, maxResourceBytes, budget, resources, problems, false)
             }
             budget.problem(root)?.let(problems::add)
         }
@@ -80,7 +80,12 @@ internal object SeedScanner {
     private fun mergeByPath(resources: List<ResourceFacts>): List<ResourceFacts> =
         resources.groupBy { it.path }.toSortedMap().map { (path, same) ->
             if (same.size == 1) same[0]
-            else ResourceFacts(path, same.flatMap { it.tokens }.distinct().sorted(), same.any { it.descriptor })
+            else ResourceFacts(
+                path,
+                same.flatMap { it.tokens }.distinct().sorted(),
+                same.any { it.descriptor },
+                same.any { it.onClassRoot },
+            )
         }
 
     private fun readClass(
@@ -120,9 +125,10 @@ internal object SeedScanner {
         budget: ScanBudget,
         resources: MutableList<ResourceFacts>,
         problems: MutableList<ClassProblem>,
+        onClassRoot: Boolean,
     ) {
         if (!ResourceTokens.isDescriptor(entry.name)) {
-            resources.add(ResourceFacts(entry.name, emptyList(), false))
+            resources.add(ResourceFacts(entry.name, emptyList(), false, onClassRoot))
             return
         }
         try {
@@ -133,7 +139,7 @@ internal object SeedScanner {
                 problems.add(ClassProblem(entry.location, "descriptor larger than $cap bytes"))
                 return
             }
-            resources.add(ResourceFacts(entry.name, ResourceTokens.scan(bytes), true))
+            resources.add(ResourceFacts(entry.name, ResourceTokens.scan(bytes), true, onClassRoot))
         } catch (e: IOException) {
             problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
         } catch (e: RuntimeException) {

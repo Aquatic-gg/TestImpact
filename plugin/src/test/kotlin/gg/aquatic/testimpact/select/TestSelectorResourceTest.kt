@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.select
 
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.seed.ResourceFacts
+import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.SeedFixtures
 import gg.aquatic.testimpact.seed.SeedFixtures.name
 import gg.aquatic.testimpact.seed.SeedInputs
@@ -42,17 +43,73 @@ class TestSelectorResourceTest {
         "$res/dynamic.txt",
     ).map { ResourceFacts(it, emptyList(), false) }
 
-    private fun select(vararg paths: String): Selection {
+    private val relativeLoader = name("res.RelativeLoader")
+    private val dynamicLoader = name("res.DynamicLoader")
+
+    // The relative loader names the file by its bare name and the dynamic one holds the directory as a prefix: looser
+    // forms that keep a resource of the package unattributed.
+    private val exactClasses = SeedFixtures.inputs.classes.filter { it.name != relativeLoader && it.name != dynamicLoader }
+    private val onRoot = (SeedFixtures.inputs.resources + extra).map { it.copy(onClassRoot = true) }
+
+    private fun select(
+        vararg paths: String,
+        classes: List<SeedFacts> = exactClasses,
+        resources: List<ResourceFacts> = onRoot,
+    ): Selection {
         val seeds = SeedSet(listOf(Seed("change.txt", emptyList(), emptyList(), resources = paths.toList())))
-        val inputs = SeedInputs(SeedFixtures.inputs.classes, SeedFixtures.inputs.resources + extra)
+        val inputs = SeedInputs(classes, resources)
         return TestSelector.select(input, seeds, scan, SeedRules.NONE) { SeedResult.Known(inputs) }
     }
 
-    private fun unmapped(vararg paths: String): Selection.Unknown {
-        val unknown = assertIs<Selection.Unknown>(select(*paths))
+    private fun unmapped(
+        vararg paths: String,
+        classes: List<SeedFacts> = exactClasses,
+        resources: List<ResourceFacts> = onRoot,
+    ): Selection.Unknown {
+        val unknown = assertIs<Selection.Unknown>(select(*paths, classes = classes, resources = resources))
         assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
         assertContains(unknown.detail, "change.txt")
         return unknown
+    }
+
+    private fun unmappedWithLiteral(literal: String) {
+        val other = SeedFacts("other.Reader", listOf(literal), dynamic = false, loadsResources = false, provides = emptyList())
+        assertContains(unmapped("$res/static.txt", classes = exactClasses + other).detail, "no known reader")
+    }
+
+    @Test
+    fun `a resource that only a source folder holds runs in full`() {
+        val sourceOnly = onRoot.map { if (it.path == "$res/static.txt") it.copy(onClassRoot = false) else it }
+        assertContains(unmapped("$res/static.txt", resources = sourceOnly).detail, "no entry")
+    }
+
+    @Test
+    fun `a bare name loader keeps the resource in a full run`() {
+        assertContains(
+            unmapped("$res/static.txt", classes = SeedFixtures.inputs.classes).detail,
+            "no known reader",
+        )
+    }
+
+    @Test
+    fun `a loader that builds the name under the directory keeps its package in a full run`() {
+        val classes = exactClasses + SeedFixtures.inputs.classes.filter { it.name == dynamicLoader }
+        assertContains(unmapped("$res/static.txt", classes = classes).detail, "no known reader")
+    }
+
+    @Test
+    fun `a class reading the resource by a source path runs in full`() = unmappedWithLiteral("src/main/resources/$res/static.txt")
+
+    @Test
+    fun `a class reading the resource with a classpath prefix runs in full`() = unmappedWithLiteral("classpath:$res/static.txt")
+
+    @Test
+    fun `a class reading the resource without its extension runs in full`() = unmappedWithLiteral("$res/static")
+
+    @Test
+    fun `a class listing the directory of the resource runs in full`() {
+        unmappedWithLiteral("src/main/resources/$res")
+        unmappedWithLiteral("$res/")
     }
 
     @Test

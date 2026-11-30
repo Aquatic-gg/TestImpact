@@ -77,7 +77,9 @@ internal object Seeds {
     private fun resourceSeed(file: ChangedFile): Seed? {
         val sides = listOfNotNull(file.before, file.after)
         if (sides.isEmpty() || sides.any { it.kind != FileKind.RESOURCE }) return null
-        val paths = sides.map { it.resourcePath?.replace('\\', '/')?.removePrefix("/")?.takeIf(String::isNotEmpty) ?: return null }
+        val paths = sides.map {
+            it.resourcePath?.replace('\\', '/')?.removePrefix("/")?.takeIf(String::isNotEmpty) ?: return null
+        }
         return Seed(file.path, emptyList(), emptyList(), resources = paths.distinct().sorted())
     }
 

@@ -46,6 +46,13 @@ internal object SeedFactsReader {
             }
             if (text.length in MIN_LITERAL..MAX_LITERAL) found.add(text)
         }
+        // A string constant with a slash and no dot is a path without an extension, a directory or a computed prefix.
+        pool.forEachOfTag(ConstantPool.STRING) { index ->
+            val text = pool.stringValue(index)
+            if (text.length in MIN_LITERAL..MAX_LITERAL && '/' in text && text.none { it in FORBIDDEN_IN_LITERAL }) {
+                found.add(text)
+            }
+        }
         return found.toList()
     }
 

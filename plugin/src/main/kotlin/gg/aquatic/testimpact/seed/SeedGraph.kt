@@ -30,16 +30,45 @@ internal class SeedGraph private constructor(
     fun isDynamic(name: String): Boolean = name in dynamicNames
 
     /**
-     * Whether a scanned class is known to consume [node]: a class holds a literal equal to a slash-boundary suffix
-     * of the resource path, or the resource is a services file whose interface was scanned. False means the consumer
-     * is unknown (a test framework or logging configuration read by a library, or a name built at runtime);
-     * [dependents] still returns the resource loaders as a fallback for the latter, but a caller that needs the
-     * "uncertain, run everything" guarantee must run everything for such a node. Classes are always attributed.
+     * Whether every consumer of [node] is known: a scanned class holds the full resource path as a literal and no
+     * class holds a looser form of it, or the resource is a services file whose interface was scanned. A looser form
+     * is a way to name the file that the walk does not follow: the bare file name or a shorter suffix, the path with
+     * a prefix (`src/main/resources/...`, `classpath:...`), with backslashes, without its extension, or the
+     * directory of the resource or a path below it. False means a consumer may exist that is unknown (a library
+     * reading a configuration, a name built at runtime, a file opened by path); [dependents] still returns the
+     * resource loaders as a fallback, but a caller that needs the "uncertain, run everything" guarantee must run
+     * everything for such a node. Classes are always attributed.
      */
     fun isAttributed(node: String): Boolean {
         if (!node.startsWith("/")) return true
         serviceFiles[node]?.let { return it in byName }
-        return suffixes(node.substring(1)).any { it in holders }
+        val path = node.substring(1)
+        if (path !in holders) return false
+        val forms = LooseForms(path)
+        return holders.keys.none(forms::matches)
+    }
+
+    private class LooseForms(private val path: String) {
+        private val directory = path.substringBeforeLast('/', "")
+        private val names: Set<String>
+        private val directories: Set<String>
+
+        init {
+            val dot = path.lastIndexOf('.')
+            val stem = if (dot > path.lastIndexOf('/') + 1) path.substring(0, dot) else path
+            names = (suffixesOf(path) + suffixesOf(stem)).toHashSet()
+            directories = if (directory.isEmpty()) emptySet() else suffixesOf(directory).toHashSet()
+        }
+
+        fun matches(literal: String): Boolean {
+            if (literal == path) return false
+            val key = literal.replace('\\', '/')
+            if (key in names || key.endsWith("/$path") || key.endsWith(":$path")) return true
+            if (directory.isEmpty()) return false
+            if (key.startsWith("$directory/") && '.' !in key.substringAfterLast('/')) return true
+            val dir = key.trimEnd('/')
+            return dir in directories || dir.endsWith("/$directory") || dir.endsWith(":$directory")
+        }
     }
 
     /** What depends on [node], a class name or a resource node. */
@@ -125,17 +154,19 @@ internal class SeedGraph private constructor(
         return result
     }
 
-    private fun suffixes(path: String): List<String> {
-        val result = arrayListOf(path)
-        var from = path.indexOf('/')
-        while (from >= 0) {
-            result.add(path.substring(from + 1))
-            from = path.indexOf('/', from + 1)
-        }
-        return result
-    }
+    private fun suffixes(path: String): List<String> = suffixesOf(path)
 
     companion object {
+        private fun suffixesOf(path: String): List<String> {
+            val result = arrayListOf(path)
+            var from = path.indexOf('/')
+            while (from >= 0) {
+                result.add(path.substring(from + 1))
+                from = path.indexOf('/', from + 1)
+            }
+            return result
+        }
+
         private const val SERVICES_DIRECTORY = "META-INF/services/"
 
         /**
@@ -175,6 +206,7 @@ internal class SeedGraph private constructor(
                 path = group[0].path,
                 tokens = group.flatMap { it.tokens }.distinct().sorted(),
                 descriptor = group.any { it.descriptor },
+                onClassRoot = group.any { it.onClassRoot },
             )
         }
     }

@@ -122,7 +122,20 @@ class SeedScannerTest {
         val inputs = known(SeedScanner.scan(listOf(classes), listOf(resources)))
 
         assertEquals(listOf("p.A"), inputs.classes.map { it.name })
-        assertEquals(listOf(ResourceFacts("app.properties", listOf("p.A"), true)), inputs.resources)
+        assertEquals(listOf(ResourceFacts("app.properties", listOf("p.A"), true, onClassRoot = false)), inputs.resources)
+    }
+
+    @Test
+    fun `a resource found in a class root and a resource root counts as on the class root`() {
+        val classes = writeDirectory(temp.resolve("classes"), mapOf("p/A.class" to classFile("p/A"), "a.properties" to ByteArray(0)))
+        val resources = writeDirectory(temp.resolve("res"), mapOf("a.properties" to ByteArray(0), "b.properties" to ByteArray(0)))
+
+        val inputs = known(SeedScanner.scan(listOf(classes), listOf(resources)))
+
+        assertEquals(
+            listOf("a.properties" to true, "b.properties" to false),
+            inputs.resources.map { it.path to it.onClassRoot },
+        )
     }
 
     private val classOnly = mapOf("p/A.class" to classFile("p/A"), "p/B.class" to classFile("p/B"))

@@ -165,7 +165,7 @@ class SeedGraphTest {
 
     @Test
     fun `a resource nobody names or loads is not attributed`() {
-        val g = graph(listOf(cls("a.Plain"), cls("a.Holder", listOf("named.txt"))))
+        val g = graph(listOf(cls("a.Plain"), cls("a.Holder", listOf("x/named.txt"))))
         assertFalse(g.isAttributed("/junit-platform.properties"))
         assertFalse(g.isAttributed("/mockito-extensions/org.mockito.plugins.MockMaker"))
         assertTrue(g.isAttributed("/x/named.txt"))
@@ -175,14 +175,14 @@ class SeedGraphTest {
 
     @Test
     fun `a resource loader alone does not attribute a resource`() {
-        val g = graph(listOf(cls("a.Loader", loads = true), cls("a.Holder", listOf("app.xml"))))
+        val g = graph(listOf(cls("a.Loader", loads = true), cls("a.Holder", listOf("conf/app.xml"))))
         assertFalse(g.isAttributed("/logback-test.xml"))
         assertTrue(g.isAttributed("/conf/app.xml"))
         assertEquals(listOf("a.Loader" to SeedKind.RESOURCE_LOADER), g.pairs("/logback-test.xml"))
     }
 
     @Test
-    fun `a literal attributes the resources whose path ends with it on a directory boundary`() {
+    fun `a literal links the resources whose path ends with it on a directory boundary but attributes only a full path`() {
         val g = graph(
             listOf(
                 cls("a.Bare", listOf("messages.properties")),
@@ -190,13 +190,39 @@ class SeedGraphTest {
                 cls("a.Case", listOf("Core/Banner.txt")),
             ),
         )
-        assertTrue(g.isAttributed("/core/messages.properties"))
         assertEquals(listOf("a.Bare" to SeedKind.RESOURCE_NAME), g.pairs("/other/messages.properties"))
+        assertFalse(g.isAttributed("/core/messages.properties"))
         assertFalse(g.isAttributed("/core/xmessages.properties"))
         assertTrue(g.isAttributed("/core/lang/en.properties"))
-        assertTrue(g.isAttributed("/app/core/lang/en.properties"))
+        assertFalse(g.isAttributed("/app/core/lang/en.properties"))
         assertFalse(g.isAttributed("/lang/en.properties"))
         assertFalse(g.isAttributed("/core/banner.txt"))
+    }
+
+    private fun attributedWith(vararg others: String): Boolean {
+        val holders = listOf(cls("a.Full", listOf("core/x.yml"))) + others.mapIndexed { i, it -> cls("a.Other$i", listOf(it)) }
+        return graph(holders).isAttributed("/core/x.yml")
+    }
+
+    @Test
+    fun `a full path holder alone attributes, with or without a leading slash`() {
+        assertTrue(attributedWith())
+        assertTrue(graph(listOf(cls("a.Full", listOf("/core/x.yml")))).isAttributed("/core/x.yml"))
+        assertTrue(attributedWith("core/y.yml", "other/x.yml", "x.yml.bak"))
+    }
+
+    @Test
+    fun `a looser form of the path in any class keeps the resource unattributed`() {
+        assertFalse(attributedWith("x.yml"), "bare file name")
+        assertFalse(attributedWith("src/main/resources/core/x.yml"), "source path")
+        assertFalse(attributedWith("classpath:core/x.yml"), "classpath prefix")
+        assertFalse(attributedWith("/abs/dir/core/x.yml"), "absolute path")
+        assertFalse(attributedWith("core\\x.yml"), "backslashes")
+        assertFalse(attributedWith("core/x"), "without extension")
+        assertFalse(attributedWith("core/"), "directory with slash")
+        assertFalse(attributedWith("src/main/resources/core"), "source directory")
+        assertFalse(attributedWith("classpath:core"), "prefixed directory")
+        assertFalse(attributedWith("core/data"), "prefix below the directory")
     }
 
     @Test

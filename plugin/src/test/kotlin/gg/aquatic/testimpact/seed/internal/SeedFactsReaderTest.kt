@@ -72,6 +72,23 @@ class SeedFactsReaderTest {
     }
 
     @Test
+    fun `a string constant with a slash and no dot is a literal but a descriptor-like name is not`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("core/x")
+        b.string("src/main/resources/core")
+        b.string("core/")
+        b.string("a b/c")
+        b.string("plain")
+        b.utf8("p/Outer\$Inner")
+
+        assertEquals(
+            listOf("core/", "core/x", "src/main/resources/core"),
+            SeedFactsReader.read(b.classFile(self)).literals,
+        )
+    }
+
+    @Test
     fun `literals are sorted and distinct`() {
         val b = ClassBytes()
         val self = b.classRef("p/Main")
