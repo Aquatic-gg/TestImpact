@@ -20,8 +20,10 @@ class CompileOnlySelectionFunctionalTest {
 
     @BeforeAll
     fun writeFixture() {
-        file("settings.gradle.kts", "rootProject.name = \"fixture\"\ndependencyResolutionManagement { repositories { mavenCentral() } }\ninclude(\"lib\", \"user\")\n")
+        file("settings.gradle.kts", "rootProject.name = \"fixture\"\ndependencyResolutionManagement { repositories { mavenCentral() } }\ninclude(\"lib\", \"shared\", \"user\")\n")
         file("build.gradle.kts", "plugins {\n    id(\"gg.aquatic.testimpact\")\n    id(\"${MultiModuleFixture.PROBE_ID}\") apply false\n}\n")
+        file("shared/build.gradle.kts", "plugins { `java-library` }\n")
+        file("shared/src/main/java/shared/Util.java", "package shared;\n\npublic final class Util {\n    public static int twice(int x) { return x * 2; }\n}\n")
         file("lib/build.gradle.kts", "plugins { `java-library` }\n")
         file("lib/src/main/java/lib/Limit.java", "package lib;\n\npublic final class Limit {\n    public static final int MAX = 3;\n}\n")
         file(
@@ -29,7 +31,11 @@ class CompileOnlySelectionFunctionalTest {
             """
             plugins { `java-library` }
             apply(plugin = "${MultiModuleFixture.PROBE_ID}")
-            dependencies { compileOnly(project(":lib")) }
+            dependencies {
+                compileOnly(project(":lib"))
+                implementation(project(":shared"))
+                compileOnly(project(":shared"))
+            }
             testing { suites { named<JvmTestSuite>("test") { useJUnitJupiter("5.14.4") } } }
             """.trimIndent() + "\n",
         )
@@ -45,11 +51,12 @@ class CompileOnlySelectionFunctionalTest {
         projectDir.toFile().deleteRecursively()
     }
 
-    private fun run(): String {
+    private fun run(configurationCache: Boolean = true): String {
         val result = MultiModuleFixture.runner(projectDir)
             .withArguments(
-                "selectionProbe", "-PimpactSeeds=lib.Limit", "--configuration-cache", "--warning-mode=fail",
-                "--no-watch-fs", "--stacktrace",
+                "selectionProbe", "-PimpactSeeds=lib.Limit",
+                if (configurationCache) "--configuration-cache" else "--no-configuration-cache",
+                "--warning-mode=fail", "--no-watch-fs", "--stacktrace",
             )
             .forwardOutput()
             .build()
@@ -73,6 +80,23 @@ class CompileOnlySelectionFunctionalTest {
         val second = run()
         assertTrue("Reusing configuration cache" in second, second)
         assertEquals(listOf("user.CappedTest"), probe().drop(1).map { it.split(' ')[1] })
+    }
+
+    private fun roots(): List<String> {
+        val file = projectDir.resolve("user/build/impact-probe").resolve(SelectionProbeTask.rootsFileName(":user:test"))
+        return Files.readAllLines(file).filter(String::isNotBlank).map { it.replace('\\', '/') }
+    }
+
+    @Test
+    fun `without the configuration cache the compileOnly project is found and a project on both paths is scanned once`() {
+        run(configurationCache = false)
+        val lines = probe()
+        assertEquals(listOf("user.CappedTest"), lines.drop(1).map { it.split(' ')[1] }, lines.toString())
+
+        val roots = roots()
+        assertEquals(1, roots.count { it.contains("/lib/build/classes/") }, roots.toString())
+        assertEquals(1, roots.count { it.contains("/shared/build/") }, roots.toString())
+        assertTrue(roots.single { it.contains("/shared/build/") }.endsWith(".jar"), roots.toString())
     }
 
     private fun file(relative: String, content: String) {

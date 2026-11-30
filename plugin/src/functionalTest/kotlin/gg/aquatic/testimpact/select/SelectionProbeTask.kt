@@ -45,6 +45,7 @@ internal abstract class SelectionProbeTask : DefaultTask() {
         for (capture in captures.get()) {
             val file = dir.resolve(fileName(capture.taskPath))
             file.writeText(render(TestSelector.select(capture, seeds)))
+            dir.resolve(rootsFileName(capture.taskPath)).writeText(capture.resolve().otherRoots.joinToString("\n") { it.toString() })
         }
     }
 
@@ -62,5 +63,7 @@ internal abstract class SelectionProbeTask : DefaultTask() {
 
     internal companion object {
         fun fileName(taskPath: String): String = taskPath.removePrefix(":").replace(':', '_') + ".txt"
+
+        fun rootsFileName(taskPath: String): String = taskPath.removePrefix(":").replace(':', '_') + ".roots"
     }
 }

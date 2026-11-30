@@ -5,6 +5,8 @@ import gg.aquatic.testimpact.select.TestTaskInput
 import gg.aquatic.testimpact.select.gradle.internal.ClasspathPartition
 import gg.aquatic.testimpact.select.gradle.internal.ServiceFiles
 import gg.aquatic.testimpact.select.internal.EngineCatalog
+import org.gradle.api.artifacts.ConfigurationContainer
+import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.file.FileCollection
 import org.gradle.api.model.ObjectFactory
@@ -75,24 +77,35 @@ internal class TestTaskCapture private constructor(
             val excluded = mavenLocal.map { listOf(gradleUserHome, it) }.orElse(listOf(gradleUserHome))
             val testClassesDirs = objects.fileCollection().from(Callable { test.testClassesDirs })
             val classpath = objects.fileCollection().from(Callable { test.classpath })
-            val compileOnly = objects.fileCollection().from(Callable { compileOnlyProjects(test) })
+            val sourceSets = test.project.extensions.findByType(SourceSetContainer::class.java)
+            val configurations = test.project.configurations
+            val compileOnly = objects.fileCollection().from(
+                Callable { compileOnlyProjects(sourceSets, configurations, testClassesDirs.files + classpath.files) },
+            )
             return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, compileOnly)
         }
 
         /**
          * The project outputs that the source sets under test compile against but do not run against (`compileOnly`
          * project dependencies). Their constants and inline bodies are copied into the users at compile time, so the
-         * classes must be in the graph although the test JVM never loads them. The views are lazy: nothing resolves
-         * before the file collection does.
+         * classes must be in the graph although the test JVM never loads them. A project the runtime classpath holds
+         * as well is left out: the classpath already carries it. The containers are captured at configuration time;
+         * nothing resolves before the file collection does.
          */
-        private fun compileOnlyProjects(test: Test): List<FileCollection> {
-            val project = test.project
-            val sourceSets = project.extensions.findByType(SourceSetContainer::class.java) ?: return emptyList()
-            val onPath = test.classpath.files + test.testClassesDirs.files
+        private fun compileOnlyProjects(
+            sourceSets: SourceSetContainer?,
+            configurations: ConfigurationContainer,
+            onPath: Set<File>,
+        ): List<FileCollection> {
+            if (sourceSets == null) return emptyList()
             return sourceSets.filter { set -> set.output.classesDirs.any { it in onPath } }.map { set ->
-                project.configurations.getByName(set.compileClasspathConfigurationName).incoming.artifactView { view ->
+                val runtime = configurations.getByName(set.runtimeClasspathConfigurationName)
+                val onRuntime by lazy {
+                    runtime.incoming.resolutionResult.allComponents.mapTo(HashSet<ComponentIdentifier>()) { it.id }
+                }
+                configurations.getByName(set.compileClasspathConfigurationName).incoming.artifactView { view ->
                     view.isLenient = true
-                    view.componentFilter { it is ProjectComponentIdentifier }
+                    view.componentFilter { it is ProjectComponentIdentifier && it !in onRuntime }
                 }.files
             }
         }
