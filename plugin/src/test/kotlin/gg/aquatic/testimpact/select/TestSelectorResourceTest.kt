@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.select
 
 import gg.aquatic.testimpact.graph.ClassGraphResult
+import gg.aquatic.testimpact.graph.ClassProblem
 import gg.aquatic.testimpact.seed.ResourceFacts
 import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.SeedFixtures
@@ -197,20 +198,64 @@ class TestSelectorResourceTest {
     }
 
     @Test
-    fun `either side of a moved file outside the roots can match`() {
-        val known = assertIs<Selection.Known>(selectOther("old/place.txt", "new/$res/static.txt"))
-        assertNotNull(known.tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
+    fun `a moved file outside the roots whose other side has no entry runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("old/place.txt", "new/$res/static.txt"))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
+        assertContains(unknown.detail, "no entry")
+    }
+
+    @Test
+    fun `a deleted file outside the roots that lay in the directory of an entry runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("config/$res/gone.txt"))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
     }
 
     @Test
     fun `a file that only shares a name suffix with an entry is no match`() {
-        val known = assertIs<Selection.Known>(selectOther("config/xstatic.txt", "config/$res/static.txt.bak"))
+        val known = assertIs<Selection.Known>(selectOther("config/xstatic.txt", "config/xother/static.txt.bak"))
         assertEquals(emptyList(), known.tests)
     }
 
     @Test
     fun `a file outside the roots without an entry selects nothing`() {
         assertEquals(emptyList(), assertIs<Selection.Known>(selectOther("docs/readme.md")).tests)
+    }
+
+    private fun selectOtherByEntries(path: String, entryScan: () -> SeedResult): Pair<Selection, Int> {
+        var factScans = 0
+        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("config.txt", listOf(path))))
+        val selection = TestSelector.select(
+            input,
+            seeds,
+            scan,
+            SeedRules.NONE,
+            { entryScan() },
+            { factScans++; SeedResult.Known(SeedInputs(exactClasses, packaged)) },
+        )
+        return selection to factScans
+    }
+
+    @Test
+    fun `a file that matches no entry does not read the seed facts`() {
+        val (selection, factScans) = selectOtherByEntries("docs/readme.md") { SeedResult.Known(SeedInputs(emptyList(), packaged)) }
+        assertEquals(emptyList(), assertIs<Selection.Known>(selection).tests)
+        assertEquals(0, factScans)
+    }
+
+    @Test
+    fun `a file that matches an entry reads the seed facts once`() {
+        val (selection, factScans) = selectOtherByEntries("config/$res/static.txt") { SeedResult.Known(SeedInputs(emptyList(), packaged)) }
+        assertNotNull(assertIs<Selection.Known>(selection).tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
+        assertEquals(1, factScans)
+    }
+
+    @Test
+    fun `an entry scan that cannot read a root makes the task unknown`() {
+        val (selection, factScans) = selectOtherByEntries("docs/readme.md") {
+            SeedResult.Unknown(listOf(ClassProblem("other-root", "broken")))
+        }
+        assertEquals(SelectionUnknownReason.GRAPH_UNKNOWN, assertIs<Selection.Unknown>(selection).reason)
+        assertEquals(0, factScans)
     }
 
     @Test
