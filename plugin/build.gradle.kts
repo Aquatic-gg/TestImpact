@@ -1,15 +1,20 @@
 plugins {
     id("testimpact.kotlin-jvm")
     `java-gradle-plugin`
+    alias(libs.plugins.plugin.publish)
+    signing
 }
 
 gradlePlugin {
+    website = "https://github.com/Aquatic-gg/TestImpact"
+    vcsUrl = "https://github.com/Aquatic-gg/TestImpact.git"
     plugins {
         register("testImpact") {
             id = "gg.aquatic.testimpact"
             implementationClass = "gg.aquatic.testimpact.gradle.TestImpactPlugin"
             displayName = "TestImpact"
             description = "Runs only the tests a change can reach, with a full-run safety net."
+            tags = listOf("testing", "test-selection", "test-impact", "incremental", "performance")
         }
     }
 }
@@ -187,4 +192,33 @@ tasks.test {
 tasks.validatePlugins {
     enableStricterValidation = true
     failOnWarning = true
+}
+
+val stagingRepository: Directory = layout.buildDirectory.dir("staging-repo").get()
+
+publishing {
+    repositories {
+        maven {
+            name = "staging"
+            url = stagingRepository.asFile.toURI()
+        }
+    }
+}
+
+val signingKey: Provider<String> = providers.gradleProperty("signingKey")
+val signingPassword: Provider<String> = providers.gradleProperty("signingPassword")
+
+signing {
+    setRequired(provider { gradle.taskGraph.hasTask(":plugin:publishPlugins") })
+    if (signingKey.isPresent) {
+        useInMemoryPgpKeys(signingKey.get(), signingPassword.orNull)
+        sign(publishing.publications)
+    }
+}
+
+tasks.register("publishDryRun") {
+    description = "Publishes every publication to build/staging-repo and validates the plugin; never contacts the Plugin Portal."
+    group = "publishing"
+    dependsOn(tasks.withType<PublishToMavenRepository>().matching { it.repository.name == "staging" })
+    dependsOn(tasks.validatePlugins)
 }
