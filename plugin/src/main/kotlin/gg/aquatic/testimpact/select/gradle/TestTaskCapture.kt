@@ -5,10 +5,12 @@ import gg.aquatic.testimpact.select.TestTaskInput
 import gg.aquatic.testimpact.select.gradle.internal.ClasspathPartition
 import gg.aquatic.testimpact.select.gradle.internal.ServiceFiles
 import gg.aquatic.testimpact.select.internal.EngineCatalog
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.file.FileCollection
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
+import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.junit.JUnitOptions
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
@@ -32,6 +34,7 @@ internal class TestTaskCapture private constructor(
     val classpath: FileCollection,
     val framework: Provider<TestFrameworkKind>,
     val excludedRoots: Provider<List<File>>,
+    val compileOnlyRoots: FileCollection,
 ) {
 
     /**
@@ -43,16 +46,16 @@ internal class TestTaskCapture private constructor(
     @Throws(IOException::class)
     fun resolve(): TestTaskInput {
         val classpathPaths = classpath.files.map(File::toPath)
-        val split = ClasspathPartition.split(
-            testClassesDirs.files.map(File::toPath),
-            classpathPaths,
-            excludedRoots.get().map(File::toPath),
-        )
+        val excluded = excludedRoots.get().map(File::toPath)
+        val split = ClasspathPartition.split(testClassesDirs.files.map(File::toPath), classpathPaths, excluded)
         val everything = split.testRoots + classpathPaths
         val engines = ServiceFiles.read(everything, ENGINE_SERVICE)
         val own = split.testRoots + split.otherRoots
         val globals = EngineCatalog.globalServices.flatMap { ServiceFiles.read(own, it) }.toSet()
-        return TestTaskInput(taskPath, split.testRoots, split.otherRoots, framework.get(), engines, globals)
+        val known = own.toSet()
+        val compileOnly = ClasspathPartition.split(emptyList(), compileOnlyRoots.files.map(File::toPath), excluded)
+            .otherRoots.filter { it !in known }
+        return TestTaskInput(taskPath, split.testRoots, split.otherRoots + compileOnly, framework.get(), engines, globals)
     }
 
     companion object {
@@ -72,7 +75,26 @@ internal class TestTaskCapture private constructor(
             val excluded = mavenLocal.map { listOf(gradleUserHome, it) }.orElse(listOf(gradleUserHome))
             val testClassesDirs = objects.fileCollection().from(Callable { test.testClassesDirs })
             val classpath = objects.fileCollection().from(Callable { test.classpath })
-            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded)
+            val compileOnly = objects.fileCollection().from(Callable { compileOnlyProjects(test) })
+            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, compileOnly)
+        }
+
+        /**
+         * The project outputs that the source sets under test compile against but do not run against (`compileOnly`
+         * project dependencies). Their constants and inline bodies are copied into the users at compile time, so the
+         * classes must be in the graph although the test JVM never loads them. The views are lazy: nothing resolves
+         * before the file collection does.
+         */
+        private fun compileOnlyProjects(test: Test): List<FileCollection> {
+            val project = test.project
+            val sourceSets = project.extensions.findByType(SourceSetContainer::class.java) ?: return emptyList()
+            val onPath = test.classpath.files + test.testClassesDirs.files
+            return sourceSets.filter { set -> set.output.classesDirs.any { it in onPath } }.map { set ->
+                project.configurations.getByName(set.compileClasspathConfigurationName).incoming.artifactView { view ->
+                    view.isLenient = true
+                    view.componentFilter { it is ProjectComponentIdentifier }
+                }.files
+            }
         }
     }
 }

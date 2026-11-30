@@ -66,7 +66,7 @@ internal object TestTaskWiring {
             task.description = "Selects the classes of '$name' that the changes since the base can reach."
             val run = SelectionRun.of(project, testTask.get())
             task.selectionRun.set(run)
-            task.dependsOn(run.capture.testClassesDirs, run.capture.classpath)
+            task.dependsOn(run.capture.testClassesDirs, run.capture.classpath, run.capture.compileOnlyRoots)
             task.usesService(classGraph)
             task.usesService(selectionInputs)
             task.classGraph.set(classGraph)
