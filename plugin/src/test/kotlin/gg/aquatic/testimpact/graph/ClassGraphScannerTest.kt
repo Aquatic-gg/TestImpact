@@ -47,7 +47,13 @@ class ClassGraphScannerTest {
         return file
     }
 
-    private fun known(result: ClassGraphResult): DependencyGraph = assertIs<ClassGraphResult.Known>(result).graph
+    private fun known(result: ClassGraphResult): DependencyGraph {
+        val known = assertIs<ClassGraphResult.Known>(result)
+        assertEquals(emptyList(), known.unreadable)
+        return known.graph
+    }
+
+    private fun withUnreadable(result: ClassGraphResult): ClassGraphResult.Known = assertIs<ClassGraphResult.Known>(result)
 
     private fun unknown(result: ClassGraphResult): List<ClassProblem> = assertIs<ClassGraphResult.Unknown>(result).problems
 
@@ -171,22 +177,42 @@ class ClassGraphScannerTest {
     }
 
     @Test
-    fun truncatedClassMakesTheResultUnknownAndNamesIt() {
+    fun truncatedClassIsUnreadableAndNamedFromItsPath() {
         val dir = writeDirectory(temp.resolve("broken"), sample + ("p/Bad.class" to classFile("p/Bad").copyOf(20)))
 
-        val problems = unknown(ClassGraphScanner.scan(listOf(dir)))
+        val result = withUnreadable(ClassGraphScanner.scan(listOf(dir)))
 
-        assertEquals(1, problems.size)
-        assertTrue(problems[0].location.replace('\\', '/').endsWith("p/Bad.class"), problems[0].location)
+        val bad = result.unreadable.single()
+        assertEquals("p.Bad", bad.name)
+        assertTrue(bad.location.replace('\\', '/').endsWith("p/Bad.class"), bad.location)
+        assertEquals(listOf("p.A", "p.B", "p.C"), result.graph.classes)
     }
 
     @Test
     fun brokenJarEntryIsNamedWithJarAndEntry() {
         val jar = writeJar(temp.resolve("bad.jar"), sample + ("p/Bad.class" to byteArrayOf(0, 1, 2)))
 
-        val problems = unknown(ClassGraphScanner.scan(listOf(jar)))
+        val result = withUnreadable(ClassGraphScanner.scan(listOf(jar)))
 
-        assertEquals(listOf("$jar!/p/Bad.class"), problems.map { it.location })
+        assertEquals(listOf("$jar!/p/Bad.class"), result.unreadable.map { it.location })
+        assertEquals(listOf("p.Bad"), result.unreadable.map { it.name })
+        assertEquals(listOf("p.A", "p.B", "p.C"), result.graph.classes)
+    }
+
+    @Test
+    fun nestedBadClassNameComesFromThePathWithDollars() {
+        val dir = writeDirectory(temp.resolve("nested"), sample + ("p/Outer\$Inner.class" to byteArrayOf(9)))
+
+        assertEquals(listOf("p.Outer\$Inner"), withUnreadable(ClassGraphScanner.scan(listOf(dir))).unreadable.map { it.name })
+    }
+
+    @Test
+    fun aBadModuleInfoIsNeverReadAndNeverNamedAsAClass() {
+        val dir = writeDirectory(temp.resolve("module"), sample + ("module-info.class" to byteArrayOf(1)))
+        val jar = writeJar(temp.resolve("module.jar"), sample + ("META-INF/versions/9/module-info.class" to byteArrayOf(1)))
+
+        assertEquals(3, known(ClassGraphScanner.scan(listOf(dir))).classes.size)
+        assertEquals(3, known(ClassGraphScanner.scan(listOf(jar))).classes.size)
     }
 
     @Test
@@ -200,13 +226,14 @@ class ClassGraphScannerTest {
     }
 
     @Test
-    fun classAboveTheCapMakesTheResultUnknown() {
+    fun classAboveTheCapIsUnreadable() {
         val dir = writeDirectory(temp.resolve("big"), sample)
 
-        val problems = unknown(ClassGraphScanner.scan(listOf(dir), maxClassBytes = 10))
+        val result = withUnreadable(ClassGraphScanner.scan(listOf(dir), maxClassBytes = 10))
 
-        assertEquals(3, problems.size)
-        assertTrue(problems.all { "larger than 10 bytes" in it.message })
+        assertEquals(listOf("p.A", "p.B", "p.sub.C"), result.unreadable.map { it.name })
+        assertTrue(result.unreadable.all { "larger than 10 bytes" in it.message })
+        assertEquals(emptyList(), result.graph.classes)
     }
 
     @Test
@@ -215,7 +242,7 @@ class ClassGraphScannerTest {
         val jar = writeJar(temp.resolve("cap.jar"), mapOf("p/A.class" to bytes))
 
         known(ClassGraphScanner.scan(listOf(jar), maxClassBytes = bytes.size))
-        unknown(ClassGraphScanner.scan(listOf(jar), maxClassBytes = bytes.size - 1))
+        assertEquals(listOf("p.A"), withUnreadable(ClassGraphScanner.scan(listOf(jar), maxClassBytes = bytes.size - 1)).unreadable.map { it.name })
     }
 
     private val sampleBytes = sample.values.sumOf { it.size }.toLong()
@@ -339,21 +366,43 @@ class ClassGraphScannerTest {
         val dir = writeDirectory(temp.resolve("cap"), mapOf("p/A.class" to bytes))
         val reading = StatReading(serve = true)
 
-        unknown(ClassGraphScanner.scan(listOf(dir), maxClassBytes = bytes.size - 1, reading = reading))
+        withUnreadable(ClassGraphScanner.scan(listOf(dir), maxClassBytes = bytes.size - 1, reading = reading))
 
         assertEquals(0, reading.cachedCalls)
     }
 
     @Test
-    fun problemsAreSorted() {
+    fun unreadableClassesAreSorted() {
         val dir = writeDirectory(
             temp.resolve("many"),
             mapOf("z/Z.class" to byteArrayOf(1), "a/A.class" to byteArrayOf(2), "m/M.class" to byteArrayOf(3)),
         )
 
-        val locations = unknown(ClassGraphScanner.scan(listOf(dir))).map { it.location.replace('\\', '/') }
+        val names = withUnreadable(ClassGraphScanner.scan(listOf(dir))).unreadable.map { it.name }
+
+        assertEquals(listOf("a.A", "m.M", "z.Z"), names)
+    }
+
+    @Test
+    fun problemsAreSorted() {
+        val jars = listOf("z.jar", "a.jar", "m.jar").map { temp.resolve(it).also { jar -> jar.writeBytes(ByteArray(64) { b -> b.toByte() }) } }
+
+        val locations = unknown(ClassGraphScanner.scan(jars)).map { it.location }
 
         assertEquals(locations.sorted(), locations)
+        assertEquals(3, locations.size)
+    }
+
+    @Test
+    fun manyBadClassesStayKnown() {
+        val bad = (0 until 500).associate { "p/Bad$it.class" to byteArrayOf(1) }
+        val dir = writeDirectory(temp.resolve("lots"), sample + bad)
+
+        val result = withUnreadable(ClassGraphScanner.scan(listOf(dir)))
+
+        assertEquals(500, result.unreadable.size)
+        assertEquals(result.unreadable.map { it.name }.sorted(), result.unreadable.map { it.name })
+        assertEquals(3, result.graph.classes.size)
     }
 
     @Test

@@ -5,6 +5,7 @@ internal object ReportText {
 
     const val MAX_LISTED_FILES = 50
     const val MAX_LISTED_RED = 50
+    const val MAX_LISTED_UNREADABLE = 20
 
     fun render(report: ImpactReport): String {
         val lines = ArrayList<String>()
@@ -34,6 +35,9 @@ internal object ReportText {
                 )
                 task.tests.forEach { lines.add("  ${testLine(it)}") }
             }
+            task.unreadable.take(MAX_LISTED_UNREADABLE).forEach { lines.add("  ${unreadableLine(it)}") }
+            val hidden = task.unreadable.size - MAX_LISTED_UNREADABLE
+            if (hidden > 0) lines.add("  and $hidden more unreadable class files")
             lines.add("  ${memoryLine(task.redMemory)}")
         }
         val durations = report.durations
@@ -50,10 +54,14 @@ internal object ReportText {
         for (step in test.path) chain.append(" <-").append(step.seed ?: step.kind).append("- ").append(step.from)
         val notes = ArrayList<String>()
         if (test.reason == "GLOBAL") notes.add(ReportRules.globalText(test.reachedClass))
+        if (test.reason == "UNREADABLE") notes.add(ReportRules.unreadableText(test.seedClass))
         if (!test.recognised) notes.add("not recognised as a test class")
         val suffix = if (notes.isEmpty()) "" else " (${notes.joinToString("; ")})"
         return oneLine("${test.className} <- ${test.changedFile}: $chain$suffix")
     }
+
+    fun unreadableLine(item: ImpactReport.Unreadable): String =
+        oneLine("unreadable class file ${item.className} at ${item.location}: ${item.problem}")
 
     /** `red memory: ...`; a missing or damaged state file is never worded as a green verdict. */
     fun memoryLine(memory: RedMemory): String = when {

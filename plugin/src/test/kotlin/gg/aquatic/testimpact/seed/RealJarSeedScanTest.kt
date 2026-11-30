@@ -18,7 +18,9 @@ class RealJarSeedScanTest {
         val (result, duration) = measureTimedValue { SeedScanner.scan(listOf(jar), emptyList()) }
         val problems = (result as? SeedResult.Unknown)?.problems.orEmpty()
         assertEquals(emptyList(), problems.take(20), "problems scanning ${jar.fileName}")
-        val inputs = assertIs<SeedResult.Known>(result).inputs
+        val known = assertIs<SeedResult.Known>(result)
+        assertEquals(emptyList(), known.unreadable.take(20), "unreadable classes in ${jar.fileName}")
+        val inputs = known.inputs
         assertTrue(inputs.classes.size > 100, "${jar.fileName} has only ${inputs.classes.size} classes")
         println("scanned ${jar.fileName}: ${inputs.classes.size} classes, ${inputs.resources.size} resources in $duration")
     }

@@ -62,6 +62,8 @@ internal data class ImpactReport(
      * @property counts set when [result] is selected.
      * @property tests selected test classes sorted by name; empty for a full run.
      * @property redMemory what the task remembers of red runs; independent of [result].
+     * @property unreadable class files of the task that could not be read, sorted by name; also listed when a wide
+     * change makes the run full, empty when the analysis never got that far.
      */
     data class Task(
         val path: String,
@@ -71,6 +73,14 @@ internal data class ImpactReport(
         val tests: List<Test>,
         val durationMs: Long,
         val redMemory: RedMemory = RedMemory.NONE,
+        val unreadable: List<Unreadable> = emptyList(),
+    )
+
+    /** @property location the class file or `archive!/entry`, scrubbed of absolute paths. */
+    data class Unreadable(
+        val className: String,
+        val location: String,
+        val problem: String,
     )
 
     data class Counts(

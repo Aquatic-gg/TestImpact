@@ -2,9 +2,11 @@ package gg.aquatic.testimpact.select
 
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassGraphScanner
+import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ClassProblem
 import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.graph.EdgeKind
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.seed.SeedGraph
 import gg.aquatic.testimpact.seed.SeedInputs
 import gg.aquatic.testimpact.seed.SeedResult
@@ -21,8 +23,12 @@ import java.nio.file.Path
  * Chooses the test classes of one test task that a set of changes can affect. Pure and stateless: it reads class files
  * through [scan] and builds immutable graphs per call, so it holds no shared state and needs no dispatcher.
  *
- * Anything that cannot be decided soundly (unmapped change, unsupported framework or engine, unreadable classes, any
- * exception) is [Selection.Unknown], which the caller treats as "run everything". Errors are not caught.
+ * Anything that cannot be decided soundly (unmapped change, unsupported framework or engine, a root that cannot be
+ * scanned, any exception) is [Selection.Unknown], which the caller treats as "run everything". Errors are not caught.
+ *
+ * A single class file that cannot be read does not make the task unknown: it is listed in [Selection.Known.unreadable]
+ * and, when something changed, counts as reached (its dependents are selected, reason
+ * [SelectReason.UNREADABLE]), and a change in its package selects every candidate.
  */
 internal object TestSelector {
     private const val MAX_PROBLEMS = 20
@@ -117,13 +123,13 @@ internal object TestSelector {
         if (problems.isNotEmpty()) {
             return unknown(input, SelectionUnknownReason.GRAPH_UNKNOWN, describe(problems))
         }
-        val testGraph = (tests as ClassGraphResult.Known).graph
-        val otherGraph = (others as ClassGraphResult.Known).graph
-        val graph = DependencyGraph.of(
-            testGraph.classes.mapNotNull(testGraph::facts) + otherGraph.classes.mapNotNull(otherGraph::facts),
-        )
+        val testKnown = tests as ClassGraphResult.Known
+        val testGraph = testKnown.graph
+        val otherKnown = others as ClassGraphResult.Known
+        val otherGraph = otherKnown.graph
 
         // The seed facts only add links to walk from a changed class, so with nothing changed they are not read at all.
+        var seedUnreadable = emptyList<UnreadableClass>()
         val seedInputs = if (seeds.seeds.isEmpty()) SeedInputs(emptyList(), emptyList()) else when (
             val scanned = seedScan(input.testRoots + input.otherRoots)
         ) {
@@ -133,8 +139,24 @@ internal object TestSelector {
                 describe(scanned.problems),
             )
 
-            is SeedResult.Known -> scanned.inputs
+            is SeedResult.Known -> {
+                seedUnreadable = scanned.unreadable
+                scanned.inputs
+            }
         }
+
+        // A name found by the class scan wins over the seed scan: same file, the graph message is the first one.
+        val unreadableByName = HashMap<String, UnreadableClass>()
+        for (item in seedUnreadable + otherKnown.unreadable + testKnown.unreadable) {
+            unreadableByName[item.name] = item
+        }
+        val unreadable = unreadableByName.values.sortedWith(UnreadableClass.ORDER)
+
+        val readable = testGraph.classes.mapNotNull(testGraph::facts) + otherGraph.classes.mapNotNull(otherGraph::facts)
+        val known = readable.mapTo(HashSet()) { it.name }
+        val graph = DependencyGraph.of(
+            readable + unreadable.filter { it.name !in known }.map { ClassFacts.unreadable(it.name) },
+        )
 
         val sources = graph.classes.mapNotNullTo(HashSet()) { graph.sourceOf(it) }
         val reachable = ArrayList<Seed>()
@@ -155,16 +177,39 @@ internal object TestSelector {
             reachable.add(seed)
         }
 
-        val candidates = TestCandidates.find(graph, testGraph.classes)
-        val reach = ReverseReach.reach(graph, reachable, candidates.names.toSet(), SeedGraph.of(seedInputs, rules))
-        val global = if (reach.selected.size < candidates.names.size) reachedGlobal(input, graph, reach) else null
+        val candidates = TestCandidates.find(graph, testGraph.classes + testKnown.unreadable.map { it.name })
+
+        val candidateNames = candidates.names.toSet()
+        val seedGraph = SeedGraph.of(seedInputs, rules)
+        val real = ReverseReach.reach(graph, reachable, candidateNames, seedGraph)
+        // An unreadable class has unknown outgoing edges, so with a change in the task it counts as reached; it only
+        // explains the tests no real change reaches.
+        val stubs = if (reachable.isEmpty() || unreadable.isEmpty() || real.selected.size == candidates.names.size) {
+            null
+        } else {
+            val stubSeeds = unreadable.map { Seed(it.location, listOf(it.name), emptyList()) }
+            ReverseReach.reach(graph, stubSeeds, candidateNames, seedGraph)
+        }
+        val wholePackage = packageWide(reachable, unreadable)
+        val covered = HashSet(real.selected)
+        stubs?.let { covered.addAll(it.selected) }
+        val global = if (wholePackage == null && covered.size < candidates.names.size) {
+            val stubNames = if (stubs == null) emptyList() else unreadable.filter { it.name !in known }.map { it.name }
+            reachedGlobal(input, graph, listOfNotNull(real, stubs), stubNames)
+        } else {
+            null
+        }
         val always = rules.alwaysRun(candidates.names).toSet()
 
         val selected = candidates.names.mapNotNull { name ->
-            val own = reach.pathTo(name)
+            val recognised = candidates.isRecognised(name)
+            val own = real.pathTo(name)
+            val stub = if (own == null) stubs?.pathTo(name) else null
             when {
-                own != null -> SelectedTest(name, own, SelectReason.REACHED, candidates.isRecognised(name))
-                global != null -> SelectedTest(name, global, SelectReason.GLOBAL, candidates.isRecognised(name))
+                own != null -> SelectedTest(name, own, SelectReason.REACHED, recognised)
+                stub != null -> SelectedTest(name, stub, SelectReason.UNREADABLE, recognised)
+                wholePackage != null -> SelectedTest(name, wholePackage, SelectReason.UNREADABLE, recognised)
+                global != null -> SelectedTest(name, global, SelectReason.GLOBAL, recognised)
                 name in always -> SelectedTest(
                     name,
                     ReachPath("alwaysRun", name, emptyList()),
@@ -175,15 +220,43 @@ internal object TestSelector {
                 else -> null
             }
         }
-        return Selection.Known(input.taskPath, selected, candidates.recognisedCount, candidates.names.size)
+        return Selection.Known(input.taskPath, selected, candidates.recognisedCount, candidates.names.size, unreadable)
     }
 
-    private fun reachedGlobal(input: TestTaskInput, graph: DependencyGraph, reach: ReachResult): ReachPath? {
-        val kotest = kotestConfigClasses(graph) + graph.classes.filter { name ->
+    /**
+     * An unreadable class may use a class of its own package through a constant or typealias that compiled into its
+     * code and left no reference, and its outgoing links are not known, so the first changed class sharing a package
+     * with an unreadable class selects every candidate.
+     */
+    private fun packageWide(seeds: List<Seed>, unreadable: List<UnreadableClass>): ReachPath? {
+        if (unreadable.isEmpty()) return null
+        for (seed in seeds) {
+            val packages = seed.classes.mapTo(HashSet()) { it.substringBeforeLast('.', "") } +
+                seed.sourceKeys.map { it.substringBeforeLast('/', "").replace('/', '.') }
+            val hit = unreadable.firstOrNull { it.name.substringBeforeLast('.', "") in packages } ?: continue
+            return ReachPath(seed.origin, hit.name, emptyList())
+        }
+        return null
+    }
+
+    /**
+     * [unreadableNames] are classes without facts: with a Kotest engine any of them may be a project configuration or
+     * an auto-scanned class, which no supertype or annotation shows, so each counts as one.
+     */
+    private fun reachedGlobal(
+        input: TestTaskInput,
+        graph: DependencyGraph,
+        reaches: List<ReachResult>,
+        unreadableNames: List<String>,
+    ): ReachPath? {
+        val possible = if (input.engines.any(EngineCatalog::isKotestEngine)) unreadableNames else emptyList()
+        val kotest = kotestConfigClasses(graph) + possible + graph.classes.filter { name ->
             graph.facts(name)?.references?.any(EngineCatalog::isKotestGlobalReference) == true
         }
         for (name in (input.globalClasses + kotest).sorted()) {
-            for (member in listOf(name) + graph.ownedBy(name)) reach.pathToClass(member)?.let { return it }
+            for (member in listOf(name) + graph.ownedBy(name)) {
+                for (reach in reaches) reach.pathToClass(member)?.let { return it }
+            }
         }
         return null
     }

@@ -23,4 +23,21 @@ internal data class ClassFacts(
     val constantFields: List<ConstantField>,
     val isKotlin: Boolean,
     val typeAliasScope: ReachScope?,
-)
+) {
+    companion object {
+        /** Stand-in for a class file that could not be read: no edges, no scopes, not a test by any marker. */
+        fun unreadable(name: String): ClassFacts = ClassFacts(
+            name = name,
+            access = 0,
+            sourceFile = null,
+            supertypes = emptyList(),
+            outer = null,
+            references = emptyList(),
+            inlineSources = emptyList(),
+            constantScope = null,
+            constantFields = emptyList(),
+            isKotlin = false,
+            typeAliasScope = null,
+        )
+    }
+}

@@ -40,8 +40,11 @@ internal object CacheCorpus {
     }
 
     fun assertSameGraph(expected: ClassGraphResult, actual: ClassGraphResult) {
-        val wanted = assertIs<ClassGraphResult.Known>(expected).graph
-        val got = assertIs<ClassGraphResult.Known>(actual).graph
+        val wantedKnown = assertIs<ClassGraphResult.Known>(expected)
+        val gotKnown = assertIs<ClassGraphResult.Known>(actual)
+        assertEquals(wantedKnown.unreadable, gotKnown.unreadable)
+        val wanted = wantedKnown.graph
+        val got = gotKnown.graph
         assertEquals(wanted.classes, got.classes)
         for (name in wanted.classes) {
             assertEquals(wanted.facts(name), got.facts(name), "facts of $name")

@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import groovy.json.JsonSlurper
@@ -22,7 +23,11 @@ class ReportSchemaTest {
 
     private fun populated(): ImpactReport {
         val selections = listOf(
-            ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest(), ReportFixtures.globalTest())),
+            ReportFixtures.known(
+                ":c:test",
+                listOf(ReportFixtures.reachedTest(), ReportFixtures.globalTest()),
+                unreadable = listOf(UnreadableClass("c.Broken", "c/build/classes/c/Broken.class", "truncated")),
+            ),
             Selection.Unknown(":f:test", SelectionUnknownReason.UNKNOWN_ENGINE, "f.FakeEngine"),
         )
         val red = RedState(true, setOf("c.ServiceTest"), false, RunPhase.QUICK, RunResult.RED)

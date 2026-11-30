@@ -107,14 +107,29 @@ class FallbackHistoryFunctionalTest {
     }
 
     @Test
-    fun `a class file the graph cannot read runs everything`() {
+    fun `a class file the graph cannot read is named and does not run everything`() {
         ImpactFixture.singleModule(projectDir)
         Files.write(projectDir.resolve("src/test/resources/Bad.class").also { Files.createDirectories(it.parent) }, byteArrayOf(1, 2, 3))
         GitFixture.init(projectDir)
         FallbackFixture.primeHistory(projectDir)
         changeCalc()
 
-        FallbackFixture.assertFull(projectDir, build("test"), "no-index", both)
+        val result = build("test")
+
+        assertFalse(result.output.contains("full:"), result.output)
+        assertTrue(FallbackFixture.ran(projectDir, "app.CalcTest"))
+        assertFalse(FallbackFixture.ran(projectDir, "app.OtherTest"))
+    }
+
+    @Test
+    fun `an archive the graph cannot read runs everything`() {
+        ImpactFixture.singleModule(projectDir, extra = "dependencies { testRuntimeOnly(files(\"libs/broken.jar\")) }")
+        Files.write(projectDir.resolve("libs/broken.jar").also { Files.createDirectories(it.parent) }, byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8))
+        GitFixture.init(projectDir)
+        FallbackFixture.primeHistory(projectDir)
+        changeCalc()
+
+        FallbackFixture.assertFull(projectDir, build("test"), "analysis-error", both)
     }
 
     @Test

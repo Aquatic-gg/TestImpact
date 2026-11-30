@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.report
 
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import kotlin.test.Test
@@ -55,7 +56,10 @@ class ExplainTest {
 
     @Test
     fun `refused names name the option`() {
-        val refused = listOf("", "-x", "a b", "x".repeat(513), "a..b", ".a", "a.", "1a", "a;b", "a\nb")
+        val refused = listOf(
+            "", "x".repeat(513), "a..b", ".a", "a.", "a;b", "a/b", "a[b", "a\nb", " a", "a ", "a\tb", "a(b)\nc",
+            "a\u2028b", "a\u0000b",
+        )
         for (name in refused) {
             val failure = assertFailsWith<IllegalArgumentException>("name <$name>") { Explain.validate(name) }
             assertTrue("--explain" in failure.message.orEmpty())
@@ -63,8 +67,34 @@ class ExplainTest {
     }
 
     @Test
+    fun `an unreadable test is explained with the reason and a generated name is accepted`() {
+        val generated = "core.ResultTest\$ok() keeps (its) value\$1"
+        val unreadable = ReportFixtures.known(
+            ":c:test",
+            listOf(ReportFixtures.unreadableTest()),
+            unreadable = listOf(UnreadableClass(generated, "core/ResultTest.class", "truncated")),
+        )
+        val withUnreadable = ReportFixtures.report(listOf(unreadable), detectionMs = 1)
+
+        val selected = Explain.explain(withUnreadable, "c.BrokenTest")
+        val named = Explain.explain(withUnreadable, generated)
+
+        assertTrue("a class file that cannot be read may depend on the change: c.Broken" in selected[1], selected[1])
+        assertEquals("core.ResultTest", named[0].substringAfter("top-level class "))
+        assertTrue(named[0].startsWith("explain $generated in :c"), named[0])
+        assertEquals(
+            ":c:test: not selected: no changed file reaches it; its class file cannot be read, see the unreadable list of :c:test",
+            named[1],
+        )
+    }
+
+    @Test
     fun `accepted names`() {
-        for (name in listOf("A", "a.b.C", "a.b.C\$D", "_a.\$b", "pkg.Tëst", "x".repeat(512))) {
+        val names = listOf(
+            "A", "a.b.C", "a.b.C\$D", "_a.\$b", "pkg.Tëst", "a.B\$x() says (y) z\$1", "x".repeat(512),
+            "1a", "-x", "a.b-c.D", "a.B\$x, y -> z", "a.B\$x<T>", "a.B\$'quoted'",
+        )
+        for (name in names) {
             assertEquals(name, Explain.validate(name))
         }
     }

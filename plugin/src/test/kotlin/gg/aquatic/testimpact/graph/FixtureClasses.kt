@@ -20,7 +20,9 @@ internal object FixtureClasses {
 
     val graph: DependencyGraph by lazy {
         val result = ClassGraphScanner.scan(directories)
-        assertIs<ClassGraphResult.Known>(result, "fixtures must scan cleanly: $result").graph
+        val known = assertIs<ClassGraphResult.Known>(result, "fixtures must scan cleanly: $result")
+        assertTrue(known.unreadable.isEmpty(), "fixtures must scan cleanly: ${known.unreadable}")
+        known.graph
     }
 
     const val PACKAGE = "gg.aquatic.testimpact.graph.fixture"

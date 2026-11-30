@@ -33,12 +33,16 @@ internal object SeedFixtures {
 
     val inputs: SeedInputs by lazy {
         val result = SeedScanner.scan(classDirectories, listOf(resourceRoot))
-        assertIs<SeedResult.Known>(result, "fixtures must scan cleanly: $result").inputs
+        val known = assertIs<SeedResult.Known>(result, "fixtures must scan cleanly: $result")
+        assertTrue(known.unreadable.isEmpty(), "fixtures must scan cleanly: ${known.unreadable}")
+        known.inputs
     }
 
     val classGraph: DependencyGraph by lazy {
         val result = ClassGraphScanner.scan(classDirectories)
-        assertIs<ClassGraphResult.Known>(result, "fixtures must scan cleanly: $result").graph
+        val known = assertIs<ClassGraphResult.Known>(result, "fixtures must scan cleanly: $result")
+        assertTrue(known.unreadable.isEmpty(), "fixtures must scan cleanly: ${known.unreadable}")
+        known.graph
     }
 
     val seedGraph: SeedGraph by lazy { seedGraph(SeedRules.NONE) }

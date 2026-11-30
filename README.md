@@ -129,7 +129,8 @@ For every test task the plugin reads the compiled classes on the task's runtime 
 - Links that bytecode cannot show are followed too: a class name in a string constant or a scanned resource, a `META-INF/services` file, and the classes of a listed `dynamicPackages` package. The record of a selected test in the result file of the task (`build/testimpact/selection/<task>.txt`) names the kind of link it went through; the console line does not print it.
 - Test classes matching `alwaysRun` are selected in every automatic run, also when nothing changed.
 - JUnit 4, JUnit Jupiter, the Vintage engine and Kotest are supported. A global extension or listener registration, or a Kotest project or package config (also through a base class), that a change reaches selects every test of the task.
-- The result is "unknown", and the whole task runs, when the change cannot be mapped to classes (build logic, resources, unresolved sources, a changed source file that declares no classes such as `package-info.java`, unknown change detection), when the framework is TestNG or another runner, when a JUnit Platform engine is missing or not one of the supported ones, or when a class file or service file cannot be read. Each of these cases has an id, see Full-run rules. A class file over 64 MiB, a descriptor (a scanned text resource) over 8 MiB, or more than 512 MiB read from one classpath root also make it unknown.
+- The result is "unknown", and the whole task runs, when the change cannot be mapped to classes (build logic, resources, unresolved sources, a changed source file that declares no classes such as `package-info.java`, unknown change detection), when the framework is TestNG or another runner, when a JUnit Platform engine is missing or not one of the supported ones, or when a service file, an archive or a classpath root cannot be read. Each of these cases has an id, see Full-run rules. A descriptor (a scanned text resource) over 8 MiB, or more than 512 MiB read from one classpath root also make it unknown.
+- A class file that cannot be read (damaged, truncated, in a broken archive entry, or over 64 MiB) does not make the result unknown as long as its class name follows from its path. Its outgoing links are unknown, so the class is treated as depending on every changed class: when the task has any reachable change, the class counts as reached: the test classes that depend on it are selected (reason `UNREADABLE`) unless a real change already reaches them, the class itself is selected when it is a test class, and a change in its package selects every test class of the task. With a Kotest engine it may also be a project configuration, so it selects every test class like one. Such classes are listed under `tasks[].unreadable` in the report. A problem that is not tied to a class name, such as a corrupt archive, an unreadable root or a `module-info.class` the seed scan cannot read, still makes the result unknown.
 
 Known gaps:
 
@@ -137,6 +138,7 @@ Known gaps:
 - With `ignoreFailures = true` on a test task, a failed full run still counts as a green one for the history marker and writes it. The red-run memory above still records the failure and keeps a full run owed. A cached result cannot tell a green run from such a red one, and the red memory is not restored with it, so a full run restored from the build cache writes no marker for a task with `ignoreFailures = true`.
 - Constants and inline function bodies of a project that is only a `compileOnly` dependency are folded into the class using them, so a change to them can be missed.
 - A resource folder another module adds outside the conventional layout (for example `srcDir("config")` in `:lib`) is not classified: a change there does not select the tests of `:app` that read the file from the `lib` jar, in the build and in the report alike.
+- A constant folded into an unreadable class from a changed class and re-exported from there to a third class is not followed.
 - Project outputs that a build step transforms into the Gradle user home are not scanned.
 - Frameworks that find tests by scanning the classpath, such as Cucumber or custom runners, are not understood.
 
@@ -153,7 +155,7 @@ A task runs in full, and the console line says `full: <id>`, in these cases. The
 | `build-logic` | a build script, `buildSrc`, `build-logic` or another file of the build logic changed |
 | `unknown-file-type` | a changed file inside a `src/<set>/` tree is not Java, Kotlin or a resource, for example `.proto`, or a `.java`, `.kt`, `.groovy` or `.scala` file lies outside every source root |
 | `resource-change` | a resource file of the task's project changed |
-| `no-index` | a changed source file resolves to no class, or a class file or archive could not be read into the class graph (also a class file over 64 MiB or more than 512 MiB read from one root) |
+| `no-index` | a changed source file resolves to no class, or an archive or a classpath root could not be read into the class graph (also more than 512 MiB read from one root), or the seed scan could not read a class file whose name cannot be derived from its path (`module-info.class`); a single unreadable class file does not cause it, see Selection |
 | `first-run` | no earlier full run of this task is recorded |
 | `wide-change` | the change reaches more than `wideChangePercent` of the test classes and at least `wideChangeMinClasses` |
 | `not-recognised` | no selected class is recognised as a test class |
@@ -242,16 +244,20 @@ tasks[].counts.recognised | number | candidates identified as tests by framework
 tasks[].counts.candidates | number | concrete top-level classes of the test roots
 tasks[].tests | array | selected test classes, sorted by name; empty for a full run
 tasks[].tests[].className | string | binary class name
-tasks[].tests[].reason | string | REACHED or GLOBAL
+tasks[].tests[].reason | string | REACHED, GLOBAL, ALWAYS_RUN or UNREADABLE
 tasks[].tests[].recognised | boolean | the class is recognised as a test class
-tasks[].tests[].changedFile | string | the changed file that started the path
-tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts
+tasks[].tests[].changedFile | string | the changed file that started the path; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class (a Kotest stand-in, or a global class depending on one), it is the unreadable class file, or `archive!/entry`, or the changed file of a package-wide selection, without absolute paths
+tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class, the unreadable class
 tasks[].tests[].reachedClass | string | the class reached: the test class or a class nested in it; for GLOBAL the class registering the extension
 tasks[].tests[].path | array | edges from the seed class outward
 tasks[].tests[].path[].from | string | the dependent class
 tasks[].tests[].path[].to | string | the class it depends on
 tasks[].tests[].path[].kind | string | SUPERTYPE, REFERENCE, INLINE, CONSTANT or TYPEALIAS
 tasks[].tests[].path[].seed | string? | for a hop through a link bytecode does not show: SERVICE, CLASS_NAME, PACKAGE_NAME, DESCRIPTOR, RESOURCE_NAME, RESOURCE_LOADER or DYNAMIC
+tasks[].unreadable | array | class files of the task that could not be read, sorted by name; also set for a full run decided by a wide change, empty when the analysis did not get that far
+tasks[].unreadable[].className | string | binary class name derived from the entry path
+tasks[].unreadable[].location | string | the class file, or `archive!/entry`, without absolute paths
+tasks[].unreadable[].problem | string | why it could not be read
 tasks[].durationsMs | object | time spent on the task
 tasks[].durationsMs.selection | number | milliseconds
 tasks[].redMemory | object | the red memory of the task, read from its state file
@@ -366,7 +372,7 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 | `change_inherited` | 71.0 % |
 | `change_resource` | 0.4 % |
 
-10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refuses could not be read (`graph-unknown`), and 1 because a changed resource file is not mapped to any class (`change-not-mapped`). The recall is safe, but the saving on such a project is far below the bundled corpus.
+10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refused could not be read (`graph-unknown`; the reader now accepts such names, and a class file it still cannot read is selected as unreadable instead of making the task run in full), and 1 because a changed resource file is not mapped to any class (`change-not-mapped`). The recall is safe, but the saving on such a project is far below the bundled corpus.
 
 ## Build
 
