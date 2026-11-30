@@ -61,19 +61,20 @@ class CorpusRecallTest {
     }
 
     private fun assertReadmeFigures(total: KindMetrics) {
-        val readme = Files.readString(Path.of(requireNotNull(System.getProperty("testimpact.readme")) { "testimpact.readme is not set" }))
-        val seed = assertNotNull(Regex("fixed seed (\\d+)").find(readme), "README states no fixed seed").groupValues[1]
+        val docsRoot = Path.of(requireNotNull(System.getProperty("testimpact.docsRoot")) { "testimpact.docsRoot is not set" })
+        val readme = Files.readString(docsRoot.resolve("docs/wiki/Recall-and-validation.md"))
+        val seed = assertNotNull(Regex("fixed seed (\\d+)").find(readme), "Recall and validation states no fixed seed").groupValues[1]
         val figures = assertNotNull(
             Regex("(\\d+) mutants, recall ([\\d.]+) %, precision ([\\d.]+) % and saving ([\\d.]+) %").find(readme),
-            "README has no 'N mutants, recall X %, precision Y % and saving Z %' sentence",
+            "Recall and validation has no 'N mutants, recall X %, precision Y % and saving Z %' sentence",
         )
         val measured = listOf(total.mutants.toDouble(), percent(total.recall), percent(total.precision), percent(total.saving))
         val documented = figures.groupValues.drop(1).map { it.toDouble() }
-        assertEquals(CorpusFixture.SEED.toString(), seed, "update README: the seed of the corpus run is ${CorpusFixture.SEED}")
+        assertEquals(CorpusFixture.SEED.toString(), seed, "update the Recall and validation page: the seed of the corpus run is ${CorpusFixture.SEED}")
         assertEquals(
             measured,
             documented,
-            "update README: measured ${total.mutants} mutants, recall ${measured[1]} %, precision ${measured[2]} % and saving ${measured[3]} %",
+            "update the Recall and validation page: measured ${total.mutants} mutants, recall ${measured[1]} %, precision ${measured[2]} % and saving ${measured[3]} %",
         )
     }
 
