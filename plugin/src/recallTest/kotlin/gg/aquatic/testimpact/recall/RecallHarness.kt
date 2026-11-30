@@ -71,7 +71,7 @@ internal class RecallHarness(
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val relative = project.relativize(file).toString().replace('\\', '/')
-                if ("/$relative".contains("/src/")) {
+                if ("/$relative".contains("/src/") || SourceText.isResourceName(relative)) {
                     found.addAll(SourceMutator.enumerate(relative, String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)))
                 }
                 return FileVisitResult.CONTINUE

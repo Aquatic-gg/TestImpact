@@ -23,6 +23,7 @@ internal object Seeds {
 
     private fun fromFiles(files: List<ChangedFile>): SeedSet {
         val seeds = mutableListOf<Seed>()
+        val others = mutableListOf<OtherChange>()
         var forced: Forced? = null
         for (file in files.sortedBy { it.path }) {
             val kinds = listOfNotNull(file.before?.kind, file.after?.kind)
@@ -51,6 +52,12 @@ internal object Seeds {
                 FileKind.OTHER in kinds && (file.path.endsWith(".java") || file.path.endsWith(".kt")) ->
                     "source outside known source roots: ${file.path}"
 
+                FileKind.OTHER in kinds -> {
+                    val paths = listOfNotNull(file.before, file.after).map { it.path.replace('\\', '/') }
+                    others.add(OtherChange(file.path, paths.distinct().sorted()))
+                    null
+                }
+
                 else -> null
             }
             if (problem != null && forced == null) {
@@ -67,7 +74,7 @@ internal object Seeds {
                 ),
             )
             .distinct()
-        return SeedSet(ordered, forced)
+        return SeedSet(ordered, forced, others.distinct().sortedBy { it.origin })
     }
 
     /**

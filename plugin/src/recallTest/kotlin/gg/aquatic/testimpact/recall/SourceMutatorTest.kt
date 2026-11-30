@@ -149,6 +149,16 @@ class SourceMutatorTest {
     }
 
     @Test
+    fun `a marked resource outside the source tree is mutated and an unmarked one is not`() {
+        val marked = "# recall-scenario: copied\nmax=8\n"
+        val path = "api/config/api/limits.properties"
+        assertEquals(listOf(2), SourceMutator.enumerate(path, marked).map { it.line })
+        assertEquals("max=8#", applied(marked, MutantKind.CHANGE_RESOURCE, path, 2))
+        assertEquals(emptyList(), SourceMutator.enumerate(path, "max=8\n"))
+        assertEquals(emptyList(), SourceMutator.enumerate("api/config/data.bin", marked))
+    }
+
+    @Test
     fun `files outside main sources and resources are not mutated`() {
         assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/java/A.java", java))
         assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/resources/a.properties", "k=v\n"))

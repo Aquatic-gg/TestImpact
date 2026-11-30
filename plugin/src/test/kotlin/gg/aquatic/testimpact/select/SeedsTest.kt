@@ -169,6 +169,26 @@ class SeedsTest {
     }
 
     @Test
+    fun `a file outside every root is kept as a resource candidate with both sides`() {
+        val moved = ChangedFile(
+            ChangeStatus.RENAMED,
+            FileSnapshot("config\\old.properties", FileKind.OTHER),
+            FileSnapshot("config/new.properties", FileKind.OTHER),
+        )
+        val set = Seeds.from(known(moved))
+        assertNull(set.forced)
+        assertEquals(emptyList(), set.seeds)
+        assertEquals(listOf(OtherChange("config/new.properties", listOf("config/new.properties", "config/old.properties"))), set.others)
+    }
+
+    @Test
+    fun `a source file outside the roots is still not mapped and not a candidate`() {
+        val set = Seeds.from(known(modified(FileSnapshot("x/Foo.kt", FileKind.OTHER))))
+        assertEquals(SelectionUnknownReason.CHANGE_NOT_MAPPED, set.forced?.reason)
+        assertEquals(emptyList(), set.others)
+    }
+
+    @Test
     fun `a resource without a path or moved across kinds is not mapped`() {
         val noPath = Seeds.from(known(modified(resource("r/a.txt", null))))
         assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, noPath.forced?.reason)

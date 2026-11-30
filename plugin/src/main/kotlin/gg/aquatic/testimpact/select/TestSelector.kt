@@ -131,7 +131,7 @@ internal object TestSelector {
 
         // The seed facts only add links to walk from a changed class, so with nothing changed they are not read at all.
         var seedUnreadable = emptyList<UnreadableClass>()
-        val seedInputs = if (seeds.seeds.isEmpty()) SeedInputs(emptyList(), emptyList()) else when (
+        val seedInputs = if (seeds.seeds.isEmpty() && seeds.others.isEmpty()) SeedInputs(emptyList(), emptyList()) else when (
             val scanned = seedScan(input.testRoots + input.otherRoots)
         ) {
             is SeedResult.Unknown -> return unknown(
@@ -177,9 +177,11 @@ internal object TestSelector {
             }
             reachable.add(seed)
         }
+        val copied = OtherResources.seeds(seeds.others, seedInputs.resources)
+        reachable.addAll(copied)
 
         val seedGraph = SeedGraph.of(seedInputs, rules)
-        unmappedResource(seeds.seeds, seedInputs, graph, seedGraph)?.let {
+        unmappedResource(seeds.seeds + copied, seedInputs, graph, seedGraph)?.let {
             return unknown(input, SelectionUnknownReason.RESOURCE_NOT_MAPPED, it)
         }
 
@@ -195,7 +197,7 @@ internal object TestSelector {
             val stubSeeds = unreadable.map { Seed(it.location, listOf(it.name), emptyList()) }
             ReverseReach.reach(graph, stubSeeds, candidateNames, seedGraph)
         }
-        val wholePackage = packageWide(reachable, unreadable)
+        val wholePackage = packageWide(reachable, unreadable) ?: foldedConstants(reachable, unreadable, graph)
         val covered = HashSet(real.selected)
         stubs?.let { covered.addAll(it.selected) }
         val global = if (wholePackage == null && covered.size < candidates.names.size) {
@@ -273,6 +275,27 @@ internal object TestSelector {
                 seed.sourceKeys.map { it.substringBeforeLast('/', "").replace('/', '.') }
             val hit = unreadable.firstOrNull { it.name.substringBeforeLast('.', "") in packages } ?: continue
             return ReachPath(seed.origin, hit.name, emptyList())
+        }
+        return null
+    }
+
+    /**
+     * A compiler folds a constant into the classes that use it and leaves no reference, so an unreadable class (whose
+     * code is not known) may use any constant of a changed class and re-export it. A changed class that owns a constant,
+     * or whose facts are missing, together with an unreadable class therefore selects every candidate.
+     */
+    private fun foldedConstants(seeds: List<Seed>, unreadable: List<UnreadableClass>, graph: DependencyGraph): ReachPath? {
+        val first = unreadable.firstOrNull() ?: return null
+        val unreadableNames = unreadable.mapTo(HashSet()) { it.name }
+        for (seed in seeds) {
+            val classes = seed.classes.flatMap { listOf(it) + graph.ownedBy(graph.owner(it)) } +
+                graph.classes.filter { name ->
+                    val source = graph.sourceOf(name)
+                    source != null && seed.sourceKeys.any { source == it || source.endsWith("/$it") }
+                }
+            val owns = seed.classes.any { it in unreadableNames || graph.facts(it) == null } ||
+                classes.any { graph.facts(it)?.constantFields?.isNotEmpty() == true }
+            if (owns) return ReachPath(seed.origin, first.name, emptyList())
         }
         return null
     }

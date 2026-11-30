@@ -169,4 +169,72 @@ class TestSelectorResourceTest {
     fun `a failing guard on any resource of the seed runs in full`() {
         unmapped("$res/static.txt", "$res/missing.txt")
     }
+
+    private val packaged = onRoot.filter { it.path != "static.txt" }
+
+    private fun selectOther(
+        vararg paths: String,
+        resources: List<ResourceFacts> = packaged,
+    ): Selection {
+        val seeds = SeedSet(emptyList(), others = listOf(OtherChange("config.txt", paths.toList())))
+        val inputs = SeedInputs(exactClasses, resources)
+        return TestSelector.select(input, seeds, scan, SeedRules.NONE) { SeedResult.Known(inputs) }
+    }
+
+    @Test
+    fun `a file outside the roots that ends with an entry selects like that resource`() {
+        val known = assertIs<Selection.Known>(selectOther("config/$res/static.txt"))
+        val selected = assertNotNull(known.tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
+        assertEquals("/$res/static.txt", selected.path.start)
+        assertEquals("config.txt", selected.path.origin)
+        assertTrue(known.tests.size < known.candidateCount)
+    }
+
+    @Test
+    fun `a windows path of a file outside the roots matches like a slash path`() {
+        val known = assertIs<Selection.Known>(selectOther("config\\gg\\aquatic\\testimpact\\seed\\fixture\\res\\static.txt"))
+        assertNotNull(known.tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
+    }
+
+    @Test
+    fun `either side of a moved file outside the roots can match`() {
+        val known = assertIs<Selection.Known>(selectOther("old/place.txt", "new/$res/static.txt"))
+        assertNotNull(known.tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
+    }
+
+    @Test
+    fun `a file that only shares a name suffix with an entry is no match`() {
+        val known = assertIs<Selection.Known>(selectOther("config/xstatic.txt", "config/$res/static.txt.bak"))
+        assertEquals(emptyList(), known.tests)
+    }
+
+    @Test
+    fun `a file outside the roots without an entry selects nothing`() {
+        assertEquals(emptyList(), assertIs<Selection.Known>(selectOther("docs/readme.md")).tests)
+    }
+
+    @Test
+    fun `an entry that only a source folder holds is no match`() {
+        val sourceOnly = onRoot.map { it.copy(onClassRoot = false) }
+        assertEquals(emptyList(), assertIs<Selection.Known>(selectOther("config/$res/static.txt", resources = sourceOnly)).tests)
+    }
+
+    @Test
+    fun `a file that matches a root level entry runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("docs/static.txt", resources = onRoot))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
+        assertContains(unknown.detail, "package")
+    }
+
+    @Test
+    fun `every entry the path ends with must pass, a shorter one included`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("config/$res/static.txt", resources = onRoot))
+        assertContains(unknown.detail, "package")
+    }
+
+    @Test
+    fun `a file that matches an entry nobody reads runs in full`() {
+        val unknown = assertIs<Selection.Unknown>(selectOther("config/$res/orphan.txt"))
+        assertContains(unknown.detail, "no known reader")
+    }
 }
