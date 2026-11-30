@@ -63,7 +63,7 @@ plugins {
 }
 ```
 
-Run `publishDryRun` again after pulling changes to refresh the staged copy; a project resolves a `-SNAPSHOT` again after Gradle's cache expires or with `--refresh-dependencies`. Requirements are listed under [Requirements](#requirements).
+Run `publishDryRun` again after pulling changes to replace the staged copy; each run empties `build/staging-repo` first. Requirements are listed under [Requirements](#requirements).
 
 ## Usage
 

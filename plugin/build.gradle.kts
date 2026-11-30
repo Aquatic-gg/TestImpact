@@ -95,6 +95,9 @@ testing {
                         StagingRepositoryArgumentProvider(layout.buildDirectory.dir("staging-repo"), project.version.toString())
                     )
                     dependsOn(tasks.withType<PublishToMavenRepository>().matching { it.repository.name == "staging" })
+                    inputs.files(tasks.jar, tasks.withType<GenerateMavenPom>())
+                        .withPropertyName("stagedArtifacts")
+                        .withPathSensitivity(PathSensitivity.NONE)
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -132,7 +135,7 @@ kotlin.target.compilations.named("recallTest") {
 }
 
 class StagingRepositoryArgumentProvider(
-    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) val repository: Provider<Directory>,
+    @get:Internal val repository: Provider<Directory>,
     @get:Input val version: String,
 ) : CommandLineArgumentProvider {
     override fun asArguments(): Iterable<String> = listOf(
@@ -242,6 +245,18 @@ signing {
     if (signingKey.isPresent) {
         useInMemoryPgpKeys(signingKey.get(), signingPassword.orNull)
         sign(publishing.publications)
+    }
+}
+
+val cleanStagingRepository = tasks.register("cleanStagingRepository") {
+    description = "Empties build/staging-repo so a -SNAPSHOT publish never accumulates timestamped files."
+    val directory = stagingRepository.asFile
+    doLast { directory.deleteRecursively() }
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    if (name.endsWith("ToStagingRepository")) {
+        dependsOn(cleanStagingRepository)
     }
 }
 
