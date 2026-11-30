@@ -12,4 +12,5 @@ internal object ServiceNames {
 
     val classGraph: String = "testImpactClassGraph-$suffix"
     val selectionInputs: String = "testImpactSelectionInputs-$suffix"
+    val cachedRun: String = "testImpactCachedRun-$suffix"
 }

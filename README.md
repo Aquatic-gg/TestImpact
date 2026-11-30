@@ -167,9 +167,9 @@ Changes to documentation and other files outside every `src/<set>/` tree and out
 
 ### History marker
 
-After a green full run that the plugin decided, it writes `build/testimpact/history/<task>.properties` in the build directory of the project. It holds the Java launcher of the task. The next build selects only when the marker exists; a task without one, such as a new test suite, runs in full with `first-run` while the other tasks of the project still select. A subset run, a failed run, a `--tests` run and a run served from the build cache or up to date do not write it, and a damaged marker counts as no history.
+After a green full run that the plugin decided, it writes `build/testimpact/history/<task>.properties` in the build directory of the project. It holds the Java launcher of the task. The next build selects only when the marker exists; a task without one, such as a new test suite, runs in full with `first-run` while the other tasks of the project still select. A full run that Gradle restores from the build cache writes it too. A subset run, a failed run, a `--tests` run and an up-to-date run do not write it, and a damaged marker counts as no history.
 
-`clean` removes the marker, so the next build is `first-run` until the tests really execute; a run restored from the build cache writes none. On CI the marker is only there when `build/testimpact/history` is restored from a cache; without it, every build starts with `first-run`.
+`clean` removes the marker, so the next build is `first-run`; the full run that follows writes it again, whether the tests execute or the result comes from the build cache. On CI the marker is only there when `build/testimpact/history` is restored from a cache; without it, every build starts with `first-run`.
 
 The launcher is read from the toolchain of the test task. When it differs from the recorded one, the task runs in full with `toolchain-change`. If the launcher cannot be determined, the check is skipped.
 

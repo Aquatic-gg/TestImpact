@@ -1,8 +1,6 @@
 package gg.aquatic.testimpact.fallback
 
 import gg.aquatic.testimpact.gradle.SelectionInputsService
-import gg.aquatic.testimpact.gradle.internal.SelectionFile
-import gg.aquatic.testimpact.gradle.internal.SelectionGate
 import org.gradle.api.Action
 import org.gradle.api.Task
 import org.gradle.api.file.RegularFile
@@ -17,17 +15,18 @@ import org.gradle.api.tasks.testing.Test
  * the marker is written (the red-run memory still keeps the failure). It never fails the build.
  */
 internal class RecordHistory(
-    private val selection: Provider<RegularFile>,
-    private val inputs: Provider<SelectionInputsService>,
-    private val baseline: Set<String>,
+    selection: Provider<RegularFile>,
+    inputs: Provider<SelectionInputsService>,
+    baseline: Set<String>,
     private val capture: FallbackCapture,
 ) : Action<Task> {
+    private val check = FullRunCheck(selection, inputs, baseline)
+
     override fun execute(task: Task) {
         val test = task as? Test ?: return
         val logger = Logging.getLogger(RecordHistory::class.java)
         val ranInFull = try {
-            SelectionGate.verdict(test, inputs.get(), baseline) == SelectionGate.Verdict.APPLIES &&
-                SelectionFile.read(selection.get().asFile.toPath()) == null
+            check.isFull(test)
         } catch (e: Exception) {
             logger.warn("TestImpact {}: the selection could not be read, no history is recorded ({})", task.path, e.message)
             return

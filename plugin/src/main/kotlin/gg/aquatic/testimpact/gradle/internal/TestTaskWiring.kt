@@ -1,7 +1,10 @@
 package gg.aquatic.testimpact.gradle.internal
 
 import gg.aquatic.testimpact.escalation.EscalationWiring
+import gg.aquatic.testimpact.fallback.CachedRunRecorder
 import gg.aquatic.testimpact.fallback.FallbackCapture
+import gg.aquatic.testimpact.fallback.FullRunCheck
+import gg.aquatic.testimpact.fallback.RecordCachedRun
 import gg.aquatic.testimpact.fallback.RecordHistory
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
@@ -27,13 +30,14 @@ internal object TestTaskWiring {
         extension: TestImpactExtension,
         classGraph: Provider<ClassGraphService>,
         selectionInputs: Provider<SelectionInputsService>,
+        cachedRun: Provider<CachedRunRecorder>,
     ) {
         val mode = mode(project, extension)
         if (mode == TestImpactMode.OFF) return
         val userTests = userTests(project)
         for (name in project.tasks.withType(Test::class.java).names.toList()) {
             try {
-                wireTask(project, extension, classGraph, selectionInputs, name, mode, userTests)
+                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests)
             } catch (e: Exception) {
                 project.logger.warn(
                     "TestImpact: could not wire task '{}' in {}, it runs as without the plugin ({}: {})",
@@ -48,6 +52,7 @@ internal object TestTaskWiring {
         extension: TestImpactExtension,
         classGraph: Provider<ClassGraphService>,
         selectionInputs: Provider<SelectionInputsService>,
+        cachedRun: Provider<CachedRunRecorder>,
         name: String,
         mode: TestImpactMode,
         userTests: Boolean,
@@ -95,7 +100,13 @@ internal object TestTaskWiring {
             test.onlyIf("TestImpact selected no test class", escalation?.spec(notEmpty, baseline) ?: notEmpty)
             test.doFirst(escalation?.action(apply, baseline) ?: apply)
             escalation?.configure(test, baseline)
-            test.doLast(RecordHistory(selection, selectionInputs, baseline, FallbackCapture.of(project, test)))
+            val capture = FallbackCapture.of(project, test)
+            test.doLast(RecordHistory(selection, selectionInputs, baseline, capture))
+            test.usesService(cachedRun)
+            test.onlyIf(
+                "TestImpact records a cached full run",
+                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture),
+            )
         }
     }
 

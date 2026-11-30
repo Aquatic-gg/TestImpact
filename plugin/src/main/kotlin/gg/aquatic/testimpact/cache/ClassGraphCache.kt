@@ -22,7 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Scans class roots like [ClassGraphScanner] but parses only class files whose content it has not seen before.
- * Each root has its own file in [dir], holding exactly the facts of the last scan of that root. The cache never
+ * Each root has its own file in [dir]: a scan with a known result writes exactly the facts it saw, a scan that ended
+ * unknown only adds to the file, so a partial scan never replaces a fuller one. The cache never
  * changes a result and never fails a scan: a missing, damaged or foreign file means everything is parsed again.
  * A file whose stat (size, times, device, inode; for a jar entry also jar size and CRC) equals the one recorded
  * with its content is served without being read; a stat is recorded only when the file is older than the scan
@@ -54,9 +55,10 @@ internal class ClassGraphCache(
     ): ClassGraphResult {
         val reader = CachingReader(::snapshot, parse, now(), statPrefilter, digests)
         val result = ClassGraphScanner.scan(roots, maxClassBytes, reader, maxRootBytes)
+        val unknown = result is ClassGraphResult.Unknown
         for (root in roots.distinctBy(CachingReader::rootKey)) {
             try {
-                persist(reader.result(root))
+                persist(root, reader.result(root), unknown)
             } catch (e: IOException) {
                 log("class cache for ${CachingReader.rootKey(root)} not updated: ${e.javaClass.simpleName}: ${e.message}")
             } catch (e: RuntimeException) {
@@ -67,21 +69,32 @@ internal class ClassGraphCache(
         return result
     }
 
-    private fun persist(result: CachingReader.RootResult) {
+    private fun persist(root: Path, result: CachingReader.RootResult, unknown: Boolean) {
         val key = result.entries.rootKey
         val file = dir.resolve(fileName(key))
-        if (!result.changed) {
+        val previous = snapshot(root)
+        val entries = if (unknown) merge(previous, result.entries) else result.entries
+        val changed = if (unknown) {
+            entries.entries.size != previous.entries.size || entries.stats != previous.stats
+        } else {
+            result.changed
+        }
+        if (!changed) {
             touchWhenOld(file)
             return
         }
-        val bytes = CacheCodec.encode(stamp, key, result.entries.entries, result.entries.stats)
+        val bytes = CacheCodec.encode(stamp, key, entries.entries, entries.stats)
         if (bytes.size > maxFileBytes) {
             log("class cache for $key not written: ${bytes.size} bytes is larger than $maxFileBytes; an older file is left as it is")
             return
         }
         CacheFiles.writeAtomically(dir, file.fileName.toString(), bytes, log)
-        snapshots.getOrPut(key) { AtomicReference(result.entries) }.set(result.entries)
+        snapshots.getOrPut(key) { AtomicReference(entries) }.set(entries)
     }
+
+    /** A scan that ended unknown saw only part of the root, so it adds to the file and never prunes it. */
+    private fun merge(previous: RootEntries, scanned: RootEntries): RootEntries =
+        RootEntries(scanned.rootKey, previous.entries + scanned.entries, previous.stats + scanned.stats)
 
     private fun snapshot(root: Path): RootEntries {
         val key = CachingReader.rootKey(root)
