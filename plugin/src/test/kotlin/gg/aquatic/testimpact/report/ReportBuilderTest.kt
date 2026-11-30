@@ -2,6 +2,9 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.escalation.state.RedState
+import gg.aquatic.testimpact.escalation.state.RunPhase
+import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.gradle.internal.SelectionDecision
@@ -233,5 +236,20 @@ class ReportBuilderTest {
         assertEquals("BUILD_LOGIC", alike.forced?.reason)
         assertNull(mixed.forced)
         assertEquals(ImpactReport.Result.SELECTED, mixed.tasks.single { it.path == ":c:b" }.result)
+    }
+
+    @Test
+    fun `the red memory is picked by task path and a missing key is none`() {
+        val red = RedState(true, setOf("c.ServiceTest"), false, RunPhase.QUICK, RunResult.RED)
+        val report = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList()), ReportFixtures.known(":c:other", emptyList())),
+            memory = mapOf(":c:test" to red, ":c:unrelated" to RedState.CORRUPT),
+        )
+
+        val known = report.tasks.single { it.path == ":c:test" }.redMemory
+        assertEquals(RedMemory.MemoryState.KNOWN, known.state)
+        assertEquals(listOf("c.ServiceTest"), known.red)
+        assertEquals(ImpactReport.Result.SELECTED, report.tasks.single { it.path == ":c:test" }.result)
+        assertEquals(RedMemory.NONE, report.tasks.single { it.path == ":c:other" }.redMemory)
     }
 }

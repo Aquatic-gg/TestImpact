@@ -61,6 +61,7 @@ internal data class ImpactReport(
      * @property rule set when [result] is full.
      * @property counts set when [result] is selected.
      * @property tests selected test classes sorted by name; empty for a full run.
+     * @property redMemory what the task remembers of red runs; independent of [result].
      */
     data class Task(
         val path: String,
@@ -69,6 +70,7 @@ internal data class ImpactReport(
         val counts: Counts?,
         val tests: List<Test>,
         val durationMs: Long,
+        val redMemory: RedMemory = RedMemory.NONE,
     )
 
     data class Counts(

@@ -34,7 +34,7 @@ internal object EscalationWiring {
     ): Escalation? = try {
         val name = testTask.name
         val quickName = PREFIX + name.replaceFirstChar { it.uppercase() }
-        val state = project.layout.buildDirectory.file("testimpact/escalation/$name.state")
+        val state = stateFile(project, name)
         val service = project.gradle.sharedServices.registerIfAbsent(EscalationServiceName.value, EscalationService::class.java) {}
         val userPath = project.absoluteProjectPath(name)
         val quickPath = project.absoluteProjectPath(quickName)
@@ -77,6 +77,10 @@ internal object EscalationWiring {
      * and skips the quick phase too; its full run still happens.
      */
     private fun launched(project: Project): Boolean = project.gradle.startParameter.taskRequests.isEmpty()
+
+    /** The red memory file of the Test task named [testName]. */
+    fun stateFile(project: Project, testName: String): Provider<RegularFile> =
+        project.layout.buildDirectory.file("testimpact/escalation/$testName.state")
 
     /** Whether [task] is a quick task of this plugin; the report leaves those out. */
     fun isQuick(task: Task): Boolean = task.extensions.extraProperties.has(MARKER)
