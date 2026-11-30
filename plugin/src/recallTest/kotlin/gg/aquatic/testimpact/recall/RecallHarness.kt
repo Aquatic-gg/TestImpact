@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.recall
 
+import gg.aquatic.testimpact.fallback.FullRunRule
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.FileVisitResult
@@ -110,6 +111,16 @@ internal class RecallHarness(
         val candidates = keys.sumOf { key ->
             selected.records[key]?.candidates ?: full.results[key]?.executed?.size ?: selected.results[key]?.executed?.size ?: 0
         }
+        val wideChange = holders.mapNotNull { task ->
+            val record = selected.records[task] ?: return@mapNotNull null
+            val affected = record.affected
+            val total = record.candidates
+            if (record.fullRule != WIDE_CHANGE || affected == null || record.selected == null || total == null || total == 0) {
+                return@mapNotNull null
+            }
+            val failing = full.results[task]?.failing.orEmpty().filter { it in broken }
+            WideChangeCase(record.selected.toDouble() / total, failing.all { it in affected })
+        }
         return MutantObservation(
             mutant = mutant,
             compiled = true,
@@ -121,6 +132,7 @@ internal class RecallHarness(
             reproduced = reproduced,
             fallbackRules = fallbacks.map { it.fullRule ?: "none" }.sorted(),
             fallbackNotes = fallbacks.map { "${it.fullRule ?: "none"}: ${it.fullDetail.orEmpty()}" },
+            wideChange = wideChange,
             detail = if (missed.isEmpty()) "" else holders.joinToString("; ") { task ->
                 "task $task: ${selected.records[task]?.describe() ?: "no selection record"}"
             },
@@ -129,6 +141,7 @@ internal class RecallHarness(
 
     private companion object {
         const val FIRST_RUN = "first-run"
+        val WIDE_CHANGE = FullRunRule.WIDE_CHANGE.id
         val SKIPPED = setOf(".git", ".gradle", "build", "node_modules", "out", ".idea")
     }
 }

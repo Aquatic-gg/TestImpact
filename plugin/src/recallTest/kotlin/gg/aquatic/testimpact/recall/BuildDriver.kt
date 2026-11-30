@@ -203,6 +203,7 @@ internal class BuildDriver(
             selected = detail?.selected?.size,
             candidates = detail?.candidateCount,
             fullDetail = detail?.fullDetail,
+            affected = detail?.selected?.map { it.className.substringBefore('$') }?.toSet(),
         )
     }
 

@@ -10,6 +10,9 @@ internal class RecallScore private constructor(val results: List<ClassifiedMutan
         .filter { (_, ofKind) -> ofKind.isNotEmpty() }
         .associate { (kind, ofKind) -> kind to KindMetrics.of(kind, ofKind) }
 
+    /** Wide-change counterfactual over the killed mutants. */
+    val wideChange: WideChangeSummary = WideChangeSummary.of(results.filter { it.isKilled }.flatMap { it.observation.wideChange })
+
     val escaped: List<ClassifiedMutant> = results.filter { it.outcome == Outcome.ESCAPED }
 
     companion object {
