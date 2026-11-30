@@ -14,4 +14,14 @@ class ResultTest {
         assertFalse(
             failed.isOk())
     }
+
+    @Test
+    fun `ok() keeps (its) value`() {
+        val holder = object : Runnable {
+            override fun run() {
+                assertTrue(Result.Ok().isOk())
+            }
+        }
+        holder.run()
+    }
 }
