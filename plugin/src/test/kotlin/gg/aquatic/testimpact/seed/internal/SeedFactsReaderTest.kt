@@ -223,6 +223,31 @@ class SeedFactsReaderTest {
     }
 
     @Test
+    fun `the word part of a javac string concatenation recipe is a word`() {
+        val facts = compiled(JavaConcat::class.java)
+
+        assertTrue("limits" in facts.words, facts.words.toString())
+        assertTrue(facts.words.none { '\u0001' in it })
+    }
+
+    @Test
+    fun `the word part of a kotlin string concatenation recipe is a word`() {
+        val facts = compiled(KotlinConcat::class.java)
+
+        assertTrue("limits" in facts.words, facts.words.toString())
+    }
+
+    @Test
+    fun `only identifier-like fragments of a recipe are words`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("limits\u0001")
+        b.string("\u0002bundle_name\u0001api/\u0001x\u0001two words")
+
+        assertEquals(listOf("bundle_name", "limits"), SeedFactsReader.read(b.classFile(self)).words)
+    }
+
+    @Test
     fun `a recipe with tags only or fragments of a shape that is no name adds nothing`() {
         val b = ClassBytes()
         val self = b.classRef("p/Main")

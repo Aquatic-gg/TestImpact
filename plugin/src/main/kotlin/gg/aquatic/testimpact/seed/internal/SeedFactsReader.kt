@@ -71,15 +71,25 @@ internal object SeedFactsReader {
         }
     }
 
-    /** Identifier-like string constants: the bare stem of a resource (`limits`) is one of them. */
+    /**
+     * Identifier-like string constants: the bare stem of a resource (`limits`) is one of them, also as the constant part
+     * of a concatenation recipe (`"limits" + ext` compiles to `"limits\u0001"`).
+     */
     private fun words(pool: ConstantPool): List<String> {
         val found = TreeSet<String>()
         pool.forEachOfTag(ConstantPool.STRING) { index ->
             val text = pool.stringValue(index)
-            if (text.length in MIN_LITERAL..MAX_WORD && text.all { it.isLetterOrDigit() || it == '_' || it == '-' }) found.add(text)
+            if (text.any { it in CONCAT_TAGS }) {
+                text.split(*CONCAT_TAG_CHARS).filterTo(found, ::isWord)
+            } else if (isWord(text)) {
+                found.add(text)
+            }
         }
         return found.toList()
     }
+
+    private fun isWord(text: String): Boolean =
+        text.length in MIN_LITERAL..MAX_WORD && text.all { it.isLetterOrDigit() || it == '_' || it == '-' }
 
     /** `[La.b.C;` is a valid `Class.forName` argument; only exactly that shape yields `a.b.C`. */
     private fun arrayElementName(text: String): String? {

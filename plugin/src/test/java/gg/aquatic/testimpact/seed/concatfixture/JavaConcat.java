@@ -8,4 +8,8 @@ public final class JavaConcat {
     public String dotted(String kind) {
         return "gg.aquatic.fixture." + kind;
     }
+
+    public String stem(String extension) {
+        return "limits" + extension;
+    }
 }
