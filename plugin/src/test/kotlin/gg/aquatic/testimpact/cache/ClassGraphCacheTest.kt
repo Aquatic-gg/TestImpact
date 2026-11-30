@@ -185,12 +185,13 @@ internal class ClassGraphCacheTest {
     }
 
     @Test
-    fun `a malformed class gives unknown and the readable classes are still cached`() {
+    fun `a malformed class is unreadable alone and the readable classes are cached`() {
         prepare()
         val broken = corpus.resolve("k0/Broken.class")
         broken.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
         val cold = CountingParser()
-        assertIs<ClassGraphResult.Unknown>(cache(cold).scan(listOf(corpus)))
+        val coldResult = assertIs<ClassGraphResult.Known>(cache(cold).scan(listOf(corpus)))
+        assertEquals(listOf("k0.Broken"), coldResult.unreadable.map { it.name })
         val stored = entriesOf(corpus)
         assertEquals(distinctClasses(corpus.also { broken.deleteExisting() }), stored)
         val warm = CountingParser()
@@ -338,12 +339,14 @@ internal class ClassGraphCacheTest {
     }
 
     @Test
-    fun `a warm scan with a smaller cap is unknown like a cold one`() {
+    fun `a warm scan with a smaller cap lists the same unreadable classes as a cold one`() {
         prepare()
         cache(CountingParser()).scan(listOf(corpus))
-        val expected = ClassGraphScanner.scan(listOf(corpus), 64)
-        assertIs<ClassGraphResult.Unknown>(expected)
-        assertEquals(expected, cache(CountingParser()).scan(listOf(corpus), maxClassBytes = 64))
+        val expected = assertIs<ClassGraphResult.Known>(ClassGraphScanner.scan(listOf(corpus), 64))
+        assertTrue(expected.unreadable.isNotEmpty())
+        val warm = assertIs<ClassGraphResult.Known>(cache(CountingParser()).scan(listOf(corpus), maxClassBytes = 64))
+        assertEquals(expected.unreadable, warm.unreadable)
+        assertEquals(expected.graph.classes, warm.graph.classes)
         CacheCorpus.assertSameGraph(ClassGraphScanner.scan(listOf(corpus)), cache(CountingParser()).scan(listOf(corpus)))
     }
 

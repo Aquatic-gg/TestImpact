@@ -15,7 +15,8 @@ class GeneratedNamesTest {
     fun `fixture scans cleanly with generated class names`() {
         val result = ClassGraphScanner.scan(FixtureClasses.directories)
 
-        assertIs<ClassGraphResult.Known>(result, "generated names must be readable: $result")
+        val known = assertIs<ClassGraphResult.Known>(result, "generated names must be readable: $result")
+        assertTrue(known.unreadable.isEmpty(), "generated names must be readable: ${known.unreadable}")
     }
 
     @Test

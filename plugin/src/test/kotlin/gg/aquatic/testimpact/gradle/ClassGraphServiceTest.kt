@@ -88,9 +88,13 @@ class ClassGraphServiceTest {
     fun `duplicate roots give the facts of the single root`() {
         val service = service()
         val corpus = CacheCorpus.create(temp)
-        val expected = assertIs<ClassGraphResult.Known>(ClassGraphScanner.scan(listOf(corpus))).graph
-        val duplicated = assertIs<ClassGraphResult.Known>(service.graph(listOf(corpus, corpus))).graph
-        val single = assertIs<ClassGraphResult.Known>(service.graph(listOf(corpus))).graph
+        val scanned = assertIs<ClassGraphResult.Known>(ClassGraphScanner.scan(listOf(corpus)))
+        val duplicatedResult = assertIs<ClassGraphResult.Known>(service.graph(listOf(corpus, corpus)))
+        val singleResult = assertIs<ClassGraphResult.Known>(service.graph(listOf(corpus)))
+        assertEquals(emptyList(), scanned.unreadable + duplicatedResult.unreadable + singleResult.unreadable)
+        val expected = scanned.graph
+        val duplicated = duplicatedResult.graph
+        val single = singleResult.graph
         assertEquals(1, service.memoizedRootSets)
         for (graph in listOf(duplicated, single)) {
             assertEquals(expected.classes, graph.classes)

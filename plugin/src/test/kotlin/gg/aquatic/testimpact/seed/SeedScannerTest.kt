@@ -69,7 +69,13 @@ class SeedScannerTest {
         return file
     }
 
-    private fun known(result: SeedResult): SeedInputs = assertIs<SeedResult.Known>(result).inputs
+    private fun known(result: SeedResult): SeedInputs {
+        val known = assertIs<SeedResult.Known>(result)
+        assertEquals(emptyList(), known.unreadable)
+        return known.inputs
+    }
+
+    private fun withUnreadable(result: SeedResult): SeedResult.Known = assertIs<SeedResult.Known>(result)
 
     private fun unknown(result: SeedResult): List<ClassProblem> = assertIs<SeedResult.Unknown>(result).problems
 
@@ -302,16 +308,41 @@ class SeedScannerTest {
     }
 
     @Test
-    fun `corrupt jar, malformed class and truncated entry make the result unknown`() {
+    fun `a corrupt jar makes the result unknown`() {
         val corrupt = temp.resolve("bad.jar")
         corrupt.writeText("not a zip archive")
         assertEquals(1, unknown(SeedScanner.scan(listOf(corrupt), emptyList())).size)
+    }
 
-        val bad = writeJar(temp.resolve("bad-class.jar"), mapOf("p/A.class" to classFile("p/A").copyOf(20)))
-        val problems = unknown(SeedScanner.scan(listOf(bad), emptyList()))
-        assertEquals(1, problems.size)
-        assertTrue(problems[0].location.endsWith("bad-class.jar!/p/A.class"), problems[0].location)
-        assertTrue(problems[0].message.startsWith("malformed class"), problems[0].message)
+    @Test
+    fun `a malformed class is unreadable and named from its entry`() {
+        val bad = writeJar(temp.resolve("bad-class.jar"), mapOf("p/A.class" to classFile("p/A").copyOf(20), "p/B.class" to classFile("p/B")))
+
+        val result = withUnreadable(SeedScanner.scan(listOf(bad), emptyList()))
+
+        val unreadable = result.unreadable.single()
+        assertEquals("p.A", unreadable.name)
+        assertTrue(unreadable.location.endsWith("bad-class.jar!/p/A.class"), unreadable.location)
+        assertTrue(unreadable.message.startsWith("malformed class"), unreadable.message)
+        assertEquals(listOf("p.B"), result.inputs.classes.map { it.name })
+    }
+
+    @Test
+    fun `a bad module-info stays unknown because it has no class name`() {
+        val dir = writeDirectory(temp.resolve("module"), mapOf("module-info.class" to byteArrayOf(1, 2, 3), "p/A.class" to classFile("p/A")))
+
+        assertEquals(1, unknown(SeedScanner.scan(listOf(dir), emptyList())).size)
+    }
+
+    @Test
+    fun `merge unions the unreadable classes sorted`() {
+        val one = writeDirectory(temp.resolve("m1"), mapOf("z/Z.class" to byteArrayOf(1), "p/A.class" to classFile("p/A")))
+        val two = writeJar(temp.resolve("m2.jar"), mapOf("a/A.class" to byteArrayOf(1)))
+
+        val merged = SeedScanner.merge(listOf(SeedScanner.scan(listOf(one), emptyList()), SeedScanner.scan(listOf(two), emptyList())))
+
+        assertEquals(listOf("a.A", "z.Z"), withUnreadable(merged).unreadable.map { it.name })
+        assertEquals(SeedScanner.scan(listOf(one, two), emptyList()), merged)
     }
 
     @Test
@@ -331,21 +362,34 @@ class SeedScannerTest {
     }
 
     @Test
-    fun `class above the cap is a problem`() {
+    fun `class above the cap is unreadable`() {
         val dir = writeDirectory(temp.resolve("big"), mapOf("p/A.class" to classFile("p/A")))
 
-        assertEquals(1, unknown(SeedScanner.scan(listOf(dir), emptyList(), maxClassBytes = 10)).size)
+        val result = withUnreadable(SeedScanner.scan(listOf(dir), emptyList(), maxClassBytes = 10))
+
+        assertEquals(listOf("p.A"), result.unreadable.map { it.name })
+        assertTrue("larger than 10 bytes" in result.unreadable.single().message)
     }
 
     @Test
     fun `problems are sorted`() {
-        val first = writeJar(temp.resolve("b.jar"), mapOf("z/Z.class" to byteArrayOf(1)))
-        val second = writeJar(temp.resolve("a.jar"), mapOf("y/Y.class" to byteArrayOf(1)))
+        val first = temp.resolve("b.jar").also { it.writeText("not a zip archive") }
+        val second = temp.resolve("a.jar").also { it.writeText("not a zip archive") }
 
         val problems = unknown(SeedScanner.scan(listOf(first, second), emptyList()))
 
         assertEquals(problems.sortedBy { it.location }, problems)
         assertEquals(2, problems.size)
+    }
+
+    @Test
+    fun `unreadable classes are sorted`() {
+        val first = writeJar(temp.resolve("b.jar"), mapOf("z/Z.class" to byteArrayOf(1)))
+        val second = writeJar(temp.resolve("a.jar"), mapOf("y/Y.class" to byteArrayOf(1)))
+
+        val result = withUnreadable(SeedScanner.scan(listOf(first, second), emptyList()))
+
+        assertEquals(listOf("y.Y", "z.Z"), result.unreadable.map { it.name })
     }
 
     @Test
