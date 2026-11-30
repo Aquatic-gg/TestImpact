@@ -27,6 +27,8 @@ class ServiceNamesTest {
     fun `one class loader keeps its names`() {
         assertEquals(ServiceNames.classGraph, ServiceNames.classGraph)
         assertNotEquals(ServiceNames.classGraph, ServiceNames.selectionInputs)
+        assertNotEquals(ServiceNames.cachedRun, ServiceNames.selectionInputs)
+        assertTrue(ServiceNames.cachedRun.startsWith("testImpactCachedRun-"))
         assertTrue(ServiceNames.classGraph.startsWith("testImpactClassGraph-"))
         assertTrue(ServiceNames.selectionInputs.startsWith("testImpactSelectionInputs-"))
     }

@@ -134,7 +134,7 @@ For every test task the plugin reads the compiled classes on the task's runtime 
 Known gaps:
 
 - A non-JVM file outside every `src/<set>/` tree and outside the build logic, for example a data file in a non-conventional directory next to `src`, is not seen as a change that matters.
-- With `ignoreFailures = true` on a test task, a failed full run still counts as a green one for the history marker and writes it. The red-run memory above still records the failure and keeps a full run owed.
+- With `ignoreFailures = true` on a test task, a failed full run still counts as a green one for the history marker and writes it. The red-run memory above still records the failure and keeps a full run owed. A cached result cannot tell a green run from such a red one, and the red memory is not restored with it, so a full run restored from the build cache writes no marker for a task with `ignoreFailures = true`.
 - Constants and inline function bodies of a project that is only a `compileOnly` dependency are folded into the class using them, so a change to them can be missed.
 - A resource folder another module adds outside the conventional layout (for example `srcDir("config")` in `:lib`) is not classified: a change there does not select the tests of `:app` that read the file from the `lib` jar, in the build and in the report alike.
 - Project outputs that a build step transforms into the Gradle user home are not scanned.
@@ -167,9 +167,9 @@ Changes to documentation and other files outside every `src/<set>/` tree and out
 
 ### History marker
 
-After a green full run that the plugin decided, it writes `build/testimpact/history/<task>.properties` in the build directory of the project. It holds the Java launcher of the task. The next build selects only when the marker exists; a task without one, such as a new test suite, runs in full with `first-run` while the other tasks of the project still select. A subset run, a failed run, a `--tests` run and a run served from the build cache or up to date do not write it, and a damaged marker counts as no history.
+After a green full run that the plugin decided, it writes `build/testimpact/history/<task>.properties` in the build directory of the project. It holds the Java launcher of the task. The next build selects only when the marker exists; a task without one, such as a new test suite, runs in full with `first-run` while the other tasks of the project still select. A full run that Gradle restores from the build cache writes it too. The exception is a task with `ignoreFailures = true`: its cached result may hide failures, so the next build after `clean` stays `first-run` and executes the tests. A subset run, a failed run, a `--tests` run and an up-to-date run do not write it, and a damaged marker counts as no history.
 
-`clean` removes the marker, so the next build is `first-run` until the tests really execute; a run restored from the build cache writes none. On CI the marker is only there when `build/testimpact/history` is restored from a cache; without it, every build starts with `first-run`.
+`clean` removes the marker, so the next build is `first-run`; the full run that follows writes it again, whether the tests execute or the result comes from the build cache. On CI the marker is only there when `build/testimpact/history` is restored from a cache; without it, every build starts with `first-run`.
 
 The launcher is read from the toolchain of the test task. When it differs from the recorded one, the task runs in full with `toolchain-change`. If the launcher cannot be determined, the check is skipped.
 

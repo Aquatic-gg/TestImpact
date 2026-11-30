@@ -1,16 +1,21 @@
 package gg.aquatic.testimpact.gradle
 
+import gg.aquatic.testimpact.fallback.CachedRunRecorder
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
 import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import gg.aquatic.testimpact.report.gradle.ReportTasks
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.build.event.BuildEventsListenerRegistry
+import javax.inject.Inject
 
 /**
  * Entry point of the plugin. It registers the `testImpact` extension, the shared services and the `testImpactReport`
  * task, then connects every Test task to its selection once the project is evaluated.
  */
-public class TestImpactPlugin : Plugin<Project> {
+public class TestImpactPlugin @Inject constructor(
+    private val buildEvents: BuildEventsListenerRegistry,
+) : Plugin<Project> {
     override fun apply(target: Project) {
         val extension = target.extensions.create("testImpact", TestImpactExtension::class.java)
         extension.mode.convention("auto")
@@ -21,7 +26,9 @@ public class TestImpactPlugin : Plugin<Project> {
             spec.parameters.cacheDirectory.set(target.layout.settingsDirectory.dir("build/testimpact/class-cache"))
         }
         val selectionInputs = sharedServices.registerIfAbsent(ServiceNames.selectionInputs, SelectionInputsService::class.java) {}
-        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs) }
+        val cachedRun = sharedServices.registerIfAbsent(ServiceNames.cachedRun, CachedRunRecorder::class.java) {}
+        buildEvents.onTaskCompletion(cachedRun)
+        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun) }
         ReportTasks.register(target, extension, classGraph, selectionInputs)
     }
 }
