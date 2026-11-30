@@ -284,7 +284,11 @@ class TestSelectorTest {
             facts("t.Unrelated", references = listOf(jupiterTest)),
         )
         val result = known(
-            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("x.Bad")))),
+            TestSelector.select(
+                input(),
+                seedsOf("m.Core"),
+                scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("x.Bad"))),
+            ),
         )
         val selected = result.tests.single()
         assertEquals("t.T", selected.className)
@@ -301,7 +305,11 @@ class TestSelectorTest {
             facts("t.Mid", references = listOf("m.Core")),
         )
         val result = known(
-            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("x.Bad")))),
+            TestSelector.select(
+                input(),
+                seedsOf("m.Core"),
+                scanner(tests, graph(facts("m.Core")), otherUnreadable = listOf(bad("x.Bad"))),
+            ),
         )
         val selected = result.tests.single { it.className == "t.A" }
         assertEquals(SelectReason.REACHED, selected.reason)
@@ -324,7 +332,11 @@ class TestSelectorTest {
         assertEquals(SelectReason.GLOBAL, withKotest.tests.single { it.className == "t.Spec" }.reason)
 
         val withJupiter = known(
-            TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, graph(facts("m.Core")), testUnreadable = unreadable)),
+            TestSelector.select(
+                input(),
+                seedsOf("m.Core"),
+                scanner(tests, graph(facts("m.Core")), testUnreadable = unreadable),
+            ),
         )
         assertEquals(listOf("t.Cfg"), withJupiter.tests.map { it.className })
     }

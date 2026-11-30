@@ -184,7 +184,7 @@ internal object TestSelector {
         val real = ReverseReach.reach(graph, reachable, candidateNames, seedGraph)
         // An unreadable class has unknown outgoing edges, so with a change in the task it counts as reached; it only
         // explains the tests no real change reaches.
-        val stubs = if (reachable.isEmpty() || real.selected.size == candidates.names.size) {
+        val stubs = if (reachable.isEmpty() || unreadable.isEmpty() || real.selected.size == candidates.names.size) {
             null
         } else {
             val stubSeeds = unreadable.map { Seed(it.location, listOf(it.name), emptyList()) }

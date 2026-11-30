@@ -58,7 +58,7 @@ class ExplainTest {
     fun `refused names name the option`() {
         val refused = listOf(
             "", "x".repeat(513), "a..b", ".a", "a.", "a;b", "a/b", "a[b", "a\nb", " a", "a ", "a\tb", "a(b)\nc",
-            "a b", "a\u0000b",
+            "a\u2028b", "a\u0000b",
         )
         for (name in refused) {
             val failure = assertFailsWith<IllegalArgumentException>("name <$name>") { Explain.validate(name) }
