@@ -28,6 +28,18 @@ Some links between code and tests do not show up in bytecode, so selection can m
 
 Run the full suite on your main branch and before a release. Treat selection as a fast feedback loop, not a replacement for the full run.
 
+## Installation
+
+The plugin id is `gg.aquatic.testimpact`. It is meant to be applied from the Gradle Plugin Portal:
+
+```kotlin
+plugins {
+    id("gg.aquatic.testimpact") version "<version>"
+}
+```
+
+No release has been published to the Plugin Portal yet; the project version is a `-SNAPSHOT`. See [Changelog](#changelog) for released versions once there are any. Requirements are listed under [Requirements](#requirements).
+
 ## Usage
 
 ```kotlin
@@ -383,6 +395,35 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 ```
 
 The first runs the recall harness on the bundled corpus and its self-test (see [Recall](#recall)); the others re-run it with a seed or on another project.
+
+## FAQ
+
+### A flaky test failed, what now?
+
+A red run puts a full run owed and the next `test` first reruns the red classes in the quick phase; only a green full run clears the memory (see [Red runs](#red-runs)). The plugin has no retry feature. To skip the quick phase for one run, pass `-x testImpactQuick<Name>`, for example `-x testImpactQuickTest`.
+
+### Why does CI run everything?
+
+- A shallow clone has no merge base, so the task runs in full with `no-base`: fetch the full history, or set `baseRef` to a ref that exists.
+- A detached HEAD, which is what a pull-request checkout usually is, selects only when `baseRef` is set and resolves.
+- Without `build/testimpact/history` restored from the CI cache, every build starts with `first-run` (see [History marker](#history-marker)).
+- Run the full suite on your main branch and before a release; `TEST_IMPACT=full` runs every test and `TEST_IMPACT=off` switches the plugin off (see [Mode](#mode)).
+
+### Why did it run everything?
+
+The console line says `full: <id>`; the ids are listed under [Full-run rules](#full-run-rules). `./gradlew testImpactReport` shows the same decision with the reason, and `--explain <class>` shows why one class was or was not selected (see [Report](#report)).
+
+### Does it need network access or an AI service?
+
+No. The selection is computed from the compiled bytecode and the changed files in your git repository, and the same inputs always give the same tests (see [Promise](#promise)).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing and the code rules.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

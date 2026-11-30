@@ -90,6 +90,7 @@ testing {
                         listOf(libs.versions.gradle.oldest, libs.versions.gradle.previous, libs.versions.gradle.newest)
                             .joinToString(",") { it.get() }
                     )
+                    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -107,6 +108,7 @@ testing {
                     systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
                     systemProperty("testimpact.junitVersion", libs.versions.junit.get())
                     jvmArgumentProviders.add(RecallCorpusArgumentProvider(recallCorpusFiles, recallCorpusDir))
+                    jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
             }
@@ -136,9 +138,29 @@ testJavaVersion?.let { jdk ->
     }
 }
 
+class RepositoryArgumentProvider(
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) val files: FileCollection,
+    @get:Internal val root: Directory,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.repoRoot=${root.asFile.absolutePath}")
+}
+
+val repositoryRoot: Directory = layout.settingsDirectory
+val repositoryDocuments: FileCollection = files(
+    repositoryRoot.file("README.md"),
+    repositoryRoot.file("CHANGELOG.md"),
+    repositoryRoot.file("CONTRIBUTING.md"),
+    repositoryRoot.file("settings.gradle.kts"),
+    repositoryRoot.file("gradle/libs.versions.toml"),
+    repositoryRoot.file("plugin/build.gradle.kts"),
+    repositoryRoot.file("build-logic/build.gradle.kts"),
+    repositoryRoot.dir(".github").asFileTree,
+)
+
 tasks.test {
     useJUnitPlatform { excludeTags("benchmark") }
     jvmArgumentProviders.add(ReadmeArgumentProvider(layout.settingsDirectory.file("README.md")))
+    jvmArgumentProviders.add(RepositoryArgumentProvider(repositoryDocuments, repositoryRoot))
 }
 
 val benchmarkTest = tasks.register<Test>("benchmarkTest") {
