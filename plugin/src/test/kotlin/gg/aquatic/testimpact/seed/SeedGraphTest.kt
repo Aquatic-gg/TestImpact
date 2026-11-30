@@ -182,6 +182,24 @@ class SeedGraphTest {
     }
 
     @Test
+    fun `a literal attributes the resources whose path ends with it on a directory boundary`() {
+        val g = graph(
+            listOf(
+                cls("a.Bare", listOf("messages.properties")),
+                cls("a.Full", listOf("/core/lang/en.properties")),
+                cls("a.Case", listOf("Core/Banner.txt")),
+            ),
+        )
+        assertTrue(g.isAttributed("/core/messages.properties"))
+        assertEquals(listOf("a.Bare" to SeedKind.RESOURCE_NAME), g.pairs("/other/messages.properties"))
+        assertFalse(g.isAttributed("/core/xmessages.properties"))
+        assertTrue(g.isAttributed("/core/lang/en.properties"))
+        assertTrue(g.isAttributed("/app/core/lang/en.properties"))
+        assertFalse(g.isAttributed("/lang/en.properties"))
+        assertFalse(g.isAttributed("/core/banner.txt"))
+    }
+
+    @Test
     fun `a services file is attributed only when its interface was scanned`() {
         val g = graph(
             listOf(cls("p.Api"), cls("a.Loader", loads = true)),

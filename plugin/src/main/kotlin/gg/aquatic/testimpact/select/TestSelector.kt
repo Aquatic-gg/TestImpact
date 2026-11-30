@@ -12,6 +12,7 @@ import gg.aquatic.testimpact.seed.SeedInputs
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.seed.SeedScanner
+import gg.aquatic.testimpact.seed.internal.PackageNames
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import gg.aquatic.testimpact.select.internal.EngineCatalog
 import gg.aquatic.testimpact.select.internal.ReachResult
@@ -177,10 +178,14 @@ internal object TestSelector {
             reachable.add(seed)
         }
 
+        val seedGraph = SeedGraph.of(seedInputs, rules)
+        unmappedResource(seeds.seeds, seedInputs, graph, seedGraph)?.let {
+            return unknown(input, SelectionUnknownReason.RESOURCE_NOT_MAPPED, it)
+        }
+
         val candidates = TestCandidates.find(graph, testGraph.classes + testKnown.unreadable.map { it.name })
 
         val candidateNames = candidates.names.toSet()
-        val seedGraph = SeedGraph.of(seedInputs, rules)
         val real = ReverseReach.reach(graph, reachable, candidateNames, seedGraph)
         // An unreadable class has unknown outgoing edges, so with a change in the task it counts as reached; it only
         // explains the tests no real change reaches.
@@ -221,6 +226,37 @@ internal object TestSelector {
             }
         }
         return Selection.Known(input.taskPath, selected, candidates.recognisedCount, candidates.names.size, unreadable)
+    }
+
+    /**
+     * The detail of the first changed resource the graph cannot prove a reader for, null when every one can be walked.
+     * A resource narrows only when its entry exists on the task's roots, its directory is the package of a scanned
+     * class (root-level files, `META-INF`, `db`, `templates` and `static` are read by libraries by convention, which
+     * bytecode does not show) and a scanned class is known to read it; a loader of unknown name alone does not count.
+     */
+    private fun unmappedResource(
+        seeds: List<Seed>,
+        inputs: SeedInputs,
+        graph: DependencyGraph,
+        seedGraph: SeedGraph,
+    ): String? {
+        if (seeds.none { it.resources.isNotEmpty() }) return null
+        val entries = inputs.resources.mapTo(HashSet()) { it.path.replace('\\', '/') }
+        val packages = graph.classes.mapTo(HashSet()) { PackageNames.of(it) }
+        for (seed in seeds) {
+            for (raw in seed.resources) {
+                val path = raw.replace('\\', '/').removePrefix("/")
+                val directory = path.substringBeforeLast('/', "").replace('/', '.')
+                val reason = when {
+                    path !in entries -> "no entry on the task's roots"
+                    directory.isEmpty() || directory !in packages -> "not in a package of a scanned class"
+                    !seedGraph.isAttributed(SeedGraph.resourceNode(path)) -> "no known reader"
+                    else -> null
+                }
+                if (reason != null) return "${seed.origin} ($reason)"
+            }
+        }
+        return null
     }
 
     /**

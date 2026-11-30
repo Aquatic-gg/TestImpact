@@ -185,17 +185,20 @@ class ReportFunctionalTest {
         report("--base", "main")
 
         val detail = "a/src/main/resources/x.properties"
-        for ((module, path) in listOf("c" to ":c:test", "c" to ":c:integrationTest", "d" to ":d:test", "f" to ":f:test")) {
+        for ((module, path) in listOf("c" to ":c:test", "c" to ":c:integrationTest", "d" to ":d:test")) {
             val task = task(module, path)
             assertEquals("full", task["result"], path)
             @Suppress("UNCHECKED_CAST")
             val rule = task["rule"] as Map<String, Any?>
             assertEquals("RESOURCE_CHANGE", rule["reason"], path)
-            assertEquals(detail, rule["detail"], path)
+            assertTrue(detail in rule["detail"].toString(), path)
         }
+        // A task that is unselectable for its own reason keeps that reason: the engine is judged before the changes.
         @Suppress("UNCHECKED_CAST")
-        val forced = assertNotNull(json("c")["forced"]) as Map<String, Any?>
-        assertEquals("RESOURCE_CHANGE", forced["reason"])
+        val fake = task("f", ":f:test")["rule"] as Map<String, Any?>
+        assertEquals("UNKNOWN_ENGINE", fake["reason"])
+        // The rule now comes from each task's selection, so no project-wide forced rule is shown.
+        assertNull(json("c")["forced"])
         assertTrue(detail in text("c"), text("c"))
     }
 }

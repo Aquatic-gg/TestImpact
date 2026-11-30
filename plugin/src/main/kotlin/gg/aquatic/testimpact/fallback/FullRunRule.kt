@@ -39,6 +39,7 @@ internal enum class FullRunRule(val text: String, val kind: Kind = Kind.FALLBACK
         fun forSelection(reason: SelectionUnknownReason): FullRunRule = when (reason) {
             SelectionUnknownReason.CHANGES_UNKNOWN -> ANALYSIS_ERROR
             SelectionUnknownReason.CHANGE_NOT_MAPPED -> UNKNOWN_FILE_TYPE
+            SelectionUnknownReason.RESOURCE_NOT_MAPPED -> RESOURCE_CHANGE
             SelectionUnknownReason.UNSUPPORTED_FRAMEWORK -> UNSUPPORTED_FRAMEWORK
             SelectionUnknownReason.UNKNOWN_ENGINE -> UNKNOWN_ENGINE
             SelectionUnknownReason.GRAPH_UNKNOWN -> NO_INDEX

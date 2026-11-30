@@ -100,16 +100,10 @@ class SeedsTest {
     }
 
     @Test
-    fun `resource and build logic force, other is ignored`() {
-        val resource = ChangedFile(
-            ChangeStatus.MODIFIED,
-            FileSnapshot("src/main/resources/a.properties", FileKind.RESOURCE, resourcePath = "a.properties"),
-            FileSnapshot("src/main/resources/a.properties", FileKind.RESOURCE, resourcePath = "a.properties"),
-        )
+    fun `build logic forces, other is ignored`() {
         val build = modified(FileSnapshot("build.gradle.kts", FileKind.BUILD_LOGIC))
         val other = modified(FileSnapshot("README.md", FileKind.OTHER))
 
-        assertEquals("resource change: src/main/resources/a.properties", Seeds.from(known(resource)).forced?.detail)
         assertEquals(SelectionUnknownReason.CHANGE_NOT_MAPPED, Seeds.from(known(build)).forced?.reason)
         val ignored = Seeds.from(known(other))
         assertNull(ignored.forced)
@@ -132,7 +126,58 @@ class SeedsTest {
         val build = modified(FileSnapshot("z.gradle.kts", FileKind.BUILD_LOGIC))
         val resource = modified(FileSnapshot("m/res.txt", FileKind.RESOURCE, resourcePath = "res.txt"))
         val set = Seeds.from(known(b, a, a, build, resource))
-        assertEquals(listOf("a/A.kt", "b/B.kt"), set.seeds.map { it.origin })
-        assertEquals("resource change: m/res.txt", set.forced?.detail)
+        assertEquals(listOf("a/A.kt", "b/B.kt", "m/res.txt"), set.seeds.map { it.origin })
+        assertEquals("build logic change: z.gradle.kts", set.forced?.detail)
+    }
+
+    private fun resource(path: String, resourcePath: String?, kind: FileKind = FileKind.RESOURCE) =
+        FileSnapshot(path, kind, resourcePath = resourcePath)
+
+    @Test
+    fun `a resource seeds its path below the root`() {
+        val snapshot = resource("m/src/main/resources/p/a.properties", "p/a.properties")
+        val set = Seeds.from(known(modified(snapshot)))
+        assertNull(set.forced)
+        assertEquals(
+            listOf(Seed("m/src/main/resources/p/a.properties", emptyList(), emptyList(), resources = listOf("p/a.properties"))),
+            set.seeds,
+        )
+    }
+
+    @Test
+    fun `a windows path is normalised to forward slashes`() {
+        val snapshot = resource("m/src/main/resources/p/a.properties", "p\\a.properties")
+        assertEquals(listOf("p/a.properties"), Seeds.from(known(modified(snapshot))).seeds.single().resources)
+    }
+
+    @Test
+    fun `a renamed resource seeds both paths`() {
+        val file = ChangedFile(
+            ChangeStatus.RENAMED,
+            resource("r/p/old.txt", "p/old.txt"),
+            resource("r/p/new.txt", "p/new.txt"),
+        )
+        assertEquals(listOf("p/new.txt", "p/old.txt"), Seeds.from(known(file)).seeds.single().resources)
+    }
+
+    @Test
+    fun `an added and a deleted resource seed their only side`() {
+        val added = ChangedFile(ChangeStatus.ADDED, null, resource("r/p/a.txt", "p/a.txt"))
+        val deleted = ChangedFile(ChangeStatus.DELETED, resource("r/p/b.txt", "p/b.txt"), null)
+        assertEquals(listOf("p/a.txt"), Seeds.from(known(added)).seeds.single().resources)
+        assertEquals(listOf("p/b.txt"), Seeds.from(known(deleted)).seeds.single().resources)
+    }
+
+    @Test
+    fun `a resource without a path or moved across kinds is not mapped`() {
+        val noPath = Seeds.from(known(modified(resource("r/a.txt", null))))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, noPath.forced?.reason)
+        assertEquals("resource change: r/a.txt", noPath.forced?.detail)
+        assertEquals(emptyList(), noPath.seeds)
+
+        val moved = ChangedFile(ChangeStatus.RENAMED, resource("a.txt", null, FileKind.OTHER), resource("r/a.txt", "a.txt"))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, Seeds.from(known(moved)).forced?.reason)
+        val intoSource = ChangedFile(ChangeStatus.RENAMED, source("p/A.kt", "p.A"), resource("r/A.kt", "A.kt"))
+        assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, Seeds.from(known(intoSource)).forced?.reason)
     }
 }

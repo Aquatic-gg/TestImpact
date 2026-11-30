@@ -86,6 +86,9 @@ internal object FallbackRules {
         val sides = listOfNotNull(file.before, file.after)
         val rules = sides.mapNotNull(::ruleOf).toMutableList()
         if (sides.any { it.kind == FileKind.SOURCE } && unmapped(file)) rules.add(FullRunRule.NO_INDEX)
+        if (sides.any { it.kind == FileKind.RESOURCE } && sides.any { it.kind != FileKind.RESOURCE }) {
+            rules.add(FullRunRule.RESOURCE_CHANGE)
+        }
         return rules.minByOrNull { CHANGE_RULES.indexOf(it) }
     }
 
@@ -98,7 +101,7 @@ internal object FallbackRules {
             name in TOOLCHAIN_NAMES || TOOLCHAIN_PATHS.any { path == it || path.endsWith("/$it") } ->
                 FullRunRule.TOOLCHAIN_CHANGE
             side.kind == FileKind.BUILD_LOGIC -> FullRunRule.BUILD_LOGIC
-            side.kind == FileKind.RESOURCE -> FullRunRule.RESOURCE_CHANGE
+            side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> FullRunRule.RESOURCE_CHANGE
             side.kind == FileKind.OTHER && (name.substringAfterLast('.', "") in SOURCE_EXTENSIONS || inSourceTree(path)) ->
                 FullRunRule.UNKNOWN_FILE_TYPE
             else -> null
