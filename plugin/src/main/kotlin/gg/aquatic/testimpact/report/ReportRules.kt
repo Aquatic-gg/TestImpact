@@ -17,4 +17,7 @@ internal object ReportRules {
     private fun decisionText(rule: String): String = FullRunRule.byId(rule)?.text ?: "the whole task runs"
 
     fun globalText(reachedClass: String): String = "a reached class registers a global extension: $reachedClass"
+
+    fun unreadableText(startClass: String): String =
+        "selected because a class file that cannot be read may depend on the change: $startClass"
 }

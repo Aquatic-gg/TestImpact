@@ -13,6 +13,7 @@ import gg.aquatic.testimpact.gradle.internal.SelectionSettings
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.graph.Edge
 import gg.aquatic.testimpact.graph.EdgeKind
+import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.seed.SeedKind
 import gg.aquatic.testimpact.select.ReachPath
 import gg.aquatic.testimpact.select.SeedSet
@@ -236,6 +237,44 @@ class ReportBuilderTest {
         assertEquals("BUILD_LOGIC", alike.forced?.reason)
         assertNull(mixed.forced)
         assertEquals(ImpactReport.Result.SELECTED, mixed.tasks.single { it.path == ":c:b" }.result)
+    }
+
+    @Test
+    fun `unreadable classes are listed with a scrubbed location and problem`() {
+        val scrubber = PathScrubber(listOf("/r/proj" to PathScrubber.ROOT))
+        val unreadable = listOf(UnreadableClass("c.Broken", "/r/proj/c/Broken.class", "bad magic in /r/proj/c/Broken.class"))
+        val selections = listOf(
+            ReportFixtures.known(":c:test", listOf(ReportFixtures.unreadableTest()), unreadable = unreadable),
+            ReportFixtures.known(":c:other", emptyList()),
+        )
+
+        val report = build(selections, scrubber = scrubber)
+
+        val listed = report.tasks.single { it.path == ":c:test" }
+        assertEquals(1, listed.unreadable.size)
+        assertEquals("c.Broken", listed.unreadable.single().className)
+        assertTrue("/r/proj" !in listed.unreadable.single().location, listed.unreadable.single().location)
+        assertTrue("/r/proj" !in listed.unreadable.single().problem, listed.unreadable.single().problem)
+        assertEquals("UNREADABLE", listed.tests.single().reason)
+        assertEquals(emptyList(), report.tasks.single { it.path == ":c:other" }.unreadable)
+    }
+
+    @Test
+    fun `unreadable classes are listed for a full run decided by a wide change`() {
+        val tests = (1..15).map { ReportFixtures.unreadableTest().copy(className = "c.T$it") }
+        val unreadable = listOf(UnreadableClass("c.Broken", "c/Broken.class", "truncated"))
+
+        val task = build(listOf(ReportFixtures.known(":c:test", tests, candidates = 20, unreadable = unreadable))).tasks.single()
+
+        assertEquals(ImpactReport.Result.FULL, task.result)
+        assertEquals(listOf("c.Broken"), task.unreadable.map { it.className })
+    }
+
+    @Test
+    fun `a task without a selection lists no unreadable class`() {
+        val unknown = Selection.Unknown(":c:test", SelectionUnknownReason.ANALYSIS_ERROR, "x")
+
+        assertEquals(emptyList(), build(listOf(unknown)).tasks.single().unreadable)
     }
 
     @Test
