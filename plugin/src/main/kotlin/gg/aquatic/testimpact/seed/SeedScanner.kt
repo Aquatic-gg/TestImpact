@@ -21,7 +21,8 @@ import java.nio.file.Path
  * Class roots supply classes and the resources beside them; resource roots supply resources only. Only descriptors
  * are read, other resources contribute their path; a path found in several roots becomes one resource holding the
  * union of its tokens. The result does not depend on the order of the roots. Each root has its own budget of
- * `maxRootBytes` read in total; a root over it is one problem and the result is Unknown.
+ * `maxRootBytes` read in total; a root over it is one problem and the result is Unknown. With `entriesOnly` no file is
+ * read: the result holds the path of every non-class entry of the class roots and nothing else.
  */
 internal object SeedScanner {
     const val DEFAULT_MAX_RESOURCE_BYTES: Int = 8 * 1024 * 1024
@@ -32,6 +33,7 @@ internal object SeedScanner {
         maxClassBytes: Int = ClassGraphScanner.DEFAULT_MAX_CLASS_BYTES,
         maxResourceBytes: Int = DEFAULT_MAX_RESOURCE_BYTES,
         maxRootBytes: Long = ScanBudget.DEFAULT_MAX_ROOT_BYTES,
+        entriesOnly: Boolean = false,
     ): SeedResult {
         val classes = ArrayList<SeedFacts>()
         val resources = ArrayList<ResourceFacts>()
@@ -41,8 +43,11 @@ internal object SeedScanner {
             val budget = ScanBudget(maxRootBytes)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
-                if (entry.isClass) readClass(entry, maxClassBytes, budget, classes, unreadable, problems)
-                else readResource(entry, maxResourceBytes, budget, resources, problems, true)
+                when {
+                    entriesOnly -> if (!entry.isClass) resources.add(ResourceFacts(entry.name, emptyList(), false, true))
+                    entry.isClass -> readClass(entry, maxClassBytes, budget, classes, unreadable, problems)
+                    else -> readResource(entry, maxResourceBytes, budget, resources, problems, true)
+                }
             }
             budget.problem(root)?.let(problems::add)
         }

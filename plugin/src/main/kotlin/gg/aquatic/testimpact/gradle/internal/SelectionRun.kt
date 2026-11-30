@@ -100,9 +100,13 @@ internal class SelectionRun private constructor(
             )
         }
         val seeds = Seeds.from(detection)
-        val selection = TestSelector.select(input, seeds, classGraph::graph, settings.rules) { roots ->
-            inputs.seeds(roots, resources)
-        }
+        val selection = TestSelector.select(
+            input,
+            seeds,
+            classGraph::graph,
+            settings.rules,
+            inputs::entries,
+        ) { roots -> inputs.seeds(roots, resources) }
         val decision = SelectionDecision.decide(selection, detection, settings, mode, false, millisSince(started))
         return SelectionOutcome(decision, detection, seeds, selection, detectionMillis)
     }

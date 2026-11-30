@@ -417,4 +417,16 @@ class SeedScannerTest {
         assertEquals(forward, SeedScanner.scan(listOf(one, two), listOf(three)))
         assertEquals(listOf("a.yml", "b.txt", "c.json"), known(forward).resources.map { it.path })
     }
+
+    @Test
+    fun `entries only lists the resource paths of the class roots and reads no file`() {
+        val one = writeDirectory(temp.resolve("one"), mapOf("p/A.class" to classFile("p/A"), "a.yml" to "p.A".toByteArray()))
+        val two = writeJar(temp.resolve("two.jar"), mapOf("q/B.class" to ByteArray(3), "b.txt" to "q.B".toByteArray()))
+
+        val inputs = known(SeedScanner.scan(listOf(one, two), listOf(temp.resolve("none")), entriesOnly = true))
+
+        assertEquals(emptyList(), inputs.classes)
+        assertEquals(listOf("a.yml", "b.txt"), inputs.resources.map { it.path })
+        assertTrue(inputs.resources.all { it.onClassRoot && !it.descriptor && it.tokens.isEmpty() })
+    }
 }

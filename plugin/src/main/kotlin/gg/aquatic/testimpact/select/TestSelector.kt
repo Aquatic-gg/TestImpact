@@ -57,11 +57,24 @@ internal object TestSelector {
         scan: (List<Path>) -> ClassGraphResult,
         rules: SeedRules,
         seedScan: (List<Path>) -> SeedResult,
+    ): Selection = select(input, seeds, scan, rules, seedScan, seedScan)
+
+    /**
+     * As above. When only files outside the known roots changed, [entryScan] (the entry paths of the roots, no file
+     * read) decides whether any of them can be a copied resource before the seed facts are read.
+     */
+    fun select(
+        input: TestTaskInput,
+        seeds: SeedSet,
+        scan: (List<Path>) -> ClassGraphResult,
+        rules: SeedRules,
+        entryScan: (List<Path>) -> SeedResult,
+        seedScan: (List<Path>) -> SeedResult,
     ): Selection {
         seeds.forced?.let { return unknown(input, it.reason, it.detail) }
         unsupported(input)?.let { return it }
         return try {
-            analyse(input, seeds, scan, rules, seedScan)
+            analyse(input, seeds, scan, rules, seedScan, entryScan)
         } catch (e: Exception) {
             unknown(input, SelectionUnknownReason.ANALYSIS_ERROR, "${e.javaClass.name}: ${e.message}")
         }
@@ -117,6 +130,7 @@ internal object TestSelector {
         scan: (List<Path>) -> ClassGraphResult,
         rules: SeedRules,
         seedScan: (List<Path>) -> SeedResult,
+        entryScan: (List<Path>) -> SeedResult,
     ): Selection {
         val tests = scan(input.testRoots)
         val others = scan(input.otherRoots)
@@ -129,11 +143,23 @@ internal object TestSelector {
         val otherKnown = others as ClassGraphResult.Known
         val otherGraph = otherKnown.graph
 
-        // The seed facts only add links to walk from a changed class, so with nothing changed they are not read at all.
+        // The seed facts only add links to walk from a changed class, so with nothing changed, or only files that match no entry of
+        // a root, they are not read at all.
         var seedUnreadable = emptyList<UnreadableClass>()
-        val seedInputs = if (seeds.seeds.isEmpty() && seeds.others.isEmpty()) SeedInputs(emptyList(), emptyList()) else when (
-            val scanned = seedScan(input.testRoots + input.otherRoots)
-        ) {
+        val roots = input.testRoots + input.otherRoots
+        var needFacts = seeds.seeds.isNotEmpty()
+        if (!needFacts && seeds.others.isNotEmpty()) {
+            when (val entries = entryScan(roots)) {
+                is SeedResult.Unknown -> return unknown(
+                    input,
+                    SelectionUnknownReason.GRAPH_UNKNOWN,
+                    describe(entries.problems),
+                )
+
+                is SeedResult.Known -> needFacts = OtherResources.seeds(seeds.others, entries.inputs.resources).isNotEmpty()
+            }
+        }
+        val seedInputs = if (!needFacts) SeedInputs(emptyList(), emptyList()) else when (val scanned = seedScan(roots)) {
             is SeedResult.Unknown -> return unknown(
                 input,
                 SelectionUnknownReason.GRAPH_UNKNOWN,
