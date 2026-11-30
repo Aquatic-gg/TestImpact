@@ -82,14 +82,27 @@ class RedListenerTest {
     fun `a failure under a name the file cannot hold is written as an unknown failure`() {
         val listener = listener(RunPhase.FULL)
         listener.beforeSuite(root)
-        val suite = descriptor("Login works", root)
-        listener.afterTest(descriptor("Login works", suite), failed)
+        val suite = descriptor("Login\nworks", root)
+        listener.afterTest(descriptor("Login\nworks", suite), failed)
         listener.afterTest(descriptor("app.CalcTest", descriptor("app.CalcTest", root)), failed)
         listener.afterSuite(root, failed)
         val state = stateOf()
         assertFalse(state.isCorrupt())
         assertEquals(setOf("app.CalcTest"), state.red)
         assertTrue(state.unknownFailure)
+        assertTrue(warnings.isEmpty(), warnings.toString())
+    }
+
+    @Test
+    fun `a failing class with spaces and parentheses is recorded by name`() {
+        val listener = listener(RunPhase.FULL)
+        listener.beforeSuite(root)
+        val name = "app.Calc (1) says y"
+        listener.afterTest(descriptor(name, descriptor(name, root)), failed)
+        listener.afterSuite(root, failed)
+        val state = stateOf()
+        assertEquals(setOf(name), state.red)
+        assertFalse(state.unknownFailure)
         assertTrue(warnings.isEmpty(), warnings.toString())
     }
 
