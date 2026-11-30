@@ -1,9 +1,13 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.cache.CacheStamp
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Timeout
@@ -44,6 +48,7 @@ class CorpusRecallTest {
             )
             val saving = total.saving ?: 0.0
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
+            assertReadmeFigures(total)
             for ((kind, metrics) in run.score.perKind) {
                 if (kind == MutantKind.CHANGE_RESOURCE) continue
                 assertTrue(metrics.killed > metrics.fullFallback, "no killed mutant of $kind was decided by the selection itself:\n$text")
@@ -54,6 +59,25 @@ class CorpusRecallTest {
             }
         }
     }
+
+    private fun assertReadmeFigures(total: KindMetrics) {
+        val readme = Files.readString(Path.of(requireNotNull(System.getProperty("testimpact.readme")) { "testimpact.readme is not set" }))
+        val seed = assertNotNull(Regex("fixed seed (\\d+)").find(readme), "README states no fixed seed").groupValues[1]
+        val figures = assertNotNull(
+            Regex("(\\d+) mutants, recall ([\\d.]+) %, precision ([\\d.]+) % and saving ([\\d.]+) %").find(readme),
+            "README has no 'N mutants, recall X %, precision Y % and saving Z %' sentence",
+        )
+        val measured = listOf(total.mutants.toDouble(), percent(total.recall), percent(total.precision), percent(total.saving))
+        val documented = figures.groupValues.drop(1).map { it.toDouble() }
+        assertEquals(CorpusFixture.SEED.toString(), seed, "update README: the seed of the corpus run is ${CorpusFixture.SEED}")
+        assertEquals(
+            measured,
+            documented,
+            "update README: measured ${total.mutants} mutants, recall ${measured[1]} %, precision ${measured[2]} % and saving ${measured[3]} %",
+        )
+    }
+
+    private fun percent(ratio: Double?): Double = "%.1f".format(Locale.ROOT, (ratio ?: 0.0) * 100).toDouble()
 
     private companion object {
         const val MIN_SAVING = 0.5

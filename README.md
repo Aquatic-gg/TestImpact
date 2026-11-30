@@ -28,6 +28,43 @@ Some links between code and tests do not show up in bytecode, so selection can m
 
 Run the full suite on your main branch and before a release. Treat selection as a fast feedback loop, not a replacement for the full run.
 
+## Installation
+
+The plugin id is `gg.aquatic.testimpact`. Once a release is on the Gradle Plugin Portal, apply it from there:
+
+```kotlin
+plugins {
+    id("gg.aquatic.testimpact") version "<version>"
+}
+```
+
+No release has been published yet; see [Changelog](#changelog) for released versions once there are any. Until then, build the plugin from a checkout of this repository and resolve it from the repository it stages:
+
+```
+./gradlew publishDryRun
+```
+
+This publishes the plugin and its marker to `plugin/build/staging-repo` inside the checkout without contacting the Plugin Portal. In the `settings.gradle.kts` of the project that should use it, add that directory as a plugin repository, ahead of the Portal (the plugin's own dependencies still come from there):
+
+```kotlin
+pluginManagement {
+    repositories {
+        maven { url = uri("<path to the checkout>/plugin/build/staging-repo") }
+        gradlePluginPortal()
+    }
+}
+```
+
+Then apply the plugin with the version the checkout is at, `0.1.0-SNAPSHOT` (the `version` in its `gradle.properties`):
+
+```kotlin
+plugins {
+    id("gg.aquatic.testimpact") version "0.1.0-SNAPSHOT"
+}
+```
+
+Run `publishDryRun` again after pulling changes to replace the staged copy; each run empties `plugin/build/staging-repo` first. Requirements are listed under [Requirements](#requirements).
+
 ## Usage
 
 ```kotlin
@@ -372,7 +409,7 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 | `change_inherited` | 71.0 % |
 | `change_resource` | 0.4 % |
 
-10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refused could not be read (`graph-unknown`; the reader now accepts such names, and a class file it still cannot read is selected as unreadable instead of making the task run in full), and 1 because a changed resource file is not mapped to any class (`change-not-mapped`). The recall is safe, but the saving on such a project is far below the bundled corpus.
+10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refused could not be read (`no-index`; the reader now accepts such names, and a class file it still cannot read is selected as unreadable instead of making the task run in full), and 1 because a changed resource file is not mapped to any class (`resource-change`). The recall is safe, but the saving on such a project is far below the bundled corpus.
 
 ## Build
 
@@ -389,6 +426,35 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 ```
 
 The first runs the recall harness on the bundled corpus and its self-test (see [Recall](#recall)); the others re-run it with a seed or on another project.
+
+## FAQ
+
+### A flaky test failed, what now?
+
+A failing test run records its failed classes and owes a full run. With mode `auto`, the next `test` first runs the red classes and the selected ones in the quick phase, then the full run; only a green full run clears the memory (see [Red runs](#red-runs)). The plugin has no retry feature. To skip the quick phase for one run, pass `-x testImpactQuick<Name>`, for example `-x testImpactQuickTest`.
+
+### Why does CI run everything?
+
+- A shallow clone has no merge base, so the task runs in full with `no-base`: fetch the full history, or set `baseRef` to a ref that exists.
+- A detached HEAD, which is what a pull-request checkout usually is, selects only when `baseRef` is set and resolves.
+- Without `build/testimpact/history` restored from the CI cache, every build starts with `first-run` (see [History marker](#history-marker)).
+- Run the full suite on your main branch and before a release; `TEST_IMPACT=full` runs every test and `TEST_IMPACT=off` switches the plugin off (see [Mode](#mode)).
+
+### Why did it run everything?
+
+The console line says `full: <id>`; the ids are listed under [Full-run rules](#full-run-rules). `./gradlew testImpactReport` shows the same decision with the reason, and `--explain <class>` shows why one class was or was not selected (see [Report](#report)).
+
+### Does it need network access or an AI service?
+
+No. The selection is computed from the compiled bytecode and the changed files in your git repository, and the same inputs always give the same tests (see [Promise](#promise)).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing and the code rules.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
