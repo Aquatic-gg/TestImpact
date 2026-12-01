@@ -75,10 +75,11 @@ internal class SelectionRun private constructor(
         inputs: SelectionInputsService,
         started: Long,
     ): SelectionOutcome {
-        val input = capture.resolve()
+        val resolved = capture.resolveWithPath()
+        val input = resolved.input
         val resources = resourceRoots.files.map(File::toPath)
         val settingsRoot = settingsDir.toPath()
-        val onPath = capture.testClassesDirs.files + capture.classpath.files
+        val onPath = resolved.onPath
         val detection = inputs.changes(
             DetectionInput(
                 projectDir = projectDir.toPath(),

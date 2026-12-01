@@ -27,9 +27,9 @@ import java.util.concurrent.Callable
  * What the build knows about one test task, captured at configuration time. The framework, the test class
  * directories and the classpath are lazy file collections that read the task when resolved: `useJUnitPlatform()`,
  * `classpath += ...` or a new `testClassesDirs` may come after the capture. The capture holds no project or task
- * field, so it is a configuration cache value: the collections are resolved when the cache entry is stored, after
- * configuration has finished. Nothing reads the files of a collection before execution: a file dependency whose content
- * a task produces (a listing read by a value source) would be read before that task ran and stay empty for the build.
+ * field, so it is a configuration cache value: with the configuration cache the dependency graphs behind each source
+ * set's views are resolved at store time but no file is read; files are read only in [resolve], at execution. A file
+ * read earlier would see a file a task produces (a listing read by a value source) before that task ran.
  *
  * Threading: nothing here touches shared state. [resolve] reads files and archives, so call it at execution time.
  */
@@ -59,7 +59,18 @@ internal class TestTaskCapture private constructor(
      * selection.
      */
     @Throws(IOException::class)
-    fun resolve(): TestTaskInput {
+    fun resolve(): TestTaskInput = resolveWithPath().input
+
+    /** The [TestTaskInput] together with the test class directories and classpath files it was read from. */
+    internal class Resolved(val input: TestTaskInput, val onPath: Set<File>)
+
+    /**
+     * Like [resolve], and also returns the files the test JVM runs against, so a caller needs no second resolution.
+     *
+     * @throws IOException as [resolve] does.
+     */
+    @Throws(IOException::class)
+    fun resolveWithPath(): Resolved {
         val testFiles = testClassesDirs.files
         val classpathFiles = classpath.files
         val classpathPaths = classpathFiles.map(File::toPath)
@@ -78,7 +89,7 @@ internal class TestTaskCapture private constructor(
         val external = underTest.flatMapTo(HashSet()) { set ->
             set.externalModules.files.map { it.toPath().toAbsolutePath().normalize() }
         }
-        return TestTaskInput(
+        val input = TestTaskInput(
             taskPath,
             split.testRoots,
             split.otherRoots + compileOnly,
@@ -87,6 +98,7 @@ internal class TestTaskCapture private constructor(
             globals,
             external,
         )
+        return Resolved(input, onPath)
     }
 
     companion object {
