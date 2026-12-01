@@ -186,6 +186,91 @@ class SeedScannerTest {
     }
 
     @Test
+    fun `descriptors share the strings budget of the texts by distinct string and keep their tokens on an overflow`() {
+        val keys = "menu.title=a\nmenu.exit=b\n".toByteArray()
+        val bundles = mapOf("i18n/messages_en.properties" to keys, "i18n/messages_de.properties" to keys)
+        val same = known(SeedScanner.scan(emptyList(), listOf(writeDirectory(temp.resolve("bundles"), bundles)), maxTextStrings = 3)).resources
+        assertEquals(listOf(false, false), same.map { it.opaque }, "the same keys in every locale cost once")
+
+        val app = "a: com.acme.A\nb: com.acme.B\nfile: conf/x.yml\n".toByteArray()
+        val dir = writeDirectory(temp.resolve("more"), bundles + ("conf/app.yml" to app))
+        val over = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextStrings = 3)).resources
+        assertEquals(listOf("conf/app.yml"), over.filter { it.opaque }.map { it.path }, over.toString())
+        assertEquals(
+            ResourceFacts("conf/app.yml", listOf("com.acme.A", "com.acme.B", "x.yml"), true, onClassRoot = false, opaque = true),
+            over.single { it.opaque },
+        )
+    }
+
+    private fun usedHeapAfterGc(): Long {
+        val runtime = Runtime.getRuntime()
+        repeat(3) {
+            System.gc()
+            Thread.sleep(50)
+        }
+        return runtime.totalMemory() - runtime.freeMemory()
+    }
+
+    @Test
+    fun `a descriptor of 500 000 distinct numbers keeps its tokens for the class edges and costs no readings`() {
+        val json = StringBuilder("{\"type\":\"com.acme.geo.Feature\",\"coordinates\":[")
+        for (i in 0 until 500_000) json.append(i).append(".5,")
+        json.append("0]}")
+        val dir = writeDirectory(
+            temp.resolve("geo"),
+            mapOf("geo/shapes.json" to json.toString().toByteArray(), "geo/limits.yml" to "max: 3\n".toByteArray()),
+        )
+        val inputs = known(SeedScanner.scan(emptyList(), listOf(dir)))
+        val shapes = inputs.resources.single { it.path == "geo/shapes.json" }
+        assertTrue(shapes.opaque && shapes.paths.isEmpty(), "over the strings budget of the root")
+        assertEquals(500_001, shapes.tokens.size)
+        assertFalse(inputs.resources.single { it.path == "geo/limits.yml" }.opaque)
+
+        val reader = SeedFacts("com.acme.geo.Reader", listOf("geo/limits.yml"), false, false, emptyList())
+        val feature = SeedFacts("com.acme.geo.Feature", emptyList(), false, false, emptyList())
+        val graph = SeedGraph.of(listOf(reader, feature), inputs.resources, SeedRules.NONE)
+        assertTrue(graph.dependents("com.acme.geo.Feature").any { it.from == "/geo/shapes.json" && it.kind == SeedKind.DESCRIPTOR })
+        val before = usedHeapAfterGc()
+        assertFalse(graph.isAttributed("/geo/limits.yml"), "an opaque descriptor may name any resource")
+        val retained = usedHeapAfterGc() - before
+        assertTrue(retained < 32L * 1024 * 1024, "retained by the question: ${retained / 1024} KiB")
+        assertEquals(2, graph.classes.size)
+    }
+
+    @Test
+    fun `UTF-16 texts and descriptors are decoded, a text descriptor with a NUL outside UTF-16 is opaque`() {
+        val xml = "<bean class=\"com.acme.core.Limits\"><file>classpath:com/acme/core/limits.yml</file></bean>\n"
+        val dir = writeDirectory(
+            temp.resolve("utf16"),
+            mapOf(
+                "beans.xml" to byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + xml.toByteArray(Charsets.UTF_16LE),
+                "beans-be.xml" to xml.toByteArray(Charsets.UTF_16BE),
+                "notes.txt" to byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "see conf/a.yml\r\n".toByteArray(Charsets.UTF_16BE),
+                "db/init.sql" to "-- run classpath:db/data/seed.sql\n".toByteArray(Charsets.UTF_16LE),
+                "broken.json" to "{\"f\":\"conf/b.yml\"}".toByteArray() + byteArrayOf(0, 0, 0),
+                "export.txt" to "conf/c.yml".toByteArray(Charsets.UTF_32LE),
+                "META-INF/resources/logo.png" to byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 0, 0, 'a'.code.toByte(), '/'.code.toByte()),
+            ),
+        )
+        val resources = known(SeedScanner.scan(emptyList(), listOf(dir))).resources.associateBy { it.path }
+
+        for (beans in listOf("beans.xml", "beans-be.xml")) {
+            val facts = resources.getValue(beans)
+            assertFalse(facts.opaque, beans)
+            assertTrue("com.acme.core.Limits" in facts.tokens, "$beans ${facts.tokens}")
+            assertTrue("classpath:com/acme/core/limits.yml" in facts.paths, "$beans ${facts.paths}")
+        }
+        assertTrue("conf/a.yml" in resources.getValue("notes.txt").paths, resources.getValue("notes.txt").toString())
+        val script = resources.getValue("db/init.sql")
+        assertTrue(!script.opaque && "classpath:db/data/seed.sql" in script.paths, script.toString())
+        for (unreadable in listOf("broken.json", "export.txt")) {
+            val facts = resources.getValue(unreadable)
+            assertTrue(facts.opaque && facts.paths.isEmpty(), facts.toString())
+        }
+        assertFalse(resources.getValue("META-INF/resources/logo.png").opaque, "a binary file under META-INF stays as it was")
+    }
+
+    @Test
     fun `directory and jar give the same inputs`() {
         val fromDirectory = known(SeedScanner.scan(listOf(writeDirectory(temp.resolve("out"), sample)), emptyList()))
         val fromJar = known(SeedScanner.scan(listOf(writeJar(temp.resolve("lib.jar"), sample)), emptyList()))

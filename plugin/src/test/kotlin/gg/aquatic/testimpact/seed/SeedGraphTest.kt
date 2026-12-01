@@ -416,6 +416,33 @@ class SeedGraphTest {
     }
 
     @Test
+    fun `the path of a remote URL names the resource when it ends with the full path or the full directory`() {
+        assertAllName(
+            limits,
+            "http://localhost:8080/com/acme/core/limits.yml",
+            "https://acme.com/static/com/acme/core/limits.yml?v=2",
+            "ws://127.0.0.1:9000/x/com/acme/core/limits.yml#top",
+            "http://localhost:8080/com/acme/core",
+            "http://localhost:8080/com/acme/core/",
+            "HTTP://LOCALHOST/COM/ACME/CORE/LIMITS.YML",
+            "\${base.url:http://localhost:8080}/com/acme/core/limits.yml",
+        )
+        assertNoneNames(
+            limits,
+            "http://localhost:8080",
+            "http://localhost:8080/",
+            "http://localhost:8080/limits.yml",
+            "http://localhost:8080/core/limits.yml",
+            "http://localhost:8080/com/acme/core/limits.json",
+            "http://localhost:8080/com/acme/core/limits.yml/x",
+            "http://localhost:8080/acme/core",
+        )
+        val owner = cls("p.Reader", listOf(limits), mentions = listOf("http://localhost:8080/$limits"))
+        assertFalse(graph(listOf(owner)).isAttributed("/$limits"), "a URL is no full path, even in a text of the holder")
+        assertFalse(graph(listOf(cls("p.Reader", listOf(limits))), listOf(res("web/app.json", paths = listOf("http://localhost:8080/com/acme/core")))).isAttributed("/$limits"))
+    }
+
+    @Test
     fun `a string without any constant path part is not read`() {
         assertNoneNames(limits, "%s/%s", "%s.%s", "{}/{}", "**/*", "*.*", "*:*", "java.lang:*", "name:%s", "file:%s", "classpath:", "file:/", "./", "//")
     }

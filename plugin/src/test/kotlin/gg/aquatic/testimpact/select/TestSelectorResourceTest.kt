@@ -168,6 +168,8 @@ class TestSelectorResourceTest {
             read("other.BetweenGlob", strings = listOf("**/res/static*")),
             read("other.Map", strings = listOf("{file=$res/static.txt, n=1}")),
             read("other.Fragment", strings = listOf("classpath:$res/static.txt#/definitions/x")),
+            read("other.Served", strings = listOf("http://localhost:8080/$res/static.txt")),
+            read("other.ServedDirectory", strings = listOf("http://localhost:8080/$res")),
         )
         for (reader in readers) {
             assertFalse(reader.loadsResources, reader.name)
@@ -175,7 +177,10 @@ class TestSelectorResourceTest {
         }
         val unrelated = read(
             "other.Unrelated",
-            strings = listOf("limits.file=conf/other.txt", "*.{yml,json}", "conf/.*\\.txt", "\${x.file:classpath:conf/other.txt}", "%s/conf/%s"),
+            strings = listOf(
+                "limits.file=conf/other.txt", "*.{yml,json}", "conf/.*\\.txt", "\${x.file:classpath:conf/other.txt}", "%s/conf/%s",
+                "https://acme.com/res/static.txt", "http://localhost:8080/gg/aquatic",
+            ),
             values = listOf("src/test/resources/x.csv, 3", "\${y.file:conf/y.txt}"),
         )
         val known = select("$res/static.txt", classes = exactClasses + unrelated)

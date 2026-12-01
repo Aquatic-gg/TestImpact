@@ -23,10 +23,12 @@ import java.nio.file.Path
  * found in several roots becomes one resource holding the
  * union of its tokens and paths. The result does not depend on the order of the roots. Each root has its own budget of
  * `maxRootBytes` read in total for classes and descriptors; a root over it is one problem and the result is Unknown.
- * Text files that are no descriptor have a budget of their own per root, `maxTextBytes` read and `maxTextStrings` kept:
- * a text file over the cap or over what is left of that budget is kept as [ResourceFacts.opaque], which leaves the
- * result Known. With `entriesOnly` no file is read: the result holds the path of every non-class entry of the class
- * roots and nothing else.
+ * Text files that are no descriptor have a budget of their own per root, `maxTextBytes` read; every text file,
+ * descriptors included, shares `maxTextStrings` distinct strings kept for naming per root: a text file over the cap,
+ * over what is left of that budget or not readable as text (a NUL outside of UTF-16 text) is kept as
+ * [ResourceFacts.opaque], which leaves the result Known; a descriptor keeps its tokens for the class edges then.
+ * UTF-16 text is decoded before it is read. With `entriesOnly` no file is read: the result holds the path of every
+ * non-class entry of the class roots and nothing else.
  */
 internal object SeedScanner {
     const val DEFAULT_MAX_RESOURCE_BYTES: Int = 8 * 1024 * 1024
@@ -157,7 +159,15 @@ internal object SeedScanner {
                 problems.add(ClassProblem(entry.location, "descriptor larger than $cap bytes"))
                 return
             }
-            resources.add(ResourceFacts(entry.name, ResourceTokens.scan(bytes), true, onClassRoot, ResourceTokens.paths(bytes)))
+            val text = when {
+                ResourceTokens.isUtf16(bytes) -> ResourceTokens.fromUtf16(bytes)
+                ResourceTokens.hasTextExtension(entry.name) && bytes.contains(0) -> null
+                else -> bytes
+            }
+            val tokens = ResourceTokens.scan(text ?: bytes)
+            val paths = if (text == null) emptyList() else ResourceTokens.paths(text, texts.strings)
+            val kept = text != null && paths.size <= texts.strings && texts.keep((tokens + paths).distinct())
+            resources.add(ResourceFacts(entry.name, tokens, true, onClassRoot, if (kept) paths else emptyList(), opaque = !kept))
         } catch (e: IOException) {
             problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
         } catch (e: RuntimeException) {
@@ -183,17 +193,20 @@ internal object SeedScanner {
         try {
             val facts = entry.open().use { stream ->
                 val head = stream.readNBytes(minOf(cap, ResourceTokens.TEXT_SNIFF_BYTES))
-                if (head.isEmpty() || !ResourceTokens.looksLikeText(head)) return@use ResourceFacts(entry.name, emptyList(), false, onClassRoot)
+                val utf16 = ResourceTokens.isUtf16(head)
+                if (head.isEmpty() || !utf16 && !ResourceTokens.looksLikeText(head)) {
+                    return@use ResourceFacts(entry.name, emptyList(), false, onClassRoot)
+                }
                 val room = texts.bytesFor(cap)
                 if (head.size > room) return@use null
                 val bytes = head + stream.readNBytes(room - head.size + 1)
                 texts.spendBytes(bytes.size)
                 if (bytes.size > room) return@use null
-                val paths = ResourceTokens.paths(bytes, texts.strings)
-                val tokens = if (paths.size > texts.strings) emptyList() else ResourceTokens.scan(bytes, texts.strings)
+                val text = if (utf16) ResourceTokens.fromUtf16(bytes) ?: return@use null else bytes
+                val paths = ResourceTokens.paths(text, texts.strings)
+                val tokens = if (paths.size > texts.strings) emptyList() else ResourceTokens.scan(text, texts.strings)
                 val kept = (paths + tokens).distinct()
-                if (kept.size > texts.strings) return@use null
-                texts.spendStrings(kept.size)
+                if (!texts.keep(kept)) return@use null
                 ResourceFacts(entry.name, emptyList(), false, onClassRoot, kept.sorted())
             }
             resources.add(facts ?: ResourceFacts(entry.name, emptyList(), false, onClassRoot, opaque = true))
@@ -206,10 +219,13 @@ internal object SeedScanner {
 
     private fun describe(e: Exception): String = e.message ?: e.javaClass.simpleName
 
-    /** What the text files of one root that are no descriptor may still cost: bytes read and strings kept. */
-    private class TextBudget(private var bytes: Long, strings: Int) {
-        var strings: Int = strings
-            private set
+    /**
+     * What the text files of one root may still cost: bytes read of the files that are no descriptor, and [strings]
+     * distinct strings kept for naming by every text file, descriptors included. Distinct, since each one costs a
+     * reading once per graph, however many files hold it (the same keys in every locale of a bundle).
+     */
+    private class TextBudget(private var bytes: Long, val strings: Int) {
+        private val kept = HashSet<String>()
 
         fun bytesFor(cap: Int): Int = minOf(cap.toLong(), maxOf(bytes, 0L)).toInt()
 
@@ -217,8 +233,11 @@ internal object SeedScanner {
             bytes -= size
         }
 
-        fun spendStrings(count: Int) {
-            strings -= count
+        /** Keeps [found] and answers true when it fits beside the strings kept so far, else keeps nothing. */
+        fun keep(found: Collection<String>): Boolean {
+            if (kept.size + found.count { it !in kept } > strings) return false
+            kept.addAll(found)
+            return true
         }
     }
 }

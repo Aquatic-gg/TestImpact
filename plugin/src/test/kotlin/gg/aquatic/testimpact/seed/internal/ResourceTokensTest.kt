@@ -3,11 +3,37 @@ package gg.aquatic.testimpact.seed.internal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ResourceTokensTest {
 
     private fun scan(text: String): List<String> = ResourceTokens.scan(text.toByteArray(Charsets.ISO_8859_1))
+
+    @Test
+    fun `UTF-16 text is told by its byte order mark or its NULs and decoded for both scans, other content is not`() {
+        val text = "k=com.acme.A\nf=core/x.yml\n"
+        val encodings = listOf(
+            byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE),
+            byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + text.toByteArray(Charsets.UTF_16BE),
+            text.toByteArray(Charsets.UTF_16LE),
+            text.toByteArray(Charsets.UTF_16BE),
+            "k=com.acme.A é €\nf=core/x.yml\n".toByteArray(Charsets.UTF_16LE),
+        )
+        for (bytes in encodings) {
+            assertTrue(ResourceTokens.isUtf16(bytes))
+            val decoded = assertNotNull(ResourceTokens.fromUtf16(bytes))
+            assertEquals(listOf("com.acme.A", "x.yml"), ResourceTokens.scan(decoded))
+            assertEquals(listOf("core/x.yml"), ResourceTokens.paths(decoded))
+        }
+        assertEquals(emptyList(), ResourceTokens.scan(text.toByteArray(Charsets.UTF_16LE)), "the byte scan alone finds nothing")
+        assertFalse(ResourceTokens.isUtf16(text.toByteArray()))
+        assertFalse(ResourceTokens.isUtf16(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 0, 0, 'a'.code.toByte(), '/'.code.toByte())))
+        assertFalse(ResourceTokens.isUtf16("core/x.yml".toByteArray(Charsets.UTF_32LE)))
+        assertNull(ResourceTokens.fromUtf16(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0, 0, 1, 0)), "a NUL or a control character is no text")
+        assertNull(ResourceTokens.fromUtf16(text.toByteArray()))
+    }
 
     @Test
     fun `finds nested names with dollars and tokens at the file start and end`() {

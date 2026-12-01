@@ -12,6 +12,7 @@ package gg.aquatic.testimpact.seed.internal
  *   placeholders lying along the path; with nothing before it, the constant text after it only has to end the path,
  *   and a bare scheme with a wildcard (`classpath*:**`) is enough. A property placeholder with a default is also
  *   read as that default;
+ * - the path of a remote URL ends with the full path of the resource or of its directory;
  * - the string continues below the directory of the resource and ends without an extension;
  * - the string is a root of the source or output layout, or a directory above one; the resource folder of a source
  *   set without `src` (`main/resources`) counts as a whole string.
@@ -32,12 +33,14 @@ internal class ResourceNaming(path: String) {
     fun namedBy(readings: List<PathForm>): Boolean = readings.any(::matches)
 
     /** Whether one of the [readings] of a string is the full path of the resource, after any scheme. */
-    fun isFullPath(readings: List<PathForm>): Boolean = readings.any { !it.open && !it.dotted && it.segments == located }
+    fun isFullPath(readings: List<PathForm>): Boolean =
+        readings.any { !it.open && !it.dotted && !it.remote && it.segments == located }
 
     /** Whether one of the lower-case [words] is a name the file goes by without its directory. */
     fun namedByWord(words: Set<String>): Boolean = names.any { it in words }
 
     private fun matches(form: PathForm): Boolean {
+        if (form.remote) return endsWithLocated(form.segments)
         val whole = form.segments
         val headless = whole.isEmpty() && form.partial.isEmpty()
         if (form.open && !form.dotted) {
@@ -54,11 +57,15 @@ internal class ResourceNaming(path: String) {
     }
 
     /**
-     * A string lines up when it as a whole lies somewhere along the located path, or when its end lies at the start
-     * of that path (anything may precede a path from the root). A dotted string is taken as a whole only; since the
-     * dots of a file name look like package dots, its pieces from any point on are also joined into the last one
-     * (`com.acme.i18n.messages.en` as the directories `com/acme/i18n` and the name `messages.en`).
+     * Whether the path of a remote URL ends with the full path of the resource or with the full directory that holds
+     * it: a server that serves the classpath root (`http://localhost:8080/com/acme/core/limits.yml`). A shorter part of
+     * either names nothing, a URL is mostly a page or a service, not a file.
      */
+    private fun endsWithLocated(segments: List<String>): Boolean {
+        fun endsWith(end: List<String>) = segments.size >= end.size && segments.subList(segments.size - end.size, segments.size) == end
+        return endsWith(located) || depth > 0 && endsWith(located.subList(0, depth))
+    }
+
     /**
      * Whether the constant text between two placeholders may lie along the path: its first piece ends a segment, its
      * complete segments follow as directories and its last piece starts the next segment (`/i18n/` of `%s/i18n/%s`
@@ -82,6 +89,12 @@ internal class ResourceNaming(path: String) {
         }
     }
 
+    /**
+     * A string lines up when it as a whole lies somewhere along the located path, or when its end lies at the start
+     * of that path (anything may precede a path from the root). A dotted string is taken as a whole only; since the
+     * dots of a file name look like package dots, its pieces from any point on are also joined into the last one
+     * (`com.acme.i18n.messages.en` as the directories `com/acme/i18n` and the name `messages.en`).
+     */
     private fun linesUp(probe: List<String>, startsLast: Boolean, dotted: Boolean): Boolean {
         if (dotted) {
             return (1..probe.size).any { cut ->

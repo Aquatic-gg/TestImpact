@@ -1,8 +1,12 @@
 package gg.aquatic.testimpact.seed.internal
 
+import java.nio.charset.Charset
 import java.util.TreeSet
 
-/** Finds dotted identifier tokens and path-like strings in resource bytes without decoding the file. */
+/**
+ * Finds dotted identifier tokens and path-like strings in resource bytes without decoding the file; only UTF-16 text
+ * is decoded first ([fromUtf16]), since a NUL beside every ASCII character hides each token from the byte scan.
+ */
 internal object ResourceTokens {
     private const val MAX_TOKEN = 512
     private const val META_INF = "META-INF/"
@@ -14,11 +18,17 @@ internal object ResourceTokens {
      * except Kotlin module metadata and signature files, whose names are not references.
      */
     fun isDescriptor(path: String): Boolean {
-        val dot = path.lastIndexOf('.')
-        val slash = path.lastIndexOf('/')
-        val extension = if (dot > slash) path.substring(dot + 1).lowercase() else ""
+        val extension = extensionOf(path)
         if (path.startsWith(META_INF)) return extension !in OPAQUE_META_INF_EXTENSIONS
         return extension in TEXT_EXTENSIONS
+    }
+
+    /** Whether [path] has the extension of a text format; a file under `META-INF/` may be binary without one. */
+    fun hasTextExtension(path: String): Boolean = extensionOf(path) in TEXT_EXTENSIONS
+
+    private fun extensionOf(path: String): String {
+        val dot = path.lastIndexOf('.')
+        return if (dot > path.lastIndexOf('/')) path.substring(dot + 1).lowercase() else ""
     }
 
     /**
@@ -90,10 +100,53 @@ internal object ResourceTokens {
      * Whether [head], the start of a file, looks like text: no control byte other than tab, line feed, form feed,
      * carriage return and escape. Every common binary format (images, fonts, archives, class files) has one early.
      */
-    fun looksLikeText(head: ByteArray): Boolean = head.none { b ->
-        val c = b.toInt()
-        c in 0 until 0x20 && c != TAB && c != LINE_FEED && c != FORM_FEED && c != CARRIAGE_RETURN && c != ESCAPE || c == DELETE
+    fun looksLikeText(head: ByteArray): Boolean = head.none { isControl(it.toInt()) }
+
+    /**
+     * Whether [bytes] are UTF-16 text: they start with a byte order mark, or a NUL stands beside at least three of
+     * four characters of the first [TEXT_SNIFF_BYTES] (ASCII text saved as UTF-16, a Windows "Unicode" export).
+     */
+    fun isUtf16(bytes: ByteArray): Boolean = utf16Charset(bytes) != null
+
+    /**
+     * The text of UTF-16 [bytes] encoded as UTF-8, which the scans read like any other text file (a character outside
+     * ASCII ends a token there); null when it is no text after all, a control character or a NUL among its characters.
+     */
+    fun fromUtf16(bytes: ByteArray): ByteArray? {
+        val charset = utf16Charset(bytes) ?: return null
+        val skip = if (hasByteOrderMark(bytes)) 2 else 0
+        val text = String(bytes, skip, bytes.size - skip, charset)
+        if (text.any { isControl(it.code) }) return null
+        return text.toByteArray(Charsets.UTF_8)
     }
+
+    private fun utf16Charset(bytes: ByteArray): Charset? {
+        if (hasByteOrderMark(bytes)) return if (bytes[0] == BOM_LOW) Charsets.UTF_16LE else Charsets.UTF_16BE
+        val pairs = minOf(bytes.size, TEXT_SNIFF_BYTES) / 2
+        if (pairs < 2) return null
+        var nulSecond = 0
+        var nulFirst = 0
+        for (k in 0 until pairs) {
+            val first = bytes[2 * k].toInt()
+            val second = bytes[2 * k + 1].toInt()
+            if (second == 0 && first != 0) nulSecond++
+            if (first == 0 && second != 0) nulFirst++
+        }
+        return when {
+            nulSecond * 4 >= pairs * 3 -> Charsets.UTF_16LE
+            nulFirst * 4 >= pairs * 3 -> Charsets.UTF_16BE
+            else -> null
+        }
+    }
+
+    private fun hasByteOrderMark(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && (bytes[0] == BOM_LOW && bytes[1] == BOM_HIGH || bytes[0] == BOM_HIGH && bytes[1] == BOM_LOW)
+
+    private fun isControl(c: Int): Boolean =
+        c in 0 until 0x20 && c != TAB && c != LINE_FEED && c != FORM_FEED && c != CARRIAGE_RETURN && c != ESCAPE || c == DELETE
+
+    private val BOM_LOW: Byte = 0xFF.toByte()
+    private val BOM_HIGH: Byte = 0xFE.toByte()
 
     private const val TAB = 0x09
     private const val LINE_FEED = 0x0A

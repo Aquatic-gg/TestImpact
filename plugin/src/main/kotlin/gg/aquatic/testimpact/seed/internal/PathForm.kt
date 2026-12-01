@@ -9,7 +9,8 @@ package gg.aquatic.testimpact.seed.internal
  * after the last placeholder and [tailSegments] the complete segments of that text; [middles] are the constant texts
  * between two placeholders (`/i18n/` of `%s/i18n/%s`). [wildRoot] marks a wildcard directly behind a scheme that
  * locates files (`classpath*:**`, `file:*`), which is a scan of everything. A [dotted] form is the package reading of
- * a string without a slash, its segments split on dots.
+ * a string without a slash, its segments split on dots. A [remote] form is the path of a remote URL after its host and
+ * port, without the query (`http://localhost:8080/com/acme/x.yml?v=1` as `com/acme/x.yml`), read as written.
  */
 internal class PathForm private constructor(
     val segments: List<String>,
@@ -20,6 +21,7 @@ internal class PathForm private constructor(
     val open: Boolean,
     val wildRoot: Boolean,
     val dotted: Boolean,
+    val remote: Boolean = false,
 ) {
     companion object {
         private val REMOTE = listOf("http://", "https://", "ftp://", "ws://", "wss://")
@@ -32,11 +34,11 @@ internal class PathForm private constructor(
 
         /**
          * The readings of [text]: its path reading and, for a string with a dot and no slash, its package reading.
-         * A remote URL has none, it names nothing on the classpath or in the project. A glob group is read as each of
-         * its alternatives (`*.{yml,yaml}` as `*.yml` and `*.yaml`), a property placeholder with a default also as
-         * that default (`${limits.file:classpath:core/limits.yml}` as `classpath:core/limits.yml`), and a string that
-         * looks like a regular expression (`.*`, `.+`, `\.`) is read both as written and as the pattern it describes
-         * (`.*\.yml` as `*.yml`).
+         * A remote URL has only its [remote] reading, since a server may serve the classpath root. A glob group is
+         * read as each of its alternatives (`*.{yml,yaml}` as `*.yml` and `*.yaml`), a property placeholder with a
+         * default also as that default (`${limits.file:classpath:core/limits.yml}` as `classpath:core/limits.yml`),
+         * and a string that looks like a regular expression (`.*`, `.+`, `\.`) is read both as written and as the
+         * pattern it describes (`.*\.yml` as `*.yml`).
          */
         fun readings(text: String): List<PathForm> {
             val lower = unglued(text.lowercase())
@@ -165,7 +167,7 @@ internal class PathForm private constructor(
 
         private fun readingsOf(spelling: String): List<PathForm> {
             val raw = withoutFragment(spelling.replace('\\', '/'))
-            if (REMOTE.any(raw::startsWith)) return emptyList()
+            REMOTE.firstOrNull(raw::startsWith)?.let { return remoteReadings(raw.substring(it.length)) }
             val schemeEnd = schemeEnd(raw)
             var key = raw.substring(schemeEnd + 1).substringAfterLast("!/")
             val cut = key.indexOfAny(PLACEHOLDER_START)
@@ -178,6 +180,15 @@ internal class PathForm private constructor(
             val path = form(key, '/', tail, middles, open, wildRoot, false)
             if ('/' in key || '.' !in key) return listOf(path)
             return listOf(path, form(key, '.', tail, middles, open, wildRoot, true))
+        }
+
+        /** The path of a remote URL [afterScheme] behind its host and port, up to a query; a bare host names nothing. */
+        private fun remoteReadings(afterScheme: String): List<PathForm> {
+            val slash = afterScheme.indexOf('/')
+            if (slash < 0) return emptyList()
+            val segments = named(afterScheme.substring(slash + 1).substringBefore('?').split('/'))
+            if (segments.isEmpty()) return emptyList()
+            return listOf(PathForm(segments, "", "", emptyList(), emptyList(), open = false, wildRoot = false, dotted = false, remote = true))
         }
 
         /** [raw] up to a fragment `#`; a `#{` starts an expression, which is a placeholder. */
