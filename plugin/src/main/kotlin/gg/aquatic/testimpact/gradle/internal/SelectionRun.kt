@@ -14,6 +14,7 @@ import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.plugins.ExtensionAware
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
@@ -36,7 +37,8 @@ internal class SelectionRun private constructor(
     private val projectDir: File,
     private val settingsDir: File,
     private val sourceRoots: FileCollection,
-    private val ownSourceRoots: FileCollection,
+    /** Class directories to source roots per source set; the ones the task runs against are picked at execution. */
+    private val ownSourceSets: Provider<List<Pair<Set<File>, Set<File>>>>,
     private val resourceRoots: FileCollection,
     private val fallback: FallbackCapture,
 ) {
@@ -76,12 +78,13 @@ internal class SelectionRun private constructor(
         val input = capture.resolve()
         val resources = resourceRoots.files.map(File::toPath)
         val settingsRoot = settingsDir.toPath()
+        val onPath = capture.testClassesDirs.files + capture.classpath.files
         val detection = inputs.changes(
             DetectionInput(
                 projectDir = projectDir.toPath(),
                 baseRef = settings.baseRef,
                 sourceRoots = sourceRoots.files.map(File::toPath),
-                ownSourceRoots = ownSourceRoots.files.map(File::toPath),
+                ownSourceRoots = ownSources(ownSourceSets.get(), onPath).distinct().map(File::toPath),
                 resourceRoots = resources,
                 classOutputDirs = input.testRoots + input.otherRoots,
                 buildLogicRoots = BUILD_LOGIC_DIRECTORIES.map(settingsRoot::resolve),
@@ -139,18 +142,15 @@ internal class SelectionRun private constructor(
             val capture = TestTaskCapture.of(test, project.providers, project.objects, project.gradle.gradleUserHomeDir)
             val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
             val objects = project.objects
-            val own = Callable {
-                ownSources(
-                    sourceSets?.map { it.output.classesDirs.files to sources(it) }.orEmpty(),
-                    capture.testClassesDirs.files + capture.classpath.files,
-                )
+            val own = project.providers.provider {
+                sourceSets?.map { it.output.classesDirs.files to sources(it) }.orEmpty()
             }
             return SelectionRun(
                 capture,
                 project.projectDir,
                 project.layout.settingsDirectory.asFile,
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::sources).orEmpty() }),
-                objects.fileCollection().from(own),
+                own,
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
                 FallbackCapture.of(project, test),
             )

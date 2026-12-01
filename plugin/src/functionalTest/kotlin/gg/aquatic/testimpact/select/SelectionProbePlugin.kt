@@ -28,7 +28,7 @@ class SelectionProbePlugin : Plugin<Project> {
                 for (test in tests) {
                     val capture = TestTaskCapture.of(test, project.providers, project.objects, userHome)
                     task.captures.add(capture)
-                    task.runtimeFiles.from(test.testClassesDirs, test.classpath, capture.compileOnlyRoots)
+                    task.runtimeFiles.from(test.testClassesDirs, test.classpath)
                 }
             }
         }

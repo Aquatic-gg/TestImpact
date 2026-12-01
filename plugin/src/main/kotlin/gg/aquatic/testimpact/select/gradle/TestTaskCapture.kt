@@ -13,6 +13,7 @@ import org.gradle.api.file.FileCollection
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
+import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.junit.JUnitOptions
@@ -27,7 +28,8 @@ import java.util.concurrent.Callable
  * directories and the classpath are lazy file collections that read the task when resolved: `useJUnitPlatform()`,
  * `classpath += ...` or a new `testClassesDirs` may come after the capture. The capture holds no project or task
  * field, so it is a configuration cache value: the collections are resolved when the cache entry is stored, after
- * configuration has finished.
+ * configuration has finished. Nothing reads the files of a collection before execution: a file dependency whose content
+ * a task produces (a listing read by a value source) would be read before that task ran and stay empty for the build.
  *
  * Threading: nothing here touches shared state. [resolve] reads files and archives, so call it at execution time.
  */
@@ -37,9 +39,18 @@ internal class TestTaskCapture private constructor(
     val classpath: FileCollection,
     val framework: Provider<TestFrameworkKind>,
     val excludedRoots: Provider<List<File>>,
-    val compileOnlyRoots: FileCollection,
-    val externalModules: FileCollection,
+    private val sourceSets: Provider<List<SourceSetViews>>,
 ) {
+
+    /**
+     * The class directories, the compile-only project outputs and the external module jars of one source set. Nothing
+     * here is resolved before [resolve] picks the source sets the task runs against, at execution time.
+     */
+    internal class SourceSetViews(
+        val classesDirs: FileCollection,
+        val compileOnlyProjects: FileCollection,
+        val externalModules: FileCollection,
+    )
 
     /**
      * Reads the classpath, the engines and the global extension registrations of the task.
@@ -49,17 +60,24 @@ internal class TestTaskCapture private constructor(
      */
     @Throws(IOException::class)
     fun resolve(): TestTaskInput {
-        val classpathPaths = classpath.files.map(File::toPath)
+        val testFiles = testClassesDirs.files
+        val classpathFiles = classpath.files
+        val classpathPaths = classpathFiles.map(File::toPath)
         val excluded = excludedRoots.get().map(File::toPath)
-        val split = ClasspathPartition.split(testClassesDirs.files.map(File::toPath), classpathPaths, excluded)
+        val split = ClasspathPartition.split(testFiles.map(File::toPath), classpathPaths, excluded)
         val everything = split.testRoots + classpathPaths
         val engines = ServiceFiles.read(everything, ENGINE_SERVICE)
         val own = split.testRoots + split.otherRoots
         val globals = EngineCatalog.globalServices.flatMap { ServiceFiles.read(own, it) }.toSet()
         val known = own.toSet()
-        val compileOnly = ClasspathPartition.split(emptyList(), compileOnlyRoots.files.map(File::toPath), excluded)
+        val onPath = testFiles + classpathFiles
+        val underTest = sourceSets.get().filter { set -> set.classesDirs.files.any { it in onPath } }
+        val compileOnlyPaths = underTest.flatMapTo(LinkedHashSet()) { it.compileOnlyProjects.files }.map(File::toPath)
+        val compileOnly = ClasspathPartition.split(emptyList(), compileOnlyPaths, excluded)
             .otherRoots.filter { it !in known }
-        val external = externalModules.files.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() }
+        val external = underTest.flatMapTo(HashSet()) { set ->
+            set.externalModules.files.map { it.toPath().toAbsolutePath().normalize() }
+        }
         return TestTaskInput(
             taskPath,
             split.testRoots,
@@ -90,53 +108,33 @@ internal class TestTaskCapture private constructor(
             val classpath = objects.fileCollection().from(Callable { test.classpath })
             val sourceSets = test.project.extensions.findByType(SourceSetContainer::class.java)
             val configurations = test.project.configurations
-            val compileOnly = objects.fileCollection().from(
-                Callable { compileOnlyProjects(sourceSets, configurations, testClassesDirs.files + classpath.files) },
-            )
-            val external = objects.fileCollection().from(
-                Callable { externalModules(sourceSets, configurations, testClassesDirs.files + classpath.files) },
-            )
-            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, compileOnly, external)
-        }
-
-        /** The jars of resolved external modules on the runtime classpath of the source sets under test. */
-        private fun externalModules(
-            sourceSets: SourceSetContainer?,
-            configurations: ConfigurationContainer,
-            onPath: Set<File>,
-        ): List<FileCollection> {
-            if (sourceSets == null) return emptyList()
-            return sourceSets.filter { set -> set.output.classesDirs.any { it in onPath } }.map { set ->
-                configurations.getByName(set.runtimeClasspathConfigurationName).incoming.artifactView { view ->
-                    view.isLenient = true
-                    view.componentFilter { it is ModuleComponentIdentifier }
-                }.files
-            }
+            val views = providers.provider { sourceSets?.mapNotNull { views(it, configurations) }.orEmpty() }
+            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, views)
         }
 
         /**
-         * The project outputs that the source sets under test compile against but do not run against (`compileOnly`
-         * project dependencies). Their constants and inline bodies are copied into the users at compile time, so the
-         * classes must be in the graph although the test JVM never loads them. A project the runtime classpath holds
-         * as well is left out: the classpath already carries it. The containers are captured at configuration time;
-         * nothing resolves before the file collection does.
+         * The lazy views of one source set, null without its classpath configurations. The external modules are the
+         * jars of resolved external modules on its runtime classpath. The compile-only projects are the project outputs
+         * it compiles against but does not run against (`compileOnly` project dependencies): their constants and inline
+         * bodies are copied into the users at compile time, so the classes must be in the graph although the test JVM
+         * never loads them. A project the runtime classpath holds as well is left out: the classpath carries it.
+         * No task depends on these views: the compile task of the source set builds what its compile classpath holds.
          */
-        private fun compileOnlyProjects(
-            sourceSets: SourceSetContainer?,
-            configurations: ConfigurationContainer,
-            onPath: Set<File>,
-        ): List<FileCollection> {
-            if (sourceSets == null) return emptyList()
-            return sourceSets.filter { set -> set.output.classesDirs.any { it in onPath } }.map { set ->
-                val runtime = configurations.getByName(set.runtimeClasspathConfigurationName)
-                val onRuntime by lazy {
-                    runtime.incoming.resolutionResult.allComponents.mapTo(HashSet<ComponentIdentifier>()) { it.id }
-                }
-                configurations.getByName(set.compileClasspathConfigurationName).incoming.artifactView { view ->
-                    view.isLenient = true
-                    view.componentFilter { it is ProjectComponentIdentifier && it !in onRuntime }
-                }.files
+        private fun views(set: SourceSet, configurations: ConfigurationContainer): SourceSetViews? {
+            val runtime = configurations.findByName(set.runtimeClasspathConfigurationName) ?: return null
+            val compile = configurations.findByName(set.compileClasspathConfigurationName) ?: return null
+            val onRuntime by lazy {
+                runtime.incoming.resolutionResult.allComponents.mapTo(HashSet<ComponentIdentifier>()) { it.id }
             }
+            val compileOnlyProjects = compile.incoming.artifactView { view ->
+                view.isLenient = true
+                view.componentFilter { it is ProjectComponentIdentifier && it !in onRuntime }
+            }.files
+            val externalModules = runtime.incoming.artifactView { view ->
+                view.isLenient = true
+                view.componentFilter { it is ModuleComponentIdentifier }
+            }.files
+            return SourceSetViews(set.output.classesDirs, compileOnlyProjects, externalModules)
         }
     }
 }
