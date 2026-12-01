@@ -29,6 +29,14 @@ class ResourceTokensTest {
     }
 
     @Test
+    fun `a scan with a limit stops once it found more than the limit`() {
+        val bytes = (0 until 1_000).joinToString(" ") { "$it.5 dir/f$it.yml" }.toByteArray()
+        assertEquals(3, ResourceTokens.scan(bytes, limit = 2).size)
+        assertEquals(3, ResourceTokens.paths(bytes, limit = 2).size)
+        assertEquals(2_000, ResourceTokens.scan(bytes).size, "numbers and file names")
+    }
+
+    @Test
     fun `a token over 512 characters is dropped and 512 is kept`() {
         val kept = "a." + "b".repeat(510)
         val dropped = "a." + "b".repeat(511)

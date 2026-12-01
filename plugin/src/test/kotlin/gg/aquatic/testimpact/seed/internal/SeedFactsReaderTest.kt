@@ -103,6 +103,21 @@ class SeedFactsReaderTest {
     }
 
     @Test
+    fun `a path in a brace list with spaces loses the punctuation glued to it and keeps a fragment for the path rule`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("{file=gg/res/limits.yml, n=1}")
+        b.string("{gg/res/a.yml, gg/res/b.yml}")
+        b.string("see classpath:gg/res/order.json#/definitions/item")
+        b.utf8("{gg/res/c.yml, gg/res/d.yml}.")
+
+        assertEquals(
+            listOf("classpath:gg/res/order.json#/definitions/item", "gg/res/a.yml", "gg/res/b.yml", "gg/res/c.yml", "gg/res/d.yml", "gg/res/limits.yml"),
+            SeedFactsReader.read(b.classFile(self)).mentions,
+        )
+    }
+
+    @Test
     fun `a constant with a control character other than whitespace is no annotation text`() {
         val b = ClassBytes()
         val self = b.classRef("p/Main")

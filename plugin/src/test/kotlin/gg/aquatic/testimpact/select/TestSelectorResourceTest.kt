@@ -11,6 +11,7 @@ import gg.aquatic.testimpact.seed.SeedInputs
 import gg.aquatic.testimpact.seed.SeedKind
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedRules
+import gg.aquatic.testimpact.seed.internal.ResourceTokens
 import gg.aquatic.testimpact.seed.internal.SeedFactsReader
 import gg.aquatic.testimpact.select.internal.FactsBuilder.graph
 import java.nio.file.Path
@@ -160,6 +161,13 @@ class TestSelectorResourceTest {
             read("other.Dotted", strings = listOf("gg.aquatic.testimpact.seed.fixture.res.static.txt")),
             read("other.Walker", strings = listOf("src", "main/resources")),
             read("other.Parent", strings = listOf("$res/../res/static.txt")),
+            read("other.DefaultValue", values = listOf("\${static.file:classpath:$res/static.txt}")),
+            read("other.DefaultConstant", strings = listOf("\${static.file:classpath:$res/static.txt}")),
+            read("other.DefaultDirectory", strings = listOf("\${static.dir:$res}")),
+            read("other.Between", strings = listOf("%s/fixture/res/%s")),
+            read("other.BetweenGlob", strings = listOf("**/res/static*")),
+            read("other.Map", strings = listOf("{file=$res/static.txt, n=1}")),
+            read("other.Fragment", strings = listOf("classpath:$res/static.txt#/definitions/x")),
         )
         for (reader in readers) {
             assertFalse(reader.loadsResources, reader.name)
@@ -167,8 +175,8 @@ class TestSelectorResourceTest {
         }
         val unrelated = read(
             "other.Unrelated",
-            strings = listOf("limits.file=conf/other.txt", "*.{yml,json}", "conf/.*\\.txt"),
-            values = listOf("src/test/resources/x.csv, 3"),
+            strings = listOf("limits.file=conf/other.txt", "*.{yml,json}", "conf/.*\\.txt", "\${x.file:classpath:conf/other.txt}", "%s/conf/%s"),
+            values = listOf("src/test/resources/x.csv, 3", "\${y.file:conf/y.txt}"),
         )
         val known = select("$res/static.txt", classes = exactClasses + unrelated)
         assertIs<Selection.Known>(known, (known as? Selection.Unknown)?.detail)
@@ -180,6 +188,14 @@ class TestSelectorResourceTest {
         assertContains(unmapped("$res/static.txt", resources = onRoot + application).detail, "no known reader")
         val unrelated = ResourceFacts("application.yml", listOf("org.other.Thing"), true, true, listOf("conf/other.txt"))
         assertIs<Selection.Known>(select("$res/static.txt", resources = onRoot + unrelated))
+        val defaulted = ResourceFacts("application.yml", emptyList(), true, true, ResourceTokens.paths("templates: \${TPL:$res}\n".toByteArray()))
+        assertContains(unmapped("$res/static.txt", resources = onRoot + defaulted).detail, "no known reader")
+    }
+
+    @Test
+    fun `a text resource too large to keep runs every resource change in full`() {
+        val fixture = ResourceFacts("fixtures/numbers.csv", emptyList(), false, true, opaque = true)
+        assertContains(unmapped("$res/static.txt", resources = onRoot + fixture).detail, "no known reader")
     }
 
     @Test

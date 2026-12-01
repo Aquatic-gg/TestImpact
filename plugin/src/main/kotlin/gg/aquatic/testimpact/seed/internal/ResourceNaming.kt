@@ -8,8 +8,10 @@ package gg.aquatic.testimpact.seed.internal
  *   root, as a part of it (a path relative to a package) or behind any prefix (a path in the file system). A
  *   directory has to be equal; the file is matched by its name, by a [nameForms] entry or by any start of the name;
  * - an open string (a wildcard or a placeholder) matches by what precedes the placeholder, the interrupted segment as
- *   a start of a directory or of the file, or by the path after its last placeholder; with nothing before it, the
- *   constant text after it only has to end the path, and a bare scheme with a wildcard (`classpath*:**`) is enough;
+ *   a start of a directory or of the file, by the path after its last placeholder or by a constant text between two
+ *   placeholders lying along the path; with nothing before it, the constant text after it only has to end the path,
+ *   and a bare scheme with a wildcard (`classpath*:**`) is enough. A property placeholder with a default is also
+ *   read as that default;
  * - the string continues below the directory of the resource and ends without an extension;
  * - the string is a root of the source or output layout, or a directory above one; the resource folder of a source
  *   set without `src` (`main/resources`) counts as a whole string.
@@ -42,6 +44,7 @@ internal class ResourceNaming(path: String) {
             if (headless && (if (form.tail.isEmpty()) form.wildRoot else "/$lower".endsWith(form.tail))) return true
             val after = form.tailSegments
             if (after.isNotEmpty() && (linesUp(after, false, false) || continuesBelow(after))) return true
+            if (form.middles.any(::holdsMiddle)) return true
         }
         if (headless) return false
         val startsLast = form.partial.isNotEmpty()
@@ -56,6 +59,29 @@ internal class ResourceNaming(path: String) {
      * dots of a file name look like package dots, its pieces from any point on are also joined into the last one
      * (`com.acme.i18n.messages.en` as the directories `com/acme/i18n` and the name `messages.en`).
      */
+    /**
+     * Whether the constant text between two placeholders may lie along the path: its first piece ends a segment, its
+     * complete segments follow as directories and its last piece starts the next segment (`/i18n/` of `%s/i18n/%s`
+     * names every resource below an `i18n` directory, `/limits.` of `%s/limits.%s` every file whose name starts with
+     * `limits.`); a text without a slash lies inside one segment. Behind a `..` the text may start anywhere. A text
+     * without a letter or a digit (`/` of `%s/%s`) names nothing, like a string without any constant path part.
+     */
+    private fun holdsMiddle(middle: String): Boolean {
+        if (middle.none { it.isLetterOrDigit() }) return false
+        val pieces = middle.split('/')
+        if (pieces.size == 1) return located.any { middle in it }
+        val back = pieces.lastIndexOf("..")
+        if (back == pieces.size - 1) return true
+        val first = if (back >= 0) "" else pieces[0]
+        val inner = pieces.subList(maxOf(back, 0) + 1, pieces.size - 1).filter { it.isNotEmpty() && it != "." }
+        val last = pieces[pieces.size - 1]
+        return (0..depth - inner.size).any { at ->
+            (first.isEmpty() || at > 0 && located[at - 1].endsWith(first)) &&
+                inner.indices.all { located[at + it] == inner[it] } &&
+                located[at + inner.size].startsWith(last)
+        }
+    }
+
     private fun linesUp(probe: List<String>, startsLast: Boolean, dotted: Boolean): Boolean {
         if (dotted) {
             return (1..probe.size).any { cut ->

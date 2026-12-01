@@ -120,8 +120,9 @@ internal object SeedFactsReader {
     }
 
     /**
-     * The pieces of [text] between text breaks that hold a slash or a dot. A comma inside braces separates the
-     * alternatives of a glob (`*.{yml,yaml}`), not two strings.
+     * The pieces of [text] between text breaks that hold a slash or a dot, without the punctuation glued to them (a
+     * trailing `:` or `.`, see [PathForm.unglued] for the rest). A comma inside braces separates the alternatives of a
+     * glob (`*.{yml,yaml}`), not two strings; in a brace list with spaces it ends the piece before it.
      */
     private fun piecesOf(text: String, found: MutableSet<String>) {
         var depth = 0
@@ -133,7 +134,7 @@ internal object SeedFactsReader {
                 '}' -> if (depth > 0) depth--
             }
             if (i < text.length && (c !in TEXT_BREAKS || c == ',' && depth > 0)) continue
-            val piece = text.substring(start, i).trimEnd(':', '.')
+            val piece = PathForm.unglued(text.substring(start, i).trimEnd(':', '.')).trimEnd(':', '.')
             if (('/' in piece || '.' in piece) && piece.length in MIN_LITERAL..MAX_LITERAL) found.add(piece)
             start = i + 1
         }

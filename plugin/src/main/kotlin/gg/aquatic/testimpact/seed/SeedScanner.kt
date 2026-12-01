@@ -22,11 +22,16 @@ import java.nio.file.Path
  * read for their tokens and paths, other text files for their paths only, binary files contribute their path; a path
  * found in several roots becomes one resource holding the
  * union of its tokens and paths. The result does not depend on the order of the roots. Each root has its own budget of
- * `maxRootBytes` read in total; a root over it is one problem and the result is Unknown. With `entriesOnly` no file is
- * read: the result holds the path of every non-class entry of the class roots and nothing else.
+ * `maxRootBytes` read in total for classes and descriptors; a root over it is one problem and the result is Unknown.
+ * Text files that are no descriptor have a budget of their own per root, `maxTextBytes` read and `maxTextStrings` kept:
+ * a text file over the cap or over what is left of that budget is kept as [ResourceFacts.opaque], which leaves the
+ * result Known. With `entriesOnly` no file is read: the result holds the path of every non-class entry of the class
+ * roots and nothing else.
  */
 internal object SeedScanner {
     const val DEFAULT_MAX_RESOURCE_BYTES: Int = 8 * 1024 * 1024
+    const val DEFAULT_MAX_TEXT_BYTES: Long = 64L * 1024 * 1024
+    const val DEFAULT_MAX_TEXT_STRINGS: Int = 100_000
 
     fun scan(
         classRoots: List<Path>,
@@ -35,6 +40,8 @@ internal object SeedScanner {
         maxResourceBytes: Int = DEFAULT_MAX_RESOURCE_BYTES,
         maxRootBytes: Long = ScanBudget.DEFAULT_MAX_ROOT_BYTES,
         entriesOnly: Boolean = false,
+        maxTextBytes: Long = DEFAULT_MAX_TEXT_BYTES,
+        maxTextStrings: Int = DEFAULT_MAX_TEXT_STRINGS,
     ): SeedResult {
         val classes = ArrayList<SeedFacts>()
         val resources = ArrayList<ResourceFacts>()
@@ -42,21 +49,23 @@ internal object SeedScanner {
         val unreadable = ArrayList<UnreadableClass>()
         for (root in classRoots) {
             val budget = ScanBudget(maxRootBytes)
+            val texts = TextBudget(maxTextBytes, maxTextStrings)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
                 when {
                     entriesOnly -> if (!entry.isClass) resources.add(ResourceFacts(entry.name, emptyList(), false, true))
                     entry.isClass -> readClass(entry, maxClassBytes, budget, classes, unreadable, problems)
-                    else -> readResource(entry, maxResourceBytes, budget, resources, problems, true)
+                    else -> readResource(entry, maxResourceBytes, budget, texts, resources, problems, true)
                 }
             }
             budget.problem(root)?.let(problems::add)
         }
         for (root in resourceRoots) {
             val budget = ScanBudget(maxRootBytes)
+            val texts = TextBudget(maxTextBytes, maxTextStrings)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
-                if (!entry.isClass) readResource(entry, maxResourceBytes, budget, resources, problems, false)
+                if (!entry.isClass) readResource(entry, maxResourceBytes, budget, texts, resources, problems, false)
             }
             budget.problem(root)?.let(problems::add)
         }
@@ -92,6 +101,7 @@ internal object SeedScanner {
                 same.any { it.descriptor },
                 same.any { it.onClassRoot },
                 same.flatMap { it.paths }.distinct().sorted(),
+                same.any { it.opaque },
             )
         }
 
@@ -130,12 +140,13 @@ internal object SeedScanner {
         entry: SeedEntry,
         cap: Int,
         budget: ScanBudget,
+        texts: TextBudget,
         resources: MutableList<ResourceFacts>,
         problems: MutableList<ClassProblem>,
         onClassRoot: Boolean,
     ) {
         if (!ResourceTokens.isDescriptor(entry.name)) {
-            readText(entry, cap, budget, resources, problems, onClassRoot)
+            readText(entry, cap, texts, resources, problems, onClassRoot)
             return
         }
         try {
@@ -156,31 +167,36 @@ internal object SeedScanner {
 
     /**
      * A resource that is no descriptor is read for the paths and dotted names it holds when its start looks like text
-     * (a schema, a script, a template that includes another file); a binary file contributes its path only. Only its
-     * first [cap] bytes are read and a larger file is no problem: what it holds only tells that it may name another
-     * resource, it is never a dependency edge.
+     * (a schema, a script, a template that includes another file); a binary file contributes its path only. A text
+     * file larger than [cap] or than what is left of the root's [texts] budget, or holding more strings than that
+     * budget keeps, is [ResourceFacts.opaque] and no problem: what it holds only tells that it may name another
+     * resource, it is never a dependency edge, and an opaque file may name any.
      */
     private fun readText(
         entry: SeedEntry,
         cap: Int,
-        budget: ScanBudget,
+        texts: TextBudget,
         resources: MutableList<ResourceFacts>,
         problems: MutableList<ClassProblem>,
         onClassRoot: Boolean,
     ) {
         try {
-            val bytes = entry.open().use { stream ->
+            val facts = entry.open().use { stream ->
                 val head = stream.readNBytes(minOf(cap, ResourceTokens.TEXT_SNIFF_BYTES))
-                if (ResourceTokens.looksLikeText(head)) head + stream.readNBytes(cap - head.size) else null
+                if (head.isEmpty() || !ResourceTokens.looksLikeText(head)) return@use ResourceFacts(entry.name, emptyList(), false, onClassRoot)
+                val room = texts.bytesFor(cap)
+                if (head.size > room) return@use null
+                val bytes = head + stream.readNBytes(room - head.size + 1)
+                texts.spendBytes(bytes.size)
+                if (bytes.size > room) return@use null
+                val paths = ResourceTokens.paths(bytes, texts.strings)
+                val tokens = if (paths.size > texts.strings) emptyList() else ResourceTokens.scan(bytes, texts.strings)
+                val kept = (paths + tokens).distinct()
+                if (kept.size > texts.strings) return@use null
+                texts.spendStrings(kept.size)
+                ResourceFacts(entry.name, emptyList(), false, onClassRoot, kept.sorted())
             }
-            if (bytes == null || bytes.isEmpty()) {
-                resources.add(ResourceFacts(entry.name, emptyList(), false, onClassRoot))
-                return
-            }
-            budget.charge(bytes.size)
-            if (budget.exceeded) return
-            val paths = (ResourceTokens.paths(bytes) + ResourceTokens.scan(bytes)).distinct().sorted()
-            resources.add(ResourceFacts(entry.name, emptyList(), false, onClassRoot, paths))
+            resources.add(facts ?: ResourceFacts(entry.name, emptyList(), false, onClassRoot, opaque = true))
         } catch (e: IOException) {
             problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
         } catch (e: RuntimeException) {
@@ -189,4 +205,20 @@ internal object SeedScanner {
     }
 
     private fun describe(e: Exception): String = e.message ?: e.javaClass.simpleName
+
+    /** What the text files of one root that are no descriptor may still cost: bytes read and strings kept. */
+    private class TextBudget(private var bytes: Long, strings: Int) {
+        var strings: Int = strings
+            private set
+
+        fun bytesFor(cap: Int): Int = minOf(cap.toLong(), maxOf(bytes, 0L)).toInt()
+
+        fun spendBytes(size: Int) {
+            bytes -= size
+        }
+
+        fun spendStrings(count: Int) {
+            strings -= count
+        }
+    }
 }

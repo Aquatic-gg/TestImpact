@@ -23,12 +23,13 @@ internal object ResourceTokens {
 
     /**
      * Tokens are identifier segments joined by single dots, start after a non-identifier byte and hold at least one
-     * dot. A token longer than 512 characters is dropped; a non-ASCII byte ends a token.
+     * dot. A token longer than 512 characters is dropped; a non-ASCII byte ends a token. The scan stops once more than
+     * [limit] distinct tokens are found.
      */
-    fun scan(bytes: ByteArray): List<String> {
+    fun scan(bytes: ByteArray, limit: Int = Int.MAX_VALUE): List<String> {
         val tokens = TreeSet<String>()
         var i = 0
-        while (i < bytes.size) {
+        while (i < bytes.size && tokens.size <= limit) {
             if (!isIdentifier(bytes[i])) {
                 i++
                 continue
@@ -54,12 +55,13 @@ internal object ResourceTokens {
      * Path-like runs of identifier characters and `. - / \ : * ? % { } !` that are not plain dotted tokens: they hold
      * a slash, or a dot beside a character a token cannot hold (`core/limits.yml`, `classpath:conf/app-*.xml`,
      * `rate-limits.yml`). A trailing `.` or `:` is punctuation and a run right after `<` is a closing tag,
-     * not a path. Runs under 2 or over 512 characters are dropped.
+     * not a path. Runs under 2 or over 512 characters are dropped. The scan stops once more than [limit] distinct runs
+     * are found.
      */
-    fun paths(bytes: ByteArray): List<String> {
+    fun paths(bytes: ByteArray, limit: Int = Int.MAX_VALUE): List<String> {
         val paths = TreeSet<String>()
         var i = 0
-        while (i < bytes.size) {
+        while (i < bytes.size && paths.size <= limit) {
             if (!isPathByte(bytes[i])) {
                 i++
                 continue

@@ -17,6 +17,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.io.TempDir
 
@@ -105,7 +107,7 @@ class SeedScannerTest {
     }
 
     @Test
-    fun `a text file that is no descriptor is read for its paths and names, a binary file and an oversized tail are not`() {
+    fun `a text file that is no descriptor is read for its paths and names, a binary file is not and a text over the cap is opaque`() {
         val text = "<xs:include schemaLocation=\"common.xsd\"/>\n<!-- see com/acme/limits.yml -->\n"
         val dir = writeDirectory(
             temp.resolve("texts"),
@@ -130,9 +132,57 @@ class SeedScannerTest {
             temp.resolve("big"),
             mapOf("long.txt.gz" to "head/first.yml ".toByteArray() + "x".repeat(40).toByteArray() + " tail/late.yml".toByteArray()),
         )
-        val long = known(SeedScanner.scan(emptyList(), listOf(big), maxResourceBytes = 40)).resources.single().paths
-        assertTrue("head/first.yml" in long, long.toString())
-        assertTrue(long.none { "late" in it }, "only the first bytes up to the cap are read, and that is no problem: $long")
+        val long = known(SeedScanner.scan(emptyList(), listOf(big), maxResourceBytes = 40)).resources.single()
+        assertEquals(ResourceFacts("long.txt.gz", emptyList(), false, onClassRoot = false, opaque = true), long, "a part may name anything")
+    }
+
+    private fun numbersCsv(rows: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (i in 0 until rows) out.write("$i,$i.25,0.$i,${i * 7}.5e3\n".toByteArray())
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `a root of large numeric text fixtures stays known, keeps a bounded number of strings and reads in bounded time`() {
+        val dir = writeDirectory(
+            temp.resolve("fixtures"),
+            mapOf(
+                "data/numbers.csv" to numbersCsv(150_000),
+                "data/more.csv" to numbersCsv(160_000),
+                "data/huge.csv" to numbersCsv(400_000),
+                "db/init.sql" to "-- run classpath:db/data/seed.sql\n".toByteArray(),
+            ),
+        )
+        val (result, took) = measureTimedValue { SeedScanner.scan(emptyList(), listOf(dir), maxRootBytes = 1024) }
+        val resources = known(result).resources.associateBy { it.path }
+
+        assertTrue(took < 30.seconds, "scan of ${Files.size(dir.resolve("data/huge.csv"))} bytes and more: $took")
+        for (csv in listOf("data/numbers.csv", "data/more.csv", "data/huge.csv")) {
+            assertEquals(ResourceFacts(csv, emptyList(), false, onClassRoot = false, opaque = true), resources.getValue(csv))
+        }
+        val script = resources.getValue("db/init.sql")
+        assertTrue(!script.opaque && "classpath:db/data/seed.sql" in script.paths, script.toString())
+        assertTrue(resources.values.sumOf { it.paths.size } <= SeedScanner.DEFAULT_MAX_TEXT_STRINGS)
+    }
+
+    @Test
+    fun `texts have a budget of their own per root whose overflow leaves the result known`() {
+        val dir = writeDirectory(
+            temp.resolve("texts"),
+            (1..3).associate { "t$it.sql" to ("-- see core/a$it.yml " + "x".repeat(80) + "\n").toByteArray() },
+        )
+        val size = Files.size(dir.resolve("t1.sql"))
+
+        val all = known(SeedScanner.scan(emptyList(), listOf(dir), maxRootBytes = 1)).resources
+        assertEquals(listOf(false, false, false), all.map { it.opaque }, "texts are not charged to the root budget")
+        assertEquals((1..3).map { listOf("a$it.yml", "core/a$it.yml") }, all.map { it.paths })
+
+        val bytes = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextBytes = size * 2 + size / 2)).resources
+        assertEquals(1, bytes.count { it.opaque }, bytes.toString())
+        assertTrue(bytes.filter { it.opaque }.all { it.paths.isEmpty() })
+
+        val strings = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextStrings = 4)).resources
+        assertEquals(1, strings.count { it.opaque }, strings.toString())
     }
 
     @Test

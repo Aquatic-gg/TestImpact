@@ -6,6 +6,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 
 class SeedGraphTest {
 
@@ -553,6 +555,95 @@ class SeedGraphTest {
         )
         assertAllName(limits, "com/acme/\${dir,x}/limits.yml", "com/acme/{0,number}/limits.yml")
         assertFalse(attributedBeside(read("q.Glob", strings = listOf("load *.{yml,yaml} files"))), "alternatives inside a text")
+    }
+
+    @Test
+    fun `a path in the default of a property placeholder names the resource`() {
+        val value = "\${limits.file:classpath:com/acme/core/limits.yml}"
+        val service = read("com.acme.web.LimitsService", values = listOf(value))
+        assertFalse(service.loadsResources)
+        assertFalse(attributedBeside(service), "@Value on a class that is no loader")
+        assertFalse(attributedBeside(read("com.acme.web.LimitsConfig", strings = listOf(value))), "string constant")
+        assertAllName(
+            limits,
+            value,
+            "\${dir:com/acme/core}/limits.yml",
+            "\${dir:-com/acme/core}/%s.yml",
+            "\${a:\${b:com/acme/core/limits.yml}}",
+            "\${tpl.dir:com/acme/core}",
+            "\${tpl.dir:classpath:com/acme/core/}",
+        )
+        assertNoneNames(limits, "\${limits.file:classpath:com/acme/other/limits.yml}", "\${limits.file}", "\${dir:org/acme}/limits.json")
+        fun attributed(vararg resources: ResourceFacts) =
+            graph(listOf(cls("p.Reader", listOf(limits))), resources.toList()).isAttributed("/$limits")
+        assertFalse(attributed(res("application.yml", paths = listOf("\${TPL:com/acme/core}"))), "an extension-less default in a resource")
+        assertTrue(attributed(res("application.yml", paths = listOf("\${TPL:com/acme/other}"))))
+    }
+
+    @Test
+    fun `constant text between two placeholders names what it lies along`() {
+        assertAllName(
+            limits,
+            "%s/core/%s",
+            "%s/limits.%s",
+            "%s/acme/core/%s.yml",
+            "%1\$s/core/lim%2\$s",
+            "**/core/*",
+            ".*/core/.*",
+            "\${base}/core/\${name}",
+            "{}/acme/core/{}",
+            "%s/x/../core/%s",
+        )
+        assertAllName(bundle, "%s/i18n/%s", "**/i18n/*", "%s/messages_%s.properties", "%s_de.%s", "classpath*:**/i18n/**/*.properties")
+        assertNoneNames(limits, "%s/other/%s", "%s/i18n/%s", "**/i18n/*", "%s/core/limits.yml/%s", "%s/limits.json%s", "%s/ore/%s")
+        assertNoneNames(bundle, "%s/core/%s", "%s/limits.%s", "%s/i18n.%s", "%s/other_%s.yml")
+    }
+
+    @Test
+    fun `punctuation glued to a path and a fragment after it do not hide the path`() {
+        val glued = listOf(
+            "{file=com/acme/core/limits.yml, n=1}",
+            "{com/acme/core/a.yml, com/acme/core/limits.yml}",
+            "see classpath:com/acme/core/limits.yml#/definitions/item",
+        )
+        for (text in glued) {
+            assertFalse(attributedBeside(read("q.Strings", strings = listOf(text))), "string constant $text")
+            assertFalse(attributedBeside(read("q.Values", values = listOf(text))), "annotation value $text")
+        }
+        assertAllName(
+            limits,
+            "classpath:com/acme/core/limits.yml#/definitions/x",
+            "com/acme/core/limits.yml#frag",
+            "com/acme/core/limits.yml,",
+            "com/acme/core/limits.yml}",
+            "{com/acme/core/limits.yml",
+            "#{root}/com/acme/core/limits.yml",
+        )
+        assertNoneNames(limits, "com/acme/core/other.json#/definitions/limits.yml", "com/acme/core/other.yml,", "{com/acme/core/other.yml}")
+        assertTrue(attributedBeside(read("q.Other", strings = listOf("{file=conf/x.yml, n=1}", "conf/order.json#/core/limits.yml"))))
+    }
+
+    @Test
+    fun `a text resource whose content was not kept names every resource but no class`() {
+        val reader = cls("p.Reader", listOf(limits))
+        val opaque = ResourceFacts("fixtures/numbers.csv", emptyList(), false, opaque = true)
+        assertFalse(graph(listOf(reader), listOf(opaque)).isAttributed("/$limits"))
+        assertTrue(graph(listOf(reader), listOf(opaque)).isAttributed("p.Reader"))
+        assertTrue(graph(listOf(reader), listOf(opaque.copy(opaque = false))).isAttributed("/$limits"))
+    }
+
+    @Test
+    fun `the readings of a string many resources hold are read once and stay fast`() {
+        val numbers = (0 until 5_000).map { "$it.$it" }
+        val fixtures = (0 until 400).map { ResourceFacts("fixtures/f$it.csv", emptyList(), false, paths = numbers + "row$it.id") }
+        val reader = cls("p.Reader", listOf(limits))
+        val (attributed, took) = measureTimedValue {
+            val graph = graph(listOf(reader), fixtures)
+            graph.isAttributed("/$limits") && graph.isAttributed("/$limits")
+        }
+        assertTrue(attributed)
+        assertTrue(took < 20.seconds, "2 000 000 resource strings, 5 400 distinct: $took")
+        assertFalse(graph(listOf(reader), fixtures + ResourceFacts("fixtures/x.csv", emptyList(), false, paths = listOf("core/limits.yml"))).isAttributed("/$limits"))
     }
 
     @Test

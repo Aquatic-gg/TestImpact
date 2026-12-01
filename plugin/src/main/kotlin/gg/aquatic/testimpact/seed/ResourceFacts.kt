@@ -12,6 +12,8 @@ package gg.aquatic.testimpact.seed
  *   pattern, a hyphenated file name); for a text file that is no [descriptor] also its dotted names (`common.xsd`),
  *   empty for a binary file. They are never a dependency edge, only a way to tell that this file may name another
  *   resource.
+ * - [opaque]: a text file that is no [descriptor] whose content was not kept, because it is larger than the cap or
+ *   does not fit what the texts of its root may cost; it may name any resource.
  */
 internal data class ResourceFacts(
     val path: String,
@@ -19,4 +21,5 @@ internal data class ResourceFacts(
     val descriptor: Boolean,
     val onClassRoot: Boolean = true,
     val paths: List<String> = emptyList(),
+    val opaque: Boolean = false,
 )
