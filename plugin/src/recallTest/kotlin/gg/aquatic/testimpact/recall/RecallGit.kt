@@ -8,12 +8,18 @@ import java.util.concurrent.TimeUnit
 internal object RecallGit {
     private const val TIMEOUT_MINUTES = 10L
 
+    // A commit may start a detached `git maintenance`, which creates and deletes files under .git while a test walks it.
+    private val QUIET_CONFIG = listOf(
+        "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
+        "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "gc.autoDetach=false",
+    )
+
     private val emptyConfig: Path by lazy {
         Files.createTempFile("recall-gitconfig", "").also { it.toFile().deleteOnExit() }
     }
 
     fun run(directory: Path, vararg args: String): String {
-        val command = listOf("git", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false") + args
+        val command = listOf("git") + QUIET_CONFIG + args
         val builder = ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true)
         builder.environment().apply {
             put("GIT_CONFIG_GLOBAL", emptyConfig.toString())

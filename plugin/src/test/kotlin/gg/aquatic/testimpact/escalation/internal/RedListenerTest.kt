@@ -40,10 +40,11 @@ class RedListenerTest {
             }
         } as TestDescriptor
 
-    private fun result(type: TestResult.ResultType): TestResult =
+    private fun result(type: TestResult.ResultType, exception: Throwable? = null): TestResult =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(TestResult::class.java)) { _, method, _ ->
             when (method.name) {
                 "getResultType" -> type
+                "getException" -> exception
                 "getStartTime", "getEndTime", "getTestCount", "getSuccessfulTestCount", "getFailedTestCount", "getSkippedTestCount" -> 0L
                 else -> null
             }
@@ -146,6 +147,18 @@ class RedListenerTest {
         assertTrue(state.unknownFailure)
         assertTrue(state.fullRunRequired)
         assertTrue(state.red.isEmpty())
+    }
+
+    @Test
+    fun `a run that broke behind a red class is unknown as well`() {
+        val listener = listener(RunPhase.FULL)
+        listener.beforeSuite(root)
+        listener.afterTest(descriptor("app.CalcTest", descriptor("app.CalcTest", root)), failed)
+        listener.afterSuite(root, result(TestResult.ResultType.FAILURE, IllegalStateException("test JVM exited")))
+        val state = stateOf()
+        assertEquals(setOf("app.CalcTest"), state.red)
+        assertTrue(state.unknownFailure)
+        assertTrue(state.fullRunRequired)
     }
 
     @Test
