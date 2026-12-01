@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -51,12 +52,12 @@ class CompileOnlySelectionFunctionalTest {
         projectDir.toFile().deleteRecursively()
     }
 
-    private fun run(configurationCache: Boolean = true): String {
+    private fun run(configurationCache: Boolean = true, vararg extra: String): String {
         val result = MultiModuleFixture.runner(projectDir)
             .withArguments(
                 "selectionProbe", "-PimpactSeeds=lib.Limit",
                 if (configurationCache) "--configuration-cache" else "--no-configuration-cache",
-                "--warning-mode=fail", "--no-watch-fs", "--stacktrace",
+                "--warning-mode=fail", "--no-watch-fs", "--stacktrace", *extra,
             )
             .forwardOutput()
             .build()
@@ -97,6 +98,18 @@ class CompileOnlySelectionFunctionalTest {
         assertEquals(1, roots.count { it.contains("/lib/build/classes/") }, roots.toString())
         assertEquals(1, roots.count { it.contains("/shared/build/") }, roots.toString())
         assertTrue(roots.single { it.contains("/shared/build/") }.endsWith(".jar"), roots.toString())
+    }
+
+    @Test
+    fun `with isolated projects the compileOnly project is found and the plugin reports no problem`() {
+        val output = run(true, "-Dorg.gradle.unsafe.isolated-projects=true")
+        assertFalse("gg.aquatic.testimpact" in output, output)
+
+        val lines = probe()
+        assertTrue(lines.first().startsWith("known"), lines.toString())
+        val picked = lines.drop(1).map { it.split(' ') }
+        assertEquals(listOf("user.CappedTest"), picked.map { it[1] }, lines.toString())
+        assertTrue(picked.single()[5].contains(":CONSTANT"), lines.toString())
     }
 
     private fun file(relative: String, content: String) {
