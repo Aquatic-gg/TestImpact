@@ -24,7 +24,8 @@ import java.nio.file.Path
  * union of its tokens and paths. The result does not depend on the order of the roots. Each root has its own budget of
  * `maxRootBytes` read in total for classes and descriptors; a root over it is one problem and the result is Unknown.
  * Text files that are no descriptor have a budget of their own per root, `maxTextBytes` read; every text file,
- * descriptors included, shares `maxTextStrings` distinct strings kept for naming per root: a text file over the cap,
+ * descriptors included, shares `maxTextStrings` distinct strings and `maxTextReferences` kept occurrences (one
+ * instance per distinct string is shared by the files) for naming per root: a text file over the cap,
  * over what is left of that budget or not readable as text (a NUL outside of UTF-16 text) is kept as
  * [ResourceFacts.opaque], which leaves the result Known; a descriptor keeps its tokens for the class edges then.
  * UTF-16 text is decoded before it is read. With `entriesOnly` no file is read: the result holds the path of every
@@ -34,6 +35,7 @@ internal object SeedScanner {
     const val DEFAULT_MAX_RESOURCE_BYTES: Int = 8 * 1024 * 1024
     const val DEFAULT_MAX_TEXT_BYTES: Long = 64L * 1024 * 1024
     const val DEFAULT_MAX_TEXT_STRINGS: Int = 100_000
+    const val DEFAULT_MAX_TEXT_REFERENCES: Int = 400_000
 
     fun scan(
         classRoots: List<Path>,
@@ -44,6 +46,7 @@ internal object SeedScanner {
         entriesOnly: Boolean = false,
         maxTextBytes: Long = DEFAULT_MAX_TEXT_BYTES,
         maxTextStrings: Int = DEFAULT_MAX_TEXT_STRINGS,
+        maxTextReferences: Int = DEFAULT_MAX_TEXT_REFERENCES,
     ): SeedResult {
         val classes = ArrayList<SeedFacts>()
         val resources = ArrayList<ResourceFacts>()
@@ -51,7 +54,7 @@ internal object SeedScanner {
         val unreadable = ArrayList<UnreadableClass>()
         for (root in classRoots) {
             val budget = ScanBudget(maxRootBytes)
-            val texts = TextBudget(maxTextBytes, maxTextStrings)
+            val texts = TextBudget(maxTextBytes, maxTextStrings, maxTextReferences)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
                 when {
@@ -64,7 +67,7 @@ internal object SeedScanner {
         }
         for (root in resourceRoots) {
             val budget = ScanBudget(maxRootBytes)
-            val texts = TextBudget(maxTextBytes, maxTextStrings)
+            val texts = TextBudget(maxTextBytes, maxTextStrings, maxTextReferences)
             SeedRoots.walk(root, problems) { entry ->
                 if (budget.exceeded) return@walk
                 if (!entry.isClass) readResource(entry, maxResourceBytes, budget, texts, resources, problems, false)
@@ -166,8 +169,13 @@ internal object SeedScanner {
             }
             val tokens = ResourceTokens.scan(text ?: bytes)
             val paths = if (text == null) emptyList() else ResourceTokens.paths(text, texts.strings)
-            val kept = text != null && paths.size <= texts.strings && texts.keep((tokens + paths).distinct())
-            resources.add(ResourceFacts(entry.name, tokens, true, onClassRoot, if (kept) paths else emptyList(), opaque = !kept))
+            val kept = text != null && paths.size <= texts.strings && texts.keep((tokens + paths).distinct()) != null
+            val facts = if (kept) {
+                ResourceFacts(entry.name, texts.share(tokens), true, onClassRoot, texts.share(paths))
+            } else {
+                ResourceFacts(entry.name, tokens, true, onClassRoot, emptyList(), opaque = true)
+            }
+            resources.add(facts)
         } catch (e: IOException) {
             problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
         } catch (e: RuntimeException) {
@@ -205,8 +213,7 @@ internal object SeedScanner {
                 val text = if (utf16) ResourceTokens.fromUtf16(bytes) ?: return@use null else bytes
                 val paths = ResourceTokens.paths(text, texts.strings)
                 val tokens = if (paths.size > texts.strings) emptyList() else ResourceTokens.scan(text, texts.strings)
-                val kept = (paths + tokens).distinct()
-                if (!texts.keep(kept)) return@use null
+                val kept = texts.keep((paths + tokens).distinct()) ?: return@use null
                 ResourceFacts(entry.name, emptyList(), false, onClassRoot, kept.sorted())
             }
             resources.add(facts ?: ResourceFacts(entry.name, emptyList(), false, onClassRoot, opaque = true))
@@ -224,8 +231,9 @@ internal object SeedScanner {
      * distinct strings kept for naming by every text file, descriptors included. Distinct, since each one costs a
      * reading once per graph, however many files hold it (the same keys in every locale of a bundle).
      */
-    private class TextBudget(private var bytes: Long, val strings: Int) {
-        private val kept = HashSet<String>()
+    private class TextBudget(private var bytes: Long, val strings: Int, private val references: Int) {
+        private val kept = HashMap<String, String>()
+        private var referenced = 0L
 
         fun bytesFor(cap: Int): Int = minOf(cap.toLong(), maxOf(bytes, 0L)).toInt()
 
@@ -233,11 +241,18 @@ internal object SeedScanner {
             bytes -= size
         }
 
-        /** Keeps [found] and answers true when it fits beside the strings kept so far, else keeps nothing. */
-        fun keep(found: Collection<String>): Boolean {
-            if (kept.size + found.count { it !in kept } > strings) return false
-            kept.addAll(found)
-            return true
+        /**
+         * Keeps [found] and answers it with one shared instance per distinct string, or null and keeps nothing when
+         * it does not fit beside the strings kept so far or when the references kept by all files would pass the cap.
+         */
+        fun keep(found: List<String>): List<String>? {
+            if (kept.size + found.count { it !in kept } > strings) return null
+            if (referenced + found.size > references) return null
+            referenced += found.size
+            return share(found)
         }
+
+        /** The shared instances of [found], which [keep] has kept or which are added to the budget's own strings. */
+        fun share(found: List<String>): List<String> = found.map { kept.getOrPut(it) { it } }
     }
 }

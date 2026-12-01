@@ -202,6 +202,26 @@ class SeedScannerTest {
         )
     }
 
+    @Test
+    fun `copies of one vocabulary share their strings and the kept occurrences of a root are capped`() {
+        val vocabulary = numbersCsv(10)
+        val one = known(SeedScanner.scan(emptyList(), listOf(writeDirectory(temp.resolve("one"), mapOf("a.csv" to vocabulary))))).resources.single()
+        val perFile = one.paths.size
+        assertTrue(perFile > 0 && !one.opaque, one.toString())
+
+        val dir = writeDirectory(temp.resolve("copies"), (1..6).associate { "data/copy$it.csv" to vocabulary })
+        val result = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextReferences = perFile * 3 + perFile / 2)).resources
+        val kept = result.filter { !it.opaque }
+        assertEquals(3, kept.size, result.toString())
+        assertTrue(result.filter { it.opaque }.all { it.paths.isEmpty() && it.tokens.isEmpty() })
+
+        val first = kept.first().paths.associateBy { it }
+        for (facts in kept.drop(1)) {
+            assertEquals(first.keys, facts.paths.toSet())
+            assertTrue(facts.paths.all { it === first.getValue(it) }, "one instance per distinct string")
+        }
+    }
+
     private fun usedHeapAfterGc(): Long {
         val runtime = Runtime.getRuntime()
         repeat(3) {
