@@ -142,6 +142,13 @@ internal class ConstantPool private constructor(
         return data.u2At(offsets[index] + 2)
     }
 
+    /** Index of the Utf8 entry that names a CONSTANT_Class, CONSTANT_Module or CONSTANT_Package entry. */
+    fun nameIndex(index: Int): Int {
+        val tag = tag(index)
+        if (tag != CLASS && tag != MODULE && tag != PACKAGE) throw unexpected(index, tag, "Class, Module or Package")
+        return data.u2At(offsets[index])
+    }
+
     fun moduleOrPackageName(index: Int): String {
         val tag = tag(index)
         if (tag != MODULE && tag != PACKAGE) throw unexpected(index, tag, "Module or Package")

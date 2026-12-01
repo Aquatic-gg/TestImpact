@@ -2,7 +2,7 @@ package gg.aquatic.testimpact.seed.internal
 
 import java.util.TreeSet
 
-/** Finds dotted identifier tokens in resource bytes without decoding the file. */
+/** Finds dotted identifier tokens and path-like strings in resource bytes without decoding the file. */
 internal object ResourceTokens {
     private const val MAX_TOKEN = 512
     private const val META_INF = "META-INF/"
@@ -50,7 +50,44 @@ internal object ResourceTokens {
         return tokens.toList()
     }
 
+    /**
+     * Path-like runs of identifier characters and `. - / \ : * ? % { } !` that are not plain dotted tokens: they hold
+     * a slash, or a dot beside a character a token cannot hold (`core/limits.yml`, `classpath:conf/app-*.xml`,
+     * `rate-limits.yml`). A trailing `.` or `:` is punctuation and a run right after `<` is a closing tag,
+     * not a path. Runs under 2 or over 512 characters are dropped.
+     */
+    fun paths(bytes: ByteArray): List<String> {
+        val paths = TreeSet<String>()
+        var i = 0
+        while (i < bytes.size) {
+            if (!isPathByte(bytes[i])) {
+                i++
+                continue
+            }
+            val start = i
+            while (i < bytes.size && isPathByte(bytes[i])) i++
+            if (start > 0 && bytes[start - 1] == LESS_THAN) continue
+            var end = i
+            while (end > start && (bytes[end - 1] == DOT || bytes[end - 1] == COLON)) end--
+            if (end - start !in MIN_PATH..MAX_TOKEN) continue
+            val text = String(bytes, start, end - start, Charsets.US_ASCII)
+            if (isPathLike(text)) paths.add(text)
+        }
+        return paths.toList()
+    }
+
+    private fun isPathLike(text: String): Boolean {
+        if ('/' in text || '\\' in text) return true
+        return '.' in text && text.any { it != '.' && !isIdentifier(it.code.toByte()) }
+    }
+
+    private const val MIN_PATH = 2
+    private const val PATH_PUNCTUATION = ".-/\\:*?%{}!"
     private const val DOT: Byte = '.'.code.toByte()
+    private const val COLON: Byte = ':'.code.toByte()
+    private const val LESS_THAN: Byte = '<'.code.toByte()
+
+    private fun isPathByte(b: Byte): Boolean = isIdentifier(b) || b.toInt().toChar() in PATH_PUNCTUATION
 
     private fun isIdentifier(b: Byte): Boolean {
         val c = b.toInt()

@@ -20,7 +20,7 @@ import java.nio.file.Path
  * the result is [SeedResult.Unknown], never partial.
  * Class roots supply classes and the resources beside them; resource roots supply resources only. Only descriptors
  * are read, other resources contribute their path; a path found in several roots becomes one resource holding the
- * union of its tokens. The result does not depend on the order of the roots. Each root has its own budget of
+ * union of its tokens and paths. The result does not depend on the order of the roots. Each root has its own budget of
  * `maxRootBytes` read in total; a root over it is one problem and the result is Unknown. With `entriesOnly` no file is
  * read: the result holds the path of every non-class entry of the class roots and nothing else.
  */
@@ -90,6 +90,7 @@ internal object SeedScanner {
                 same.flatMap { it.tokens }.distinct().sorted(),
                 same.any { it.descriptor },
                 same.any { it.onClassRoot },
+                same.flatMap { it.paths }.distinct().sorted(),
             )
         }
 
@@ -144,7 +145,7 @@ internal object SeedScanner {
                 problems.add(ClassProblem(entry.location, "descriptor larger than $cap bytes"))
                 return
             }
-            resources.add(ResourceFacts(entry.name, ResourceTokens.scan(bytes), true, onClassRoot))
+            resources.add(ResourceFacts(entry.name, ResourceTokens.scan(bytes), true, onClassRoot, ResourceTokens.paths(bytes)))
         } catch (e: IOException) {
             problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
         } catch (e: RuntimeException) {

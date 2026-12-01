@@ -48,6 +48,41 @@ class ResourceTokensTest {
         assertEquals(emptyList(), ResourceTokens.scan(ByteArray(0)))
     }
 
+    private fun paths(text: String): List<String> = ResourceTokens.paths(text.toByteArray(Charsets.ISO_8859_1))
+
+    @Test
+    fun `paths are the runs with a slash in any notation, sorted and distinct`() {
+        assertEquals(
+            listOf("C:\\work\\conf\\a.yml", "classpath:core/limits.yml", "conf/app-*.xml", "https://acme.com/a"),
+            paths("config: classpath:core/limits.yml\nlog=conf/app-*.xml other\nconf/app-*.xml C:\\work\\conf\\a.yml https://acme.com/a"),
+        )
+        assertEquals(listOf("\${base}/x", "dir/%s.json"), paths("path=dir/%s.json, other=\${base}/x"))
+    }
+
+    @Test
+    fun `a name with a dot is a path only beside a character a token cannot hold`() {
+        assertEquals(listOf("rate-limits.yml"), paths("file: rate-limits.yml"))
+        assertEquals(listOf("*.yml", "app-%s.properties"), paths("include: *.yml, app-%s.properties"))
+        assertEquals(emptyList(), paths("main: a.b.C\nother: p.Outer\$Inner plain-word name"))
+    }
+
+    @Test
+    fun `a closing tag is no path and trailing punctuation is not part of one`() {
+        assertEquals(listOf("conf/a.xml"), paths("<path>conf/a.xml</path>"))
+        assertEquals(listOf("com/acme/OrderMapper.xml"), paths("<mapper resource=\"com/acme/OrderMapper.xml\"/>"))
+        assertEquals(listOf("conf/a.xml", "dir/sub"), paths("see conf/a.xml. and dir/sub: x"))
+    }
+
+    @Test
+    fun `a path under 2 or over 512 characters is dropped and non-ascii bytes end one`() {
+        val kept = "a/" + "b".repeat(510)
+        val dropped = "c/" + "d".repeat(511)
+        assertEquals(listOf(kept), paths("$kept $dropped / ."))
+        val bytes = byteArrayOf('a'.code.toByte(), '/'.code.toByte(), 'b'.code.toByte(), 0xC3.toByte(), 0xA9.toByte(), 'c'.code.toByte(), '/'.code.toByte(), 'd'.code.toByte())
+        assertEquals(listOf("a/b", "c/d"), ResourceTokens.paths(bytes))
+        assertEquals(emptyList(), ResourceTokens.paths(ByteArray(0)))
+    }
+
     @Test
     fun `descriptors are files under META-INF or with a text extension`() {
         assertTrue(ResourceTokens.isDescriptor("META-INF/services/p.Api"))

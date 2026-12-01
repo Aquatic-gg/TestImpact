@@ -34,6 +34,7 @@ internal object SeedFactsReader {
             loadsResources = flags and SeedApis.LOADER != 0,
             provides = provides,
             words = words(pool),
+            mentions = mentions(pool),
         )
     }
 
@@ -56,7 +57,27 @@ internal object SeedFactsReader {
                 recipeFragments(text, found)
             }
         }
+        annotationPaths(pool, found)
         return found.toList()
+    }
+
+    /**
+     * A constant with a slash and no dot that is not the name of a class, module or package entry is a value the
+     * code never loads: the directory or the extension-less path of an annotation (`@SelectClasspathResource`).
+     */
+    private fun annotationPaths(pool: ConstantPool, found: MutableSet<String>) {
+        val names = BooleanArray(pool.size)
+        for (tag in NAMING_TAGS) {
+            pool.forEachOfTag(tag) { index ->
+                val name = pool.nameIndex(index)
+                if (name in names.indices) names[name] = true
+            }
+        }
+        pool.forEachOfTag(ConstantPool.UTF8) { index ->
+            if (names[index] || !pool.utf8HasShape(index, '/', FORBIDDEN_IN_PATH)) return@forEachOfTag
+            val text = pool.utf8(index)
+            if (text.length in MIN_LITERAL..MAX_LITERAL) found.add(text)
+        }
     }
 
     /**
@@ -69,6 +90,27 @@ internal object SeedFactsReader {
             if (fragment.length !in MIN_LITERAL..MAX_LITERAL || fragment.any { it in FORBIDDEN_IN_LITERAL }) continue
             if ('/' in fragment || '.' in fragment) found.add(fragment)
         }
+    }
+
+    /**
+     * The paths and file names inside a string constant that is no literal because of a space or a bracket
+     * (`"read core/x.yml first"`, the list `"a.yml, b.yml"`, the pattern `"core/[a-z]+.yml"`), cut at the characters
+     * a path does not hold. A piece counts when it holds a slash or a dot.
+     */
+    private fun mentions(pool: ConstantPool): List<String> {
+        val found = TreeSet<String>()
+        pool.forEachOfTag(ConstantPool.STRING) { index ->
+            val text = pool.stringValue(index)
+            if ('/' !in text && '.' !in text) return@forEachOfTag
+            for (part in text.split(*CONCAT_TAG_CHARS)) {
+                if (part.none { it in FORBIDDEN_IN_LITERAL }) continue
+                for (raw in part.split(*TEXT_BREAKS)) {
+                    val piece = raw.trimEnd(':', '.')
+                    if (('/' in piece || '.' in piece) && piece.length in MIN_LITERAL..MAX_LITERAL) found.add(piece)
+                }
+            }
+        }
+        return found.toList()
     }
 
     /**
@@ -181,6 +223,9 @@ internal object SeedFactsReader {
     }
 
     private val FORBIDDEN_IN_LITERAL: String = ";(<>[ $CONTROL"
+    private val FORBIDDEN_IN_PATH: String = "$FORBIDDEN_IN_LITERAL."
+    private val TEXT_BREAKS: CharArray = "$FORBIDDEN_IN_LITERAL'\"=,)]|&+^".toCharArray()
+    private val NAMING_TAGS = intArrayOf(ConstantPool.CLASS, ConstantPool.MODULE, ConstantPool.PACKAGE)
 
     private val FORBIDDEN_IN_ARRAY_LITERAL: String = "(<> $CONTROL"
 }

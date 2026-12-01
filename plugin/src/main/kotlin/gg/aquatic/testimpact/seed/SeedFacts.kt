@@ -4,12 +4,16 @@ package gg.aquatic.testimpact.seed
  * What one class file says that its bytecode references do not: the unit that can be cached per class.
  *
  * - [name]: binary name of the class.
- * - [literals]: sorted, distinct Utf8 constants that look like a dotted name or a resource path.
+ * - [literals]: sorted, distinct Utf8 constants that look like a dotted name or a resource path; a constant with a
+ *   slash and no dot counts unless it is the name of a class, module or package entry.
  * - [dynamic]: the class calls reflection or service loading APIs, so what it reaches is not visible in bytecode.
  * - [loadsResources]: the class calls a resource lookup such as `Class.getResource`.
  * - [provides]: `provides ... with ...` clauses when the class is a module descriptor, sorted by service.
  * - [words]: sorted, distinct string constants made of letters, digits, `_` and `-` only (a bare resource stem such as
  *   `limits`); they are never a dependency edge, only a way to tell that a resource may be named without its path.
+ * - [mentions]: sorted, distinct paths and file names (a piece with a slash or a dot) found inside string constants
+ *   that are no literal because they hold a space or a bracket (a message, a list, a pattern); like [words] they only
+ *   tell that a resource may be named.
  */
 internal data class SeedFacts(
     val name: String,
@@ -18,4 +22,5 @@ internal data class SeedFacts(
     val loadsResources: Boolean,
     val provides: List<ServiceProvision>,
     val words: List<String> = emptyList(),
+    val mentions: List<String> = emptyList(),
 )

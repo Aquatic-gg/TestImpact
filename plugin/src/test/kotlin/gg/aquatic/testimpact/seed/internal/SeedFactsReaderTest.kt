@@ -39,7 +39,8 @@ class SeedFactsReaderTest {
         b.utf8("data.csv")
         b.utf8("(Lp.A;)V")
         b.utf8("<init>")
-        b.utf8("p/Outer\$Inner")
+        b.classRef("p/Outer\$Inner")
+        b.utf8("conf/features")
         b.utf8("SMAP\nMain.kt\nKotlin\n*S Kotlin\n*F\n+ 1 Main.kt\np.Main")
         b.utf8("two words.txt")
         b.utf8("arr[0].x")
@@ -53,8 +54,48 @@ class SeedFactsReaderTest {
 
         assertEquals("p.Main", facts.name)
         assertEquals(
-            listOf("/gg/res/plugin.yml", "b.".padEnd(1024, 'x'), "data.csv", "p.Target"),
+            listOf("/gg/res/plugin.yml", "b.".padEnd(1024, 'x'), "conf/features", "data.csv", "p.Target"),
             facts.literals,
+        )
+    }
+
+    @Test
+    fun `a constant with a slash and no dot is a literal unless a class, module or package entry names it`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.classRef("[Lq/Element;")
+        b.utf8("src/test/resources/features")
+        b.utf8("classpath:com/acme/features")
+        b.utf8("com/acme/")
+        b.utf8("(Lq/Arg;)V")
+        b.utf8("Lq/Field;")
+        b.utf8("/")
+        b.utf8("two words/dir")
+
+        assertEquals(
+            listOf("classpath:com/acme/features", "com/acme/", "src/test/resources/features"),
+            SeedFactsReader.read(b.classFile(self)).literals,
+        )
+    }
+
+    @Test
+    fun `the paths and file names inside a text are mentions, a literal is not`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("read core/x.yml first")
+        b.string("core/[a-z]+.yml")
+        b.string("a.yml, b.yml")
+        b.string("see docs/guide.")
+        b.string("key=conf/a.xml;other='conf/b.xml'")
+        b.string("load \u0001 from conf/\u0001.yml")
+        b.string("plain words only")
+        b.string("core/exact.yml")
+        b.string("exact.yml")
+        b.utf8("not a/string.yml")
+
+        assertEquals(
+            listOf(".yml", "a.yml", "b.yml", "conf/", "conf/a.xml", "conf/b.xml", "core/", "core/x.yml", "docs/guide"),
+            SeedFactsReader.read(b.classFile(self)).mentions,
         )
     }
 
@@ -76,7 +117,7 @@ class SeedFactsReaderTest {
     }
 
     @Test
-    fun `a string constant with a slash and no dot is a literal but a descriptor-like name is not`() {
+    fun `a string constant with a slash and no dot is a literal but the name of a class entry is not`() {
         val b = ClassBytes()
         val self = b.classRef("p/Main")
         b.string("core/x")
@@ -84,7 +125,7 @@ class SeedFactsReaderTest {
         b.string("core/")
         b.string("a b/c")
         b.string("plain")
-        b.utf8("p/Outer\$Inner")
+        b.classRef("p/Outer\$Inner")
 
         assertEquals(
             listOf("core/", "core/x", "src/main/resources/core"),
@@ -183,6 +224,7 @@ class SeedFactsReaderTest {
 
         assertEquals("module-info", facts.name)
         assertEquals(listOf(ServiceProvision("p.api.Api", listOf("p.impl.A", "p.impl.B"))), facts.provides)
+        assertEquals(listOf("java.base"), facts.literals, "the package entry p/api is a name, not a path")
         assertFalse(facts.dynamic)
     }
 
@@ -235,6 +277,17 @@ class SeedFactsReaderTest {
         val facts = compiled(KotlinConcat::class.java)
 
         assertTrue("limits" in facts.words, facts.words.toString())
+    }
+
+    @Test
+    fun `a format string, a glob, a text and an annotation value of javac and kotlinc are read as written`() {
+        for (facts in listOf(compiled(JavaConcat::class.java), compiled(KotlinConcat::class.java))) {
+            assertTrue("schema/%s.json" in facts.literals, facts.literals.toString())
+            assertTrue("schema/*.json" in facts.literals, facts.literals.toString())
+            assertTrue("fixture/features" in facts.literals, facts.literals.toString())
+            assertEquals(listOf("conf/app.yml", "quotas.yml"), facts.mentions)
+            assertTrue(facts.literals.none { it.startsWith("gg/") || it.startsWith("java/") || it.startsWith("kotlin/") }, facts.literals.toString())
+        }
     }
 
     @Test
