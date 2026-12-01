@@ -37,9 +37,15 @@ Write links between wiki pages as `Page-name.md#anchor`, so they resolve in the 
 
 ## Releases
 
-The maintainer publishes and tags releases; a pull request never does. A release goes to the Gradle Plugin Portal with the `publishPlugins` task and `-Pversion=<release version>`, because the Portal refuses a `-SNAPSHOT` version. Credentials come from the maintainer's environment and are never committed:
+A release is one pushed tag; a pull request never publishes. The maintainer moves the finished entries of `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z]` heading, merges that, then tags the merge commit with `vX.Y.Z` and pushes the tag.
 
-- Portal key and secret: Gradle properties `gradle.publish.key` and `gradle.publish.secret`, or the environment variables `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET`.
-- Signing key and password: Gradle properties `signingKey` and `signingPassword`, or the environment variables `ORG_GRADLE_PROJECT_signingKey` and `ORG_GRADLE_PROJECT_signingPassword`. Signing is required only when `publishPlugins` runs.
+The `release` workflow (`.github/workflows/release.yml`) refuses a tag that is not on `master`, has no filled `## [X.Y.Z]` section (`scripts/release-notes.sh X.Y.Z` prints it) or is a `-SNAPSHOT`. It then builds and tests the tagged commit, publishes with `publishPlugins -Pversion=X.Y.Z` (the Portal refuses a `-SNAPSHOT` version) and creates the GitHub release from the changelog section; a version with a `-` suffix becomes a pre-release.
+
+Credentials never enter the repository:
+
+- Portal key and secret: the repository secrets `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` in CI; locally the Gradle properties `gradle.publish.key` and `gradle.publish.secret`, or the same environment variables.
+- Signing is optional, because the Portal does not require it: set the Gradle properties `signingKey` and `signingPassword` (environment variables `ORG_GRADLE_PROJECT_signingKey` and `ORG_GRADLE_PROJECT_signingPassword`) and the artifacts are signed.
+
+The first version of a plugin id goes through a manual review by Gradle, which writes to the email of the Portal account; a change of group or plugin id starts that review again. The Portal may ask for proof of the domain behind the id (`gg.aquatic`, a DNS TXT record).
 
 Add every user-visible change to `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).

@@ -250,7 +250,8 @@ val signingKey: Provider<String> = providers.gradleProperty("signingKey")
 val signingPassword: Provider<String> = providers.gradleProperty("signingPassword")
 
 signing {
-    setRequired(provider { gradle.taskGraph.hasTask(":plugin:publishPlugins") })
+    // The Plugin Portal does not require signatures: sign only when a key is supplied.
+    setRequired(false)
     if (signingKey.isPresent) {
         useInMemoryPgpKeys(signingKey.get(), signingPassword.orNull)
         sign(publishing.publications)
