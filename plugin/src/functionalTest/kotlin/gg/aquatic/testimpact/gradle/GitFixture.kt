@@ -21,7 +21,11 @@ internal object GitFixture {
     }
 
     fun git(root: Path, vararg args: String): String {
-        val command = listOf("git", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false") + args
+        // No detached `git maintenance` after a commit: it creates and deletes files under .git while a test reads it.
+        val command = listOf(
+            "git", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
+            "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "gc.autoDetach=false",
+        ) + args
         val builder = ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true)
         builder.environment().apply {
             put("GIT_CONFIG_GLOBAL", emptyConfig.toString())
