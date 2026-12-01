@@ -62,4 +62,18 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 
 The harness also reports the share of killed mutants whose task ran in full per rule and, for `wide-change`, a counterfactual: the share of test classes the selection held and whether the failing classes lay inside it. With the threshold at 100 % the counterfactual recall is already 100 % on the large project, so `wideChangePercent` stays at 60 (a documented decision, not a gap in recall). The reading of changed resources has narrowed `resource-change` since this run; the figures of the same project before and after:
 
-WAVES_FIGURES_PENDING
+| | before | after |
+| --- | --- | --- |
+| Mutants planned / measured | 18 / 18 | 18 / 18 |
+| Stillborn / survived | 2 / 5 | 1 / 4 |
+| Killed | 11 | 13 |
+| Escaped | 0 | 0 |
+| Recall | 100 % | 100 % |
+| Share of killed mutants that ran the whole task | 90.9 % (10 of 11) | 100 % (13 of 13) |
+| of which `wide-change` | 81.8 % | 84.6 % |
+| of which `resource-change` | 9.1 % | 15.4 % |
+| `wide-change` counterfactual (selected share, recall) | 100 %, 100 % | 100 %, 100 % |
+| Precision | 0.6 % | 0.5 % |
+| Saving | 69.6 % | 68.3 % |
+
+The share of whole-task runs did not fall on this project: it is 100 % after against 91 % before, and precision and saving are a little lower (0.5 % against 0.6 %, 68.3 % against 69.6 %). Recall stayed 100 % with no escaped mutant. The two runs measured different trees of the project, so the killed and surviving mutants are not the same ones and the figures are aggregates, not a paired comparison. The reason is the project, not the new rules: all 13 killed mutants of the large Kotlin project fall to `wide-change` (the change reaches most test classes through shared code, 11) or `resource-change` (2), and both stay full runs on purpose. The gap "`wide-change` on a large Kotlin project" is therefore documented, not closed (see [Known gaps](Known-gaps.md)); on this project the selection saves only where the changed class has a narrow reach.
