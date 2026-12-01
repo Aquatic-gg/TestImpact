@@ -1,0 +1,139 @@
+package gg.aquatic.testimpact.seed.internal
+
+/**
+ * Decides whether a string may name the resource at [path], or a directory that holds it, in a way other than its
+ * full path. One rule for every string, after the normalisation of [PathForm]:
+ *
+ * - the string lines up with the directories of the resource and, at its end, with the file: as the path from the
+ *   root, as a part of it (a path relative to a package) or behind any prefix (a path in the file system). A
+ *   directory has to be equal; the file is matched by its name, by a [nameForms] entry or by any start of the name;
+ * - an open string (a wildcard or a placeholder) matches by what precedes the placeholder, the interrupted segment as
+ *   a start of a directory or of the file, or by the path after its last placeholder; with nothing before it, the
+ *   constant text after it only has to end the path, and a bare scheme with a wildcard (`classpath*:**`) is enough;
+ * - the string continues below the directory of the resource and ends without an extension;
+ * - the string is a root of the source or output layout, or a directory above one.
+ *
+ * Deliberately wide: a match only costs a full run, a miss would skip a test.
+ */
+internal class ResourceNaming(path: String) {
+    private val lower = path.lowercase()
+    private val located: List<String> = lower.split('/')
+    private val depth = located.size - 1
+    private val file = located[depth]
+    private val names: Set<String> = nameForms(file)
+
+    /** Whether [text] may name the resource or a directory that holds it. */
+    fun namedBy(text: String): Boolean = PathForm.readings(text).any(::matches)
+
+    /** Whether one of the lower-case [words] is a name the file goes by without its directory. */
+    fun namedByWord(words: Set<String>): Boolean = names.any { it in words }
+
+    private fun matches(form: PathForm): Boolean {
+        val whole = form.segments
+        val headless = whole.isEmpty() && form.partial.isEmpty()
+        if (form.open && !form.dotted) {
+            if (headless && (if (form.tail.isEmpty()) form.wildRoot else "/$lower".endsWith(form.tail))) return true
+            val after = form.tailSegments
+            if (after.isNotEmpty() && (linesUp(after, false, false) || continuesBelow(after))) return true
+        }
+        if (headless) return false
+        val startsLast = form.partial.isNotEmpty()
+        if (linesUp(if (startsLast) whole + form.partial else whole, startsLast, form.dotted)) return true
+        if (form.dotted || startsLast) return false
+        return continuesBelow(whole) || isLayoutRoot(whole)
+    }
+
+    /**
+     * A string lines up when it as a whole lies somewhere along the located path, or when its end lies at the start
+     * of that path (anything may precede a path from the root). A dotted string is taken as a whole only.
+     */
+    private fun linesUp(probe: List<String>, startsLast: Boolean, dotted: Boolean): Boolean {
+        for (at in 0..depth) {
+            if (alignsAt(probe, 0, at, startsLast, dotted)) return true
+        }
+        if (dotted) return false
+        return (1 until probe.size).any { alignsAt(probe, it, 0, startsLast, false) }
+    }
+
+    private fun alignsAt(probe: List<String>, from: Int, at: Int, startsLast: Boolean, dotted: Boolean): Boolean {
+        val count = probe.size - from
+        if (count < 1 || at + count - 1 > depth) return false
+        for (i in 0 until count - 1) {
+            if (probe[from + i] != located[at + i]) return false
+        }
+        val last = probe[probe.size - 1]
+        val target = at + count - 1
+        return when {
+            startsLast -> located[target].startsWith(last)
+            target < depth -> located[target] == last
+            dotted -> last in names
+            else -> last in names || file.startsWith(last)
+        }
+    }
+
+    private fun continuesBelow(segments: List<String>): Boolean {
+        if (depth == 0 || '.' in segments[segments.size - 1]) return false
+        return (0 until segments.size - depth).any { start -> (0 until depth).all { segments[start + it] == located[it] } }
+    }
+
+    private fun isLayoutRoot(segments: List<String>): Boolean = segments.indices.any { start ->
+        val rest = segments.subList(start, segments.size)
+        (if (start == 0) LAYOUT_ROOTS + OUTPUT_RELATIVE_ROOTS else LAYOUT_ROOTS).any { root ->
+            rest.size <= root.size && rest.indices.all { if (root[it] == ANY) '.' !in rest[it] else root[it] == rest[it] }
+        }
+    }
+
+    companion object {
+        private const val ANY = "*"
+
+        /** Source and output roots by convention; a string that is a prefix of one names a directory above it. */
+        private val LAYOUT_ROOTS = listOf(
+            listOf("src", ANY, ANY),
+            listOf("build", "resources", ANY),
+            listOf("build", "classes", ANY, ANY),
+            listOf("target", "classes"),
+            listOf("target", "test-classes"),
+        )
+
+        /** The same roots named from the output directory, which only a whole string can mean. */
+        private val OUTPUT_RELATIVE_ROOTS = listOf(
+            listOf("resources", ANY),
+            listOf("classes", ANY, ANY),
+            listOf("test-classes"),
+        )
+
+        /** A root spelled piece by piece: the first directory and what follows it in a layout root. */
+        private val ROOT_WORDS = mapOf(
+            "src" to setOf("main", "test", "resources"),
+            "build" to setOf("resources", "classes"),
+            "target" to setOf("classes", "test-classes"),
+        )
+
+        /**
+         * Whether the [words] of one class spell a source or output root (`Path.of("src", "main", "resources")`,
+         * `File(buildDir, "resources")` next to a `"build"`). One such word alone is too common to mean a root.
+         */
+        fun spellsRoot(words: Collection<String>): Boolean {
+            val lower = words.mapTo(HashSet()) { it.lowercase() }
+            return ROOT_WORDS.any { (first, next) -> first in lower && next.any { it in lower } }
+        }
+
+        private const val NAME_BREAKS = "._-"
+
+        /**
+         * The names a file goes by: the file name and the name cut at every `.`, `_` or `-` (`messages` for
+         * `messages_de.properties`, `Order` for `Order.hbm.xml`, `application` for `application-dev.yml`), with and
+         * without that character, since a name completed at runtime keeps it (`"messages_" + locale`).
+         */
+        fun nameForms(file: String): Set<String> {
+            val forms = hashSetOf(file)
+            for (i in 1 until file.length) {
+                if (file[i] in NAME_BREAKS) {
+                    forms.add(file.substring(0, i))
+                    forms.add(file.substring(0, i + 1))
+                }
+            }
+            return forms
+        }
+    }
+}

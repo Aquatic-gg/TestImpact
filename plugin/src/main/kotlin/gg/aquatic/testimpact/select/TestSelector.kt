@@ -261,9 +261,11 @@ internal object TestSelector {
      * The detail of the first changed resource the graph cannot prove a reader for, null when every one can be walked.
      * A resource narrows only when its entry exists in a class root of the task (a source folder alone does not
      * count: processing may rename, move or exclude the file), its directory is the package of a scanned class
-     * (root-level files, `META-INF`, `db`, `templates` and `static` are read by libraries by convention, which
-     * bytecode does not show) and every reader is known: a class holds its full path and none holds a looser form of
-     * it; a loader of unknown name alone does not count.
+     * (root-level files, `META-INF`, `db`, `templates` and `static` are read by libraries under fixed names, which
+     * bytecode does not show) and every reader is known, see [SeedGraph.isAttributed]: a class holds its full path
+     * and no string of the task may name the file or its directory in another way; a loader of unknown name alone
+     * does not count. A package directory does not rule out a library convention: a file named after a class beside
+     * it (a mapper or mapping XML, a test context) is read for that class, which [SeedGraph.dependents] returns.
      */
     private fun unmappedResource(
         seeds: List<Seed>,

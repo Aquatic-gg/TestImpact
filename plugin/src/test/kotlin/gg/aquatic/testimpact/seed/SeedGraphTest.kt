@@ -16,10 +16,15 @@ class SeedGraphTest {
         loads: Boolean = false,
         provides: List<ServiceProvision> = emptyList(),
         words: List<String> = emptyList(),
-    ) = SeedFacts(name, literals.sorted(), dynamic, loads, provides, words.sorted())
+        mentions: List<String> = emptyList(),
+    ) = SeedFacts(name, literals.sorted(), dynamic, loads, provides, words.sorted(), mentions.sorted())
 
-    private fun res(path: String, tokens: List<String> = emptyList(), descriptor: Boolean = tokens.isNotEmpty()) =
-        ResourceFacts(path, tokens.sorted(), descriptor)
+    private fun res(
+        path: String,
+        tokens: List<String> = emptyList(),
+        descriptor: Boolean = tokens.isNotEmpty(),
+        paths: List<String> = emptyList(),
+    ) = ResourceFacts(path, tokens.sorted(), descriptor || paths.isNotEmpty(), paths = paths.sorted())
 
     private fun graph(
         classes: List<SeedFacts> = emptyList(),
@@ -252,6 +257,268 @@ class SeedGraphTest {
         assertFalse(attributedWith("src/main/resources/core"), "source directory")
         assertFalse(attributedWith("classpath:core"), "prefixed directory")
         assertFalse(attributedWith("core/data"), "prefix below the directory")
+    }
+
+    private val limits = "com/acme/core/limits.yml"
+    private val bundle = "com/acme/i18n/messages_de.properties"
+
+    /** The strings that name [path] among [strings], each held by a class beside the holder of the full path. */
+    private fun naming(path: String, strings: List<String>): List<String> = strings.filter { literal ->
+        !graph(listOf(cls("a.Full", listOf(path)), cls("a.Other", listOf(literal)))).isAttributed("/$path")
+    }
+
+    private fun assertAllName(path: String, vararg strings: String) = assertEquals(strings.toList(), naming(path, strings.toList()))
+
+    private fun assertNoneNames(path: String, vararg strings: String) = assertEquals(emptyList(), naming(path, strings.toList()))
+
+    @Test
+    fun `a source or output root or a directory above it names every resource`() {
+        assertAllName(
+            limits,
+            "src/main/resources",
+            "src/main/resources/",
+            "src/main",
+            "src/",
+            "src/main/java",
+            "build/resources/main",
+            "build/resources",
+            "build/classes/kotlin/main",
+            "build/classes",
+            "build/",
+            "target/classes",
+            "target/test-classes",
+            "module/src/test/resources",
+            "../core/build/resources/main",
+            "file:src/main/resources",
+            "C:\\work\\app\\src\\main\\resources",
+            "resources/main",
+            "classes/java/main",
+        )
+    }
+
+    @Test
+    fun `a directory that holds the resource names it in every notation`() {
+        assertAllName(
+            limits,
+            "com/acme/core",
+            "com/acme/core/",
+            "/com/acme",
+            "com/",
+            "acme/core",
+            "src/main/resources/com/acme",
+            "build/resources/main/com",
+            "classpath:com/acme",
+            "classpath:/com/acme/core/",
+            "./com/acme",
+            "com.acme.core",
+            "com.acme",
+            "com.acme.",
+            "acme.core",
+            "COM/Acme",
+        )
+    }
+
+    @Test
+    fun `the file is named by its name, its stem or a start of it behind any directory part or prefix`() {
+        assertAllName(
+            limits,
+            "limits.yml",
+            "core/limits.yml",
+            "/core/limits",
+            "com/acme/core/limits",
+            "com/acme/core/lim",
+            "classpath:com/acme/core/limits",
+            "classpath:/com/acme/core/limits.yml",
+            "file:src/main/resources/com/acme/core/limits.yml",
+            "jar:file:/opt/app.jar!/com/acme/core/limits.yml",
+            "C:\\work\\src\\main\\resources\\com\\acme\\core\\limits.yml",
+            "../core/limits.yml",
+            "com/acme/core/./limits.yml",
+            "Com/Acme/Core/Limits.YML",
+            "com.acme.core.limits",
+            "core.limits",
+            "limits.yml?version=2",
+        )
+        assertAllName(
+            bundle,
+            "com.acme.i18n.messages",
+            "i18n.messages",
+            "classpath:com/acme/i18n/messages",
+            "com/acme/i18n/messages_",
+            "messages_de",
+            "com.acme.i18n.messages_de",
+        )
+        assertAllName("com/acme/core/Order.hbm.xml", "com/acme/core/Order", "com.acme.core.Order", "Order.hbm")
+        assertAllName("com/acme/core/application-dev.yml", "com/acme/core/application", "core/application-")
+    }
+
+    @Test
+    fun `a wildcard or a format placeholder names what its constant parts allow`() {
+        assertAllName(
+            limits,
+            "com/acme/core/*.yml",
+            "com/acme/core/%s.yml",
+            "com/acme/core/{}.yml",
+            "com/acme/core/\${name}.yml",
+            "com/acme/core/lim%s",
+            "com/acme/**",
+            "com/ac*",
+            "classpath*:com/acme/**/*.yml",
+            "classpath*:**/*.yml",
+            "classpath*:**",
+            "file:**",
+            "*.yml",
+            "%s.yml",
+            "%1\$s/%2\$s.yml",
+            "**/limits.yml",
+            "%s/core/limits.yml",
+            "\${basedir}/src/main/resources/com/acme/core/limits.yml",
+            "com/acme/%s/limits.yml",
+            "com.acme.%s",
+            "com.acme.core.lim%s",
+            "src/%s/resources",
+        )
+        assertAllName(bundle, "com/acme/i18n/messages_%s.properties", "messages_%s.properties", "com.acme.i18n.messages_%s")
+    }
+
+    @Test
+    fun `a path below the directory of the resource without an extension names it`() {
+        assertAllName(limits, "com/acme/core/data", "com/acme/core/sub/data", "src/main/resources/com/acme/core/data")
+    }
+
+    @Test
+    fun `a string that can only name something else does not name the resource`() {
+        assertNoneNames(
+            limits,
+            "com/acme/core/other.yml",
+            "com/acme/other/limits.yml",
+            "org/acme/core/limits.yml",
+            "other/limits.yml",
+            "limits.yml.bak",
+            "limits.json",
+            "com.acme.core.Other",
+            "com.acme.other",
+            "com.acme.core.sub.",
+            "com/acme/core/sub/data.json",
+            "src/main/resources/other",
+            "src/test/resources/fixtures/sample.json",
+            "build/reports/tests",
+            "build/resources/main/static/app.js",
+            "other/*.yml",
+            "*.json",
+            "%s.json",
+            "com/acme/other/%s.yml",
+            "https://acme.com/core/limits.yml",
+            "http://localhost/com/acme",
+        )
+    }
+
+    @Test
+    fun `a string without any constant path part is not read`() {
+        assertNoneNames(limits, "%s/%s", "%s.%s", "{}/{}", "**/*", "*.*", "*:*", "java.lang:*", "name:%s", "file:%s", "classpath:", "file:/", "./", "//")
+    }
+
+    @Test
+    fun `a bare word names the file by its name cut at a dot, an underscore or a hyphen, in any case`() {
+        fun named(path: String, vararg words: String) =
+            !graph(listOf(cls("p.Reader", listOf(path)), cls("p.Words", words = words.toList()))).isAttributed("/$path")
+        assertTrue(named(limits, "limits"))
+        assertTrue(named(limits, "LIMITS"))
+        assertTrue(named(bundle, "messages"))
+        assertTrue(named(bundle, "messages_"))
+        assertTrue(named(bundle, "messages_de"))
+        assertTrue(named("com/acme/core/application-dev.yml", "application"))
+        assertTrue(named("com/acme/core/LICENSE", "license"))
+        assertFalse(named(limits, "limit", "lim", "core", "acme", "com", "yml", "resources"))
+        assertFalse(named(bundle, "de", "properties", "i18n", "message"))
+    }
+
+    @Test
+    fun `the words of one class that spell a source or output root name every resource`() {
+        fun named(vararg words: String, elsewhere: List<String> = emptyList()) = !graph(
+            listOf(cls("p.Reader", listOf(limits)), cls("p.Walker", words = words.toList()), cls("p.Other", words = elsewhere)),
+        ).isAttributed("/$limits")
+        assertTrue(named("src", "main", "resources"))
+        assertTrue(named("SRC", "test"))
+        assertTrue(named("build", "resources", "main"))
+        assertTrue(named("build", "classes"))
+        assertTrue(named("target", "test-classes"))
+        assertFalse(named("src", "target", "dst"))
+        assertFalse(named("resources", "main", "test", "classes"))
+        assertFalse(named("src", elsewhere = listOf("main", "resources")), "the words of two classes do not combine")
+    }
+
+    @Test
+    fun `a path inside a longer text names the resource even when it is the full path`() {
+        fun named(vararg mentions: String) =
+            !graph(listOf(cls("p.Reader", listOf(limits)), cls("p.Text", mentions = mentions.toList()))).isAttributed("/$limits")
+        assertTrue(named(limits))
+        assertTrue(named("com/acme/core/"))
+        assertTrue(named("src/main/resources"))
+        assertFalse(named("docs/guide", "and/or", "I/O", "https://acme.com/core/limits.yml"))
+    }
+
+    @Test
+    fun `what another descriptor holds names the resource, its own content and a dependency build file do not`() {
+        fun attributed(vararg resources: ResourceFacts) =
+            graph(listOf(cls("p.Reader", listOf(limits))), resources.toList()).isAttributed("/$limits")
+        assertTrue(attributed())
+        assertTrue(attributed(res("application.yml", listOf("org.other.Thing", "com.acme.core.Reader"), paths = listOf("conf/other.yml"))))
+        assertFalse(attributed(res("application.yml", listOf("com.acme.core.Limits"))), "a class named like the file")
+        assertFalse(attributed(res("application.yml", paths = listOf("classpath:com/acme/core/limits.yml"))), "full path")
+        assertFalse(attributed(res("application.yml", paths = listOf(limits))), "full path without a prefix")
+        assertFalse(attributed(res("application.yml", listOf("limits.yml"))), "file name")
+        assertFalse(attributed(res("application.yml", listOf("com.acme.core.limits"))), "dotted stem")
+        assertFalse(attributed(res("application.yml", listOf("com.acme.core"))), "package")
+        assertFalse(attributed(res("application.yml", paths = listOf("classpath*:com/acme/**/*.yml"))), "pattern")
+        assertFalse(attributed(res("application.yml", paths = listOf("file:src/main/resources/"))), "source root")
+        assertFalse(attributed(res("META-INF/MANIFEST.MF", listOf("com.acme"))), "a descriptor of any root")
+        assertTrue(attributed(res(limits, listOf("com.acme.core.limits"), paths = listOf(limits, "src/main/resources"))))
+        assertTrue(attributed(res("META-INF/maven/com.acme/lib/pom.xml", listOf("com.acme"), paths = listOf("src/main/resources"))))
+        assertTrue(attributed(ResourceFacts("notes.bin", listOf("com.acme"), descriptor = false, paths = listOf(limits))))
+    }
+
+    @Test
+    fun `a class of the package named like the file and the classes the file names depend on it`() {
+        val classes = listOf(
+            cls("com.acme.core.OrderMapper"),
+            cls("com.acme.core.OrderMapper\$Companion"),
+            cls("com.acme.core.Order"),
+            cls("com.acme.core.OrderMapperTest"),
+            cls("com.acme.core.OrderMap"),
+            cls("com.acme.other.OrderMapper"),
+            cls("com.acme.core.sub.OrderMapper"),
+            cls("x.Validator", listOf("/com/acme/core/OrderMapper.xml")),
+        )
+        val resources = listOf(
+            res("com/acme/core/OrderMapper.xml", listOf("com.acme.core.Order", "com.acme.core.Gone", "com.acme.core")),
+            res("com/acme/core/Order.hbm.xml"),
+            res("com/acme/core/OrderMapperTest-context.xml"),
+            res("com/acme/core/Order_de.properties"),
+        )
+        val g = graph(classes, resources)
+        assertEquals(
+            listOf(
+                "com.acme.core.Order" to SeedKind.DESCRIPTOR,
+                "com.acme.core.OrderMapper" to SeedKind.RESOURCE_NAME,
+                "com.acme.core.OrderMapper\$Companion" to SeedKind.RESOURCE_NAME,
+                "x.Validator" to SeedKind.RESOURCE_NAME,
+            ),
+            g.pairs("/com/acme/core/OrderMapper.xml"),
+        )
+        assertEquals(listOf("com.acme.core.Order" to SeedKind.RESOURCE_NAME), g.pairs("/com/acme/core/Order.hbm.xml"))
+        assertEquals(listOf("com.acme.core.OrderMapperTest" to SeedKind.RESOURCE_NAME), g.pairs("/com/acme/core/OrderMapperTest-context.xml"))
+        assertEquals(listOf("com.acme.core.Order" to SeedKind.RESOURCE_NAME), g.pairs("/com/acme/core/Order_de.properties"))
+        assertEquals(emptyList(), g.pairs("/com/acme/core/order.yml"), "a reader builds the name from the class name as written")
+        assertTrue(g.isAttributed("/com/acme/core/OrderMapper.xml"), "the class beside the file does not make it unattributed")
+    }
+
+    @Test
+    fun `mentions and descriptor paths of one name on several roots are merged`() {
+        val classes = listOf(cls("p.A", listOf(limits)), cls("p.A", mentions = listOf("com/acme/core/")))
+        assertFalse(graph(classes).isAttributed("/$limits"))
+        val resources = listOf(res("app.yml", listOf("x.A")), res("app.yml", paths = listOf("com/acme/core/")))
+        assertFalse(graph(listOf(cls("p.A", listOf(limits))), resources).isAttributed("/$limits"))
     }
 
     @Test

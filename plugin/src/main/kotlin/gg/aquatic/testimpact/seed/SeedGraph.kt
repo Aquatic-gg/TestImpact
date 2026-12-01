@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.seed
 
 import gg.aquatic.testimpact.seed.internal.PackageNames
+import gg.aquatic.testimpact.seed.internal.ResourceNaming
 
 /**
  * Immutable graph of the reverse edges bytecode references do not show: services, class and package names held in
@@ -25,56 +26,43 @@ internal class SeedGraph private constructor(
     private val dynamicByPackage: Map<String, List<String>> = classes.filter { it in dynamicNames }.groupBy { PackageNames.of(it) }
     private val loaders: List<String> = classes.filter { byName.getValue(it).loadsResources }
     private val reflectors: List<String> = classes.filter { byName.getValue(it).dynamic }
-    private val words: Set<String> = byName.values.flatMapTo(HashSet()) { it.words }
+    private val words: Set<String> by lazy { byName.values.flatMapTo(HashSet()) { facts -> facts.words.map { it.lowercase() } } }
+    private val mentions: Set<String> by lazy { byName.values.flatMapTo(HashSet()) { it.mentions } }
+    private val rootSpelled: Boolean by lazy { byName.values.any { ResourceNaming.spellsRoot(it.words) } }
+    private val byPackage: Map<String, List<String>> by lazy { classes.groupBy { PackageNames.of(it) } }
+    private val tokensByPath: Map<String, List<String>> by lazy { resources.associate { it.path to it.tokens } }
 
     /** True when [name] was scanned and either calls reflection APIs or lies under a `dynamicPackages` entry. */
     fun isDynamic(name: String): Boolean = name in dynamicNames
 
     /**
-     * Whether every consumer of [node] is known: a scanned class holds the full resource path as a literal and no
-     * class holds a looser form of it, or the resource is a services file whose interface was scanned. A looser form
-     * is a way to name the file that the walk does not follow: the bare file name or a shorter suffix, the path with
-     * a prefix (`src/main/resources/...`, `classpath:...`), with backslashes, without its extension, or the
-     * directory of the resource or a path below it. False means a consumer may exist that is unknown (a library
-     * reading a configuration, a name built at runtime, a file opened by path); [dependents] still returns the
-     * resource loaders as a fallback, but a caller that needs the "uncertain, run everything" guarantee must run
-     * everything for such a node. Classes are always attributed.
+     * Whether every consumer of [node] is known: a scanned class holds the full resource path as a literal and
+     * nothing else in the task may name the file, or the resource is a services file whose interface was scanned.
+     * One rule decides the second half: no string of the task, read as a path by [ResourceNaming], names the file,
+     * a directory that holds it or a pattern it matches, other than that full path. The strings are the literals,
+     * the bare words and the paths inside longer texts of every scanned class, and what every other descriptor
+     * holds; the descriptors under `META-INF/maven/` are the build files of a dependency and are left out. A class
+     * whose words spell a source or output root (`"src"` with `"main"`) names every resource. Such a
+     * string is a way to reach the file that the walk does not follow (a directory that is walked, a name completed
+     * at runtime, a pattern, a file opened through the file system, a configuration that hands the path to a
+     * library). False means a consumer may exist that is unknown; [dependents] still returns the resource loaders as
+     * a fallback, but a caller that needs the "uncertain, run everything" guarantee must run everything for such a
+     * node. Classes are always attributed.
      */
     fun isAttributed(node: String): Boolean {
         if (!node.startsWith("/")) return true
         serviceFiles[node]?.let { return it in byName }
         val path = node.substring(1)
-        if (path !in holders) return false
-        val forms = LooseForms(path)
-        return holders.keys.none(forms::matches) && !forms.matchesWord(words)
+        if (path !in holders || rootSpelled) return false
+        val naming = ResourceNaming(path)
+        if (naming.namedByWord(words) || holders.keys.any { it != path && naming.namedBy(it) }) return false
+        if (mentions.any(naming::namedBy)) return false
+        return resources.none { it.path != path && mayName(it, naming) }
     }
 
-    private class LooseForms(private val path: String) {
-        private val directory = path.substringBeforeLast('/', "")
-        private val names: Set<String>
-        private val directories: Set<String>
-        private val bareStem: String
-
-        init {
-            val dot = path.lastIndexOf('.')
-            val stem = if (dot > path.lastIndexOf('/') + 1) path.substring(0, dot) else path
-            bareStem = stem.substringAfterLast('/')
-            names = (suffixesOf(path) + suffixesOf(stem) + dottedSuffixesOf(stem)).toHashSet()
-            directories = if (directory.isEmpty()) emptySet() else suffixesOf(directory).toHashSet()
-        }
-
-        /** A bare word equal to the stem: a bundle base name or a name a library completes with its directory. */
-        fun matchesWord(words: Set<String>): Boolean = bareStem in words
-
-        fun matches(literal: String): Boolean {
-            if (literal == path) return false
-            val key = literal.replace('\\', '/')
-            if (key in names || key.endsWith("/$path") || key.endsWith(":$path")) return true
-            if (directory.isEmpty()) return false
-            if (key.startsWith("$directory/") && '.' !in key.substringAfterLast('/')) return true
-            val dir = key.trimEnd('/')
-            return dir in directories || dir.endsWith("/$directory") || dir.endsWith(":$directory")
-        }
+    private fun mayName(descriptor: ResourceFacts, naming: ResourceNaming): Boolean {
+        if (!descriptor.descriptor || descriptor.path.startsWith(DEPENDENCY_BUILD_FILES)) return false
+        return descriptor.tokens.any(naming::namedBy) || descriptor.paths.any(naming::namedBy)
     }
 
     /** What depends on [node], a class name or a resource node. */
@@ -100,6 +88,13 @@ internal class SeedGraph private constructor(
         if (rules.marksDynamic(PackageNames.of(name))) reflectors.forEach { found.keep(it, SeedKind.DYNAMIC) }
     }
 
+    /**
+     * Besides the holders of the path, the loaders and the reflecting classes around it, a resource is read on behalf
+     * of classes that never name it: a library derives the file from a class of the same package and the same name
+     * (`OrderMapper.xml`, `Order.hbm.xml`, `OrderTest-context.xml` beside the class), and a descriptor configures
+     * the classes it names. Both are dependents, so their tests run when the file changes. The class name is compared
+     * as written, the way those libraries build the file name from it.
+     */
     private fun resourceDependents(node: String, found: MutableMap<String, SeedKind>) {
         val path = node.substring(1)
         serviceFiles[node]?.let { found.keep(it, SeedKind.SERVICE) }
@@ -109,6 +104,12 @@ internal class SeedGraph private constructor(
         for (pkg in PackageNames.withAncestors(directory)) {
             dynamicByPackage[pkg]?.forEach { found.keep(it, SeedKind.DYNAMIC) }
         }
+        val names = ResourceNaming.nameForms(path.substringAfterLast('/'))
+        byPackage[directory]?.forEach { name ->
+            val simple = name.substring(directory.length).removePrefix(".").substringBefore('$')
+            if (simple in names) found.keep(name, SeedKind.RESOURCE_NAME)
+        }
+        tokensByPath[path]?.forEach { if (it in byName) found.keep(it, SeedKind.DESCRIPTOR) }
     }
 
     private fun MutableMap<String, SeedKind>.keep(from: String, kind: SeedKind) {
@@ -173,19 +174,8 @@ internal class SeedGraph private constructor(
             return result
         }
 
-        /** `api/limits` as a bundle base name is `api.limits`; every dotted tail of it counts as well. */
-        private fun dottedSuffixesOf(stem: String): List<String> {
-            val dotted = stem.replace('/', '.')
-            val result = arrayListOf(dotted)
-            var from = dotted.indexOf('.')
-            while (from >= 0) {
-                result.add(dotted.substring(from + 1))
-                from = dotted.indexOf('.', from + 1)
-            }
-            return result
-        }
-
         private const val SERVICES_DIRECTORY = "META-INF/services/"
+        private const val DEPENDENCY_BUILD_FILES = "META-INF/maven/"
 
         /**
          * Builds the graph. Facts sharing a name (the same class or resource on several roots) are merged into the
@@ -211,6 +201,7 @@ internal class SeedGraph private constructor(
                 name = group[0].name,
                 literals = group.flatMap { it.literals }.distinct().sorted(),
                 words = group.flatMap { it.words }.distinct().sorted(),
+                mentions = group.flatMap { it.mentions }.distinct().sorted(),
                 dynamic = group.any { it.dynamic },
                 loadsResources = group.any { it.loadsResources },
                 provides = group.flatMap { it.provides }.groupBy { it.service }
@@ -226,6 +217,7 @@ internal class SeedGraph private constructor(
                 tokens = group.flatMap { it.tokens }.distinct().sorted(),
                 descriptor = group.any { it.descriptor },
                 onClassRoot = group.any { it.onClassRoot },
+                paths = group.flatMap { it.paths }.distinct().sorted(),
             )
         }
     }

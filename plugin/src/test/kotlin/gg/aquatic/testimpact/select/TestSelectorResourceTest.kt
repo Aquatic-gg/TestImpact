@@ -114,6 +114,48 @@ class TestSelectorResourceTest {
     }
 
     @Test
+    fun `a class walking a resource root or a directory above the resource runs in full`() {
+        unmappedWithLiteral("src/main/resources")
+        unmappedWithLiteral("build/resources/test")
+        unmappedWithLiteral("gg/aquatic")
+        unmappedWithLiteral("gg.aquatic.testimpact.seed.fixture")
+        val walker = SeedFacts("other.Walker", emptyList(), false, false, emptyList(), words = listOf("main", "resources", "src"))
+        assertContains(unmapped("$res/static.txt", classes = exactClasses + walker).detail, "no known reader")
+    }
+
+    @Test
+    fun `a class naming the resource by a pattern or a format runs in full`() {
+        unmappedWithLiteral("$res/*.txt")
+        unmappedWithLiteral("classpath*:gg/aquatic/**/*.txt")
+        unmappedWithLiteral("$res/%s.txt")
+        unmappedWithLiteral("%s.txt")
+    }
+
+    @Test
+    fun `a class naming the resource by a path inside a longer text runs in full`() {
+        val text = SeedFacts("other.Text", emptyList(), false, false, emptyList(), mentions = listOf("src/main/resources/$res"))
+        assertContains(unmapped("$res/static.txt", classes = exactClasses + text).detail, "no known reader")
+    }
+
+    @Test
+    fun `a resource another descriptor names runs in full`() {
+        val application = ResourceFacts("application.yml", emptyList(), true, true, listOf("classpath:$res/static.txt"))
+        assertContains(unmapped("$res/static.txt", resources = onRoot + application).detail, "no known reader")
+        val unrelated = ResourceFacts("application.yml", listOf("org.other.Thing"), true, true, listOf("conf/other.txt"))
+        assertIs<Selection.Known>(select("$res/static.txt", resources = onRoot + unrelated))
+    }
+
+    @Test
+    fun `a file named like a class of its package selects the tests that reach the class`() {
+        val mapper = ResourceFacts("$res/NoLoader.xml", emptyList(), true, true)
+        val validator = SeedFacts("other.Validator", listOf("/$res/NoLoader.xml"), false, false, emptyList())
+        val known = assertIs<Selection.Known>(select("$res/NoLoader.xml", classes = exactClasses + validator, resources = onRoot + mapper))
+        val selected = assertNotNull(known.tests.singleOrNull { it.className == name("res.NoLoaderCheck") })
+        assertContains(selected.path.seedKinds.values, SeedKind.RESOURCE_NAME)
+        assertEquals("/$res/NoLoader.xml", selected.path.start)
+    }
+
+    @Test
     fun `a resource read by a holder in its package selects the test of the holder`() {
         val known = assertIs<Selection.Known>(select("$res/static.txt"))
         val selected = assertNotNull(known.tests.singleOrNull { it.className == name("res.StaticLoaderCheck") })
