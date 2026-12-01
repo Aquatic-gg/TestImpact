@@ -8,7 +8,7 @@ set -euo pipefail
 version="${1:?usage: release-notes.sh <version>}"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || [[ "${version^^}" == *SNAPSHOT* ]]; then
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || [[ "$(printf %s "$version" | tr "[:lower:]" "[:upper:]")" == *SNAPSHOT* ]]; then
   echo "release-notes.sh: '$version' is not a final version; the Portal refuses -SNAPSHOT" >&2
   exit 1
 fi

@@ -32,6 +32,11 @@ jobs:
           git fetch --no-tags origin master
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master \
             || { echo "::error::tag $VERSION is not on master"; exit 1; }
+      - name: Keep the notes for the GitHub release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -47,10 +52,6 @@ jobs:
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
           GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
         run: ./gradlew publishPlugins -Pversion="${VERSION#v}" --warning-mode=fail --stacktrace
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-notes
-          path: ${{ runner.temp }}/release-notes.md
 
   github-release:
     name: create the GitHub release
