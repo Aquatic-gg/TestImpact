@@ -458,6 +458,103 @@ class SeedGraphTest {
         assertFalse(named("docs/guide", "and/or", "I/O", "https://acme.com/core/limits.yml"))
     }
 
+    /** The facts of a class whose constant pool holds the [strings] as string constants and the [values] as bare Utf8 entries. */
+    private fun read(name: String, strings: List<String> = emptyList(), values: List<String> = emptyList()): SeedFacts {
+        val bytes = ClassBytes()
+        val self = bytes.classRef(name.replace('.', '/'))
+        strings.forEach { bytes.string(it) }
+        values.forEach { bytes.utf8(it) }
+        return SeedFactsReader.read(bytes.classFile(self))
+    }
+
+    private fun attributedBeside(vararg others: SeedFacts): Boolean = graph(listOf(cls("p.Reader", listOf(limits))) + others).isAttributed("/$limits")
+
+    @Test
+    fun `a path glued into a text, a list, JSON or an annotation value names the resource`() {
+        val glued = listOf(
+            "limits.file=com/acme/core/limits.yml",
+            "com/acme/core/a.yml,com/acme/core/limits.yml",
+            "classpath:com/acme/core/limits.yml,classpath:o.yml",
+            "{\"f\":\"src/main/resources/com/acme/core/limits.yml\"}",
+            "files: [core/limits.yml]",
+        )
+        for (text in glued) {
+            assertFalse(attributedBeside(read("q.Strings", strings = listOf(text))), "string constant $text")
+            assertFalse(attributedBeside(read("q.Values", values = listOf(text))), "annotation value $text")
+        }
+        val csv = read("q.LimitsFileTest", values = listOf("src/main/resources/com/acme/core/limits.yml, 3"))
+        assertFalse(attributedBeside(csv), "@CsvSource row")
+        assertTrue(attributedBeside(read("q.Other", strings = listOf("other.file=conf/x.yml", "a.yml,b.yml"), values = listOf("conf/x.yml, 3"))))
+    }
+
+    @Test
+    fun `the full path inside a text of a holder of the path does not count, of any other class it does`() {
+        val holder = cls("p.Reader", listOf(limits), mentions = listOf(limits, "classpath:$limits"))
+        assertTrue(graph(listOf(holder)).isAttributed("/$limits"))
+        assertFalse(graph(listOf(cls("p.Reader", listOf(limits), mentions = listOf("com/acme/core/")))).isAttributed("/$limits"))
+        assertFalse(graph(listOf(cls("p.Reader", listOf(limits)), cls("p.Config", mentions = listOf(limits)))).isAttributed("/$limits"))
+    }
+
+    @Test
+    fun `a root split between a word and a path names every resource`() {
+        fun named(words: List<String>, literals: List<String>) =
+            !graph(listOf(cls("p.Reader", listOf(limits)), cls("p.Walker", literals, words = words))).isAttributed("/$limits")
+        assertTrue(named(listOf("src"), listOf("main/resources")), "Path.of(\"src\", \"main/resources\")")
+        assertTrue(named(listOf("src"), listOf("test/resources")), "File(\"src\", \"test/resources\")")
+        assertTrue(named(listOf("src"), listOf("main/java")), "a root only together with the word")
+        assertTrue(named(listOf("build"), listOf("classes/kotlin/main/extra")), "a root only together with the word")
+        assertFalse(named(emptyList(), listOf("main/java", "classes/kotlin/main/extra")))
+        assertFalse(named(listOf("src"), listOf("docs/guide")))
+        assertFalse(named(listOf("main"), listOf("src.txt")))
+        assertAllName(limits, "main/resources", "test/resources/", "integrationTest/resources")
+        assertNoneNames(limits, "main/java", "docs/resources.md", "api/resources/orders")
+    }
+
+    @Test
+    fun `a dotted string longer than the path names the file whose name holds the extra dots`() {
+        assertAllName("com/acme/i18n/messages.en.properties", "com.acme.i18n.messages.en", "i18n.messages.en", "com.acme.i18n.messages")
+        assertNoneNames("com/acme/i18n/messages.en.properties", "com.acme.i18n.messages.de", "com.acme.i18n.other.en")
+    }
+
+    @Test
+    fun `an annotation path makes no holder, so an extension-less resource it names stays unattributed`() {
+        val controller = read("api.OrderController", values = listOf("/api/orders"))
+        assertEquals(emptyList(), controller.literals)
+        assertFalse(graph(listOf(controller)).isAttributed("/api/orders"))
+        val reader = read("api.OrderReader", strings = listOf("api/orders"))
+        assertTrue(graph(listOf(reader)).isAttributed("/api/orders"), "a string constant of the code is a holder")
+        assertFalse(graph(listOf(reader, controller)).isAttributed("/api/orders"))
+    }
+
+    @Test
+    fun `a recipe, glob alternatives, a regular expression and an inner parent segment name what they match`() {
+        assertFalse(attributedBeside(read("q.Recipe", strings = listOf("\u0001/\u0001.yml"))), "\"\$dir/\$name.yml\"")
+        assertFalse(attributedBeside(read("q.Recipe", strings = listOf("\u0001.yml"))), "name + \".yml\"")
+        assertTrue(attributedBeside(read("q.Recipe", strings = listOf("\u0001/\u0001.json"))))
+        assertAllName(
+            limits,
+            "*.{yml,yaml}",
+            "**/*.{json,yml}",
+            "com/acme/core/*.{yml,yaml}",
+            "com/acme/{core,other}/limits.yml",
+            ".*\\.yml",
+            "com/acme/core/.*\\.yml",
+            "com/acme/core/[a-z]+\\.yml",
+            "com/acme/core/sub/../limits.yml",
+            "com/acme/x/../core/limits.yml",
+        )
+        assertNoneNames(
+            limits,
+            "*.{json,xml}",
+            ".*\\.json",
+            "com/acme/core/../other/limits.yml",
+            "org/{acme,other}/core/limits.yml",
+            "com/acme/{other,more}/limits.yml",
+        )
+        assertAllName(limits, "com/acme/\${dir,x}/limits.yml", "com/acme/{0,number}/limits.yml")
+        assertFalse(attributedBeside(read("q.Glob", strings = listOf("load *.{yml,yaml} files"))), "alternatives inside a text")
+    }
+
     @Test
     fun `what another descriptor holds names the resource, its own content and a dependency build file do not`() {
         fun attributed(vararg resources: ResourceFacts) =
@@ -475,7 +572,19 @@ class SeedGraphTest {
         assertFalse(attributed(res("META-INF/MANIFEST.MF", listOf("com.acme"))), "a descriptor of any root")
         assertTrue(attributed(res(limits, listOf("com.acme.core.limits"), paths = listOf(limits, "src/main/resources"))))
         assertTrue(attributed(res("META-INF/maven/com.acme/lib/pom.xml", listOf("com.acme"), paths = listOf("src/main/resources"))))
-        assertTrue(attributed(ResourceFacts("notes.bin", listOf("com.acme"), descriptor = false, paths = listOf(limits))))
+        assertFalse(attributed(ResourceFacts("schema/main.xsd", emptyList(), descriptor = false, paths = listOf("core/limits.yml"))), "a text file")
+        assertTrue(attributed(ResourceFacts("logo.png", emptyList(), descriptor = false)), "a binary file holds nothing")
+    }
+
+    @Test
+    fun `an include of a text file that is no descriptor names the resource`() {
+        val schema = "com/acme/schema/common.xsd"
+        fun attributed(vararg resources: ResourceFacts) =
+            graph(listOf(cls("p.Validator", listOf(schema))), resources.toList()).isAttributed("/$schema")
+        assertFalse(attributed(ResourceFacts("com/acme/schema/main.xsd", emptyList(), false, paths = listOf("common.xsd"))), "xsd include")
+        assertFalse(attributed(ResourceFacts("db/init.sql", emptyList(), false, paths = listOf("classpath:com/acme/schema/"))), "sql include")
+        assertFalse(attributed(ResourceFacts("templates/page.ftl", emptyList(), false, paths = listOf("/com/acme/schema/common.xsd"))), "ftl include")
+        assertTrue(attributed(ResourceFacts("templates/page.html", emptyList(), false, paths = listOf("css/site.css", "common.css"))))
     }
 
     @Test

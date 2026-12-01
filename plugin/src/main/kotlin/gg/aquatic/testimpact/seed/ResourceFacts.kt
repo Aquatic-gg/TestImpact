@@ -9,8 +9,9 @@ package gg.aquatic.testimpact.seed
  * - [onClassRoot]: the file was found in a class root (the build output or a jar) and not only in a source folder; a
  *   source file that processing renames, moves or excludes is not on the classpath under its source path.
  * - [paths]: sorted, distinct path-like strings found in the bytes that are not plain [tokens] (a slash path, a
- *   pattern, a hyphenated file name); empty unless [descriptor]. They are never a dependency edge, only a way to tell
- *   that this file may name another resource.
+ *   pattern, a hyphenated file name); for a text file that is no [descriptor] also its dotted names (`common.xsd`),
+ *   empty for a binary file. They are never a dependency edge, only a way to tell that this file may name another
+ *   resource.
  */
 internal data class ResourceFacts(
     val path: String,

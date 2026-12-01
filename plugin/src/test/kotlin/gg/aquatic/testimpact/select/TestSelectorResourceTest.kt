@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.select
 
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassProblem
+import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.seed.ResourceFacts
 import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.SeedFixtures
@@ -10,11 +11,13 @@ import gg.aquatic.testimpact.seed.SeedInputs
 import gg.aquatic.testimpact.seed.SeedKind
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedRules
+import gg.aquatic.testimpact.seed.internal.SeedFactsReader
 import gg.aquatic.testimpact.select.internal.FactsBuilder.graph
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -135,6 +138,40 @@ class TestSelectorResourceTest {
     fun `a class naming the resource by a path inside a longer text runs in full`() {
         val text = SeedFacts("other.Text", emptyList(), false, false, emptyList(), mentions = listOf("src/main/resources/$res"))
         assertContains(unmapped("$res/static.txt", classes = exactClasses + text).detail, "no known reader")
+    }
+
+    private fun read(name: String, strings: List<String> = emptyList(), values: List<String> = emptyList()): SeedFacts {
+        val b = ClassBytes()
+        val self = b.classRef(name.replace('.', '/'))
+        strings.forEach { b.string(it) }
+        values.forEach { b.utf8(it) }
+        return SeedFactsReader.read(b.classFile(self))
+    }
+
+    @Test
+    fun `a class that is no loader naming the resource in a glued text, an annotation value, a pattern or a split root runs in full`() {
+        val readers = listOf(
+            read("other.Glued", strings = listOf("limits.file=$res/static.txt")),
+            read("other.Csv", values = listOf("src/test/resources/$res/static.txt, 3")),
+            read("other.Json", strings = listOf("{\"file\":\"classpath:$res/static.txt\",\"n\":1}")),
+            read("other.Recipe", strings = listOf("\u0001/static.\u0001")),
+            read("other.Glob", strings = listOf("$res/*.{yml,txt}")),
+            read("other.Regex", strings = listOf("gg/aquatic/.*/static\\.txt")),
+            read("other.Dotted", strings = listOf("gg.aquatic.testimpact.seed.fixture.res.static.txt")),
+            read("other.Walker", strings = listOf("src", "main/resources")),
+            read("other.Parent", strings = listOf("$res/../res/static.txt")),
+        )
+        for (reader in readers) {
+            assertFalse(reader.loadsResources, reader.name)
+            assertContains(unmapped("$res/static.txt", classes = exactClasses + reader).detail, "no known reader")
+        }
+        val unrelated = read(
+            "other.Unrelated",
+            strings = listOf("limits.file=conf/other.txt", "*.{yml,json}", "conf/.*\\.txt"),
+            values = listOf("src/test/resources/x.csv, 3"),
+        )
+        val known = select("$res/static.txt", classes = exactClasses + unrelated)
+        assertIs<Selection.Known>(known, (known as? Selection.Unknown)?.detail)
     }
 
     @Test

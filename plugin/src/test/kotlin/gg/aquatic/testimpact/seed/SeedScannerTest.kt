@@ -14,6 +14,7 @@ import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions
@@ -101,6 +102,37 @@ class SeedScannerTest {
             ),
             inputs.resources,
         )
+    }
+
+    @Test
+    fun `a text file that is no descriptor is read for its paths and names, a binary file and an oversized tail are not`() {
+        val text = "<xs:include schemaLocation=\"common.xsd\"/>\n<!-- see com/acme/limits.yml -->\n"
+        val dir = writeDirectory(
+            temp.resolve("texts"),
+            mapOf(
+                "schema/main.xsd" to text.toByteArray(),
+                "db/init.sql" to "-- run classpath:db/data/seed.sql\u001b\n".toByteArray(),
+                "logo.png" to byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 0, 0, 'a'.code.toByte(), '/'.code.toByte()),
+            ),
+        )
+
+        val resources = known(SeedScanner.scan(emptyList(), listOf(dir))).resources.associateBy { it.path }
+
+        val schema = resources.getValue("schema/main.xsd")
+        assertTrue("common.xsd" in schema.paths && "com/acme/limits.yml" in schema.paths, schema.paths.toString())
+        assertEquals(emptyList(), schema.tokens)
+        assertFalse(schema.descriptor)
+        val script = resources.getValue("db/init.sql").paths
+        assertTrue("classpath:db/data/seed.sql" in script, script.toString())
+        assertEquals(ResourceFacts("logo.png", emptyList(), false, onClassRoot = false), resources.getValue("logo.png"))
+
+        val big = writeDirectory(
+            temp.resolve("big"),
+            mapOf("long.txt.gz" to "head/first.yml ".toByteArray() + "x".repeat(40).toByteArray() + " tail/late.yml".toByteArray()),
+        )
+        val long = known(SeedScanner.scan(emptyList(), listOf(big), maxResourceBytes = 40)).resources.single().paths
+        assertTrue("head/first.yml" in long, long.toString())
+        assertTrue(long.none { "late" in it }, "only the first bytes up to the cap are read, and that is no problem: $long")
     }
 
     @Test

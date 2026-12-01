@@ -18,8 +18,9 @@ import java.nio.file.Path
  * has a name derived from its entry path becomes an [UnreadableClass] and the result stays [SeedResult.Known]; any
  * other archive, link, descriptor or class (`module-info.class`) that cannot be read becomes a [ClassProblem] and
  * the result is [SeedResult.Unknown], never partial.
- * Class roots supply classes and the resources beside them; resource roots supply resources only. Only descriptors
- * are read, other resources contribute their path; a path found in several roots becomes one resource holding the
+ * Class roots supply classes and the resources beside them; resource roots supply resources only. Descriptors are
+ * read for their tokens and paths, other text files for their paths only, binary files contribute their path; a path
+ * found in several roots becomes one resource holding the
  * union of its tokens and paths. The result does not depend on the order of the roots. Each root has its own budget of
  * `maxRootBytes` read in total; a root over it is one problem and the result is Unknown. With `entriesOnly` no file is
  * read: the result holds the path of every non-class entry of the class roots and nothing else.
@@ -134,7 +135,7 @@ internal object SeedScanner {
         onClassRoot: Boolean,
     ) {
         if (!ResourceTokens.isDescriptor(entry.name)) {
-            resources.add(ResourceFacts(entry.name, emptyList(), false, onClassRoot))
+            readText(entry, cap, budget, resources, problems, onClassRoot)
             return
         }
         try {
@@ -146,6 +147,40 @@ internal object SeedScanner {
                 return
             }
             resources.add(ResourceFacts(entry.name, ResourceTokens.scan(bytes), true, onClassRoot, ResourceTokens.paths(bytes)))
+        } catch (e: IOException) {
+            problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
+        } catch (e: RuntimeException) {
+            problems.add(ClassProblem(entry.location, "unexpected failure: ${describe(e)}"))
+        }
+    }
+
+    /**
+     * A resource that is no descriptor is read for the paths and dotted names it holds when its start looks like text
+     * (a schema, a script, a template that includes another file); a binary file contributes its path only. Only its
+     * first [cap] bytes are read and a larger file is no problem: what it holds only tells that it may name another
+     * resource, it is never a dependency edge.
+     */
+    private fun readText(
+        entry: SeedEntry,
+        cap: Int,
+        budget: ScanBudget,
+        resources: MutableList<ResourceFacts>,
+        problems: MutableList<ClassProblem>,
+        onClassRoot: Boolean,
+    ) {
+        try {
+            val bytes = entry.open().use { stream ->
+                val head = stream.readNBytes(minOf(cap, ResourceTokens.TEXT_SNIFF_BYTES))
+                if (ResourceTokens.looksLikeText(head)) head + stream.readNBytes(cap - head.size) else null
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                resources.add(ResourceFacts(entry.name, emptyList(), false, onClassRoot))
+                return
+            }
+            budget.charge(bytes.size)
+            if (budget.exceeded) return
+            val paths = (ResourceTokens.paths(bytes) + ResourceTokens.scan(bytes)).distinct().sorted()
+            resources.add(ResourceFacts(entry.name, emptyList(), false, onClassRoot, paths))
         } catch (e: IOException) {
             problems.add(ClassProblem(entry.location, "cannot read: ${describe(e)}"))
         } catch (e: RuntimeException) {

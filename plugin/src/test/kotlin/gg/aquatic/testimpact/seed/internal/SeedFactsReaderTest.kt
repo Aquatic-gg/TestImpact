@@ -54,13 +54,14 @@ class SeedFactsReaderTest {
 
         assertEquals("p.Main", facts.name)
         assertEquals(
-            listOf("/gg/res/plugin.yml", "b.".padEnd(1024, 'x'), "conf/features", "data.csv", "p.Target"),
+            listOf("/gg/res/plugin.yml", "b.".padEnd(1024, 'x'), "data.csv", "p.Target"),
             facts.literals,
         )
+        assertTrue("conf/features" in facts.mentions, "an annotation path is a mention, never a literal")
     }
 
     @Test
-    fun `a constant with a slash and no dot is a literal unless a class, module or package entry names it`() {
+    fun `a Utf8 constant with a slash and no dot is a mention unless a class, module or package entry names it`() {
         val b = ClassBytes()
         val self = b.classRef("p/Main")
         b.classRef("[Lq/Element;")
@@ -72,9 +73,59 @@ class SeedFactsReaderTest {
         b.utf8("/")
         b.utf8("two words/dir")
 
+        val facts = SeedFactsReader.read(b.classFile(self))
         assertEquals(
-            listOf("classpath:com/acme/features", "com/acme/", "src/test/resources/features"),
-            SeedFactsReader.read(b.classFile(self)).literals,
+            listOf("classpath:com/acme/features", "com/acme/", "src/test/resources/features", "words/dir"),
+            facts.mentions,
+        )
+        assertEquals(emptyList(), facts.literals)
+    }
+
+    @Test
+    fun `a glued value, a list, JSON, an annotation text and a glob with alternatives give their paths as mentions`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("limits.file=gg/res/limits.yml")
+        b.string("a/one.yml,b/two.yml")
+        b.string("{\"schema\":\"gg/res/schema.json\",\"n\":1}")
+        b.string("classpath:gg/res/a.yml,classpath:gg/res/b.yml")
+        b.string("conf/*.{yml,yaml}")
+        b.string("\u0001/\u0001.yml")
+        b.utf8("src/main/resources/gg/res/limits.yml, 3")
+
+        assertEquals(
+            listOf(
+                "*/*.yml", "a/one.yml", "b/two.yml", "classpath:gg/res/a.yml", "classpath:gg/res/b.yml", "conf/*.{yml,yaml}",
+                "gg/res/limits.yml", "gg/res/schema.json", "limits.file", "src/main/resources/gg/res/limits.yml",
+            ),
+            SeedFactsReader.read(b.classFile(self)).mentions,
+        )
+    }
+
+    @Test
+    fun `a constant with a control character other than whitespace is no annotation text`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.utf8("\u0000\u001c\ngg/res/limits.yml, x")
+        b.utf8("line one gg/res/a.yml\n\tgg/res/b.yml")
+
+        assertEquals(listOf("gg/res/a.yml", "gg/res/b.yml"), SeedFactsReader.read(b.classFile(self)).mentions)
+    }
+
+    @Test
+    fun `a class name in an annotation text is the type, a path beside it is a mention`() {
+        val b = ClassBytes()
+        val self = b.classRef("core/Messages")
+        b.classRef("core/Other")
+        b.utf8(
+            "SMAP\nMessages.kt\nKotlin\n*S Kotlin\n*F\n+ 1 Messages.kt\ncore/Messages\n+ 2 Other.kt\ncore/Other\n" +
+                "*L\n1#1,13:1\n*E\n*S KotlinDebug\n*F\n+ 1 Messages.kt\ncore/Messages\n*L\n10#1:14\n*E\n",
+        )
+        b.utf8("core/Messages\$text\$1 core/messages core/Messages.kt")
+
+        assertEquals(
+            listOf("Messages.kt", "Other.kt", "core/Messages.kt", "core/messages"),
+            SeedFactsReader.read(b.classFile(self)).mentions,
         )
     }
 
@@ -94,7 +145,7 @@ class SeedFactsReaderTest {
         b.utf8("not a/string.yml")
 
         assertEquals(
-            listOf(".yml", "a.yml", "b.yml", "conf/", "conf/a.xml", "conf/b.xml", "core/", "core/x.yml", "docs/guide"),
+            listOf(".yml", "a.yml", "a/string.yml", "b.yml", "conf/*.yml", "conf/a.xml", "conf/b.xml", "core/", "core/x.yml", "docs/guide"),
             SeedFactsReader.read(b.classFile(self)).mentions,
         )
     }
@@ -284,9 +335,13 @@ class SeedFactsReaderTest {
         for (facts in listOf(compiled(JavaConcat::class.java), compiled(KotlinConcat::class.java))) {
             assertTrue("schema/%s.json" in facts.literals, facts.literals.toString())
             assertTrue("schema/*.json" in facts.literals, facts.literals.toString())
-            assertTrue("fixture/features" in facts.literals, facts.literals.toString())
-            assertEquals(listOf("conf/app.yml", "quotas.yml"), facts.mentions)
-            assertTrue(facts.literals.none { it.startsWith("gg/") || it.startsWith("java/") || it.startsWith("kotlin/") }, facts.literals.toString())
+            assertTrue("fixture/features" !in facts.literals, facts.literals.toString())
+            for (mention in listOf("api/*.properties", "conf/app.yml", "fixture/features", "quotas.yml")) {
+                assertTrue(mention in facts.mentions, facts.mentions.toString())
+            }
+            for (found in facts.literals + facts.mentions) {
+                assertFalse(found.startsWith("gg/") || found.startsWith("java/") || found.startsWith("kotlin/") || ';' in found, found)
+            }
         }
     }
 

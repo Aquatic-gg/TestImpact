@@ -81,6 +81,25 @@ internal object ResourceTokens {
         return '.' in text && text.any { it != '.' && !isIdentifier(it.code.toByte()) }
     }
 
+    /** How much of a resource that is no descriptor is looked at to tell text from binary content. */
+    const val TEXT_SNIFF_BYTES = 512
+
+    /**
+     * Whether [head], the start of a file, looks like text: no control byte other than tab, line feed, form feed,
+     * carriage return and escape. Every common binary format (images, fonts, archives, class files) has one early.
+     */
+    fun looksLikeText(head: ByteArray): Boolean = head.none { b ->
+        val c = b.toInt()
+        c in 0 until 0x20 && c != TAB && c != LINE_FEED && c != FORM_FEED && c != CARRIAGE_RETURN && c != ESCAPE || c == DELETE
+    }
+
+    private const val TAB = 0x09
+    private const val LINE_FEED = 0x0A
+    private const val FORM_FEED = 0x0C
+    private const val CARRIAGE_RETURN = 0x0D
+    private const val ESCAPE = 0x1B
+    private const val DELETE = 0x7F
+
     private const val MIN_PATH = 2
     private const val PATH_PUNCTUATION = ".-/\\:*?%{}!"
     private const val DOT: Byte = '.'.code.toByte()

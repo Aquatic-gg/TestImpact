@@ -57,27 +57,7 @@ internal object SeedFactsReader {
                 recipeFragments(text, found)
             }
         }
-        annotationPaths(pool, found)
         return found.toList()
-    }
-
-    /**
-     * A constant with a slash and no dot that is not the name of a class, module or package entry is a value the
-     * code never loads: the directory or the extension-less path of an annotation (`@SelectClasspathResource`).
-     */
-    private fun annotationPaths(pool: ConstantPool, found: MutableSet<String>) {
-        val names = BooleanArray(pool.size)
-        for (tag in NAMING_TAGS) {
-            pool.forEachOfTag(tag) { index ->
-                val name = pool.nameIndex(index)
-                if (name in names.indices) names[name] = true
-            }
-        }
-        pool.forEachOfTag(ConstantPool.UTF8) { index ->
-            if (names[index] || !pool.utf8HasShape(index, '/', FORBIDDEN_IN_PATH)) return@forEachOfTag
-            val text = pool.utf8(index)
-            if (text.length in MIN_LITERAL..MAX_LITERAL) found.add(text)
-        }
     }
 
     /**
@@ -93,24 +73,70 @@ internal object SeedFactsReader {
     }
 
     /**
-     * The paths and file names inside a string constant that is no literal because of a space or a bracket
-     * (`"read core/x.yml first"`, the list `"a.yml, b.yml"`, the pattern `"core/[a-z]+.yml"`), cut at the characters
-     * a path does not hold. A piece counts when it holds a slash or a dot.
+     * The strings that may name a resource without being a literal of the code: the paths and file names inside a
+     * string constant that holds a text break (`"read core/x.yml first"`, the list `"a.yml,b.yml"`, the glued
+     * `"limits.file=core/x.yml"`, compact JSON, the pattern `"core/[a-z]+.yml"`), a concatenation recipe read with
+     * `*` for each computed part (`"$dir/$name.yml"` reads like `%s/%s.yml`), and the values of annotations: a constant that no
+     * class, module, package or string entry refers to, either a path with a slash and no dot as a whole
+     * (`@RequestMapping("/api/orders")`) or the pieces of a text (`@CsvSource("src/x.yml, 3")`). Such a constant is
+     * never a literal, so its class is never a holder of the path. A piece counts when it holds a slash or a dot.
+     * In an annotation text a piece that is the internal name of a class entry, or of a class nested in it, is that
+     * type (`core/Messages` in the source map of a Kotlin inline call), as a whole value equal to it shares its entry.
      */
     private fun mentions(pool: ConstantPool): List<String> {
         val found = TreeSet<String>()
+        val referenced = BooleanArray(pool.size)
+        for (tag in REFERRING_TAGS) {
+            pool.forEachOfTag(tag) { index ->
+                val name = pool.nameIndex(index)
+                if (name in referenced.indices) referenced[name] = true
+            }
+        }
+        val types = HashSet<String>()
+        pool.forEachOfTag(ConstantPool.CLASS) { index -> types.add(pool.classInternalName(index)) }
         pool.forEachOfTag(ConstantPool.STRING) { index ->
             val text = pool.stringValue(index)
-            if ('/' !in text && '.' !in text) return@forEachOfTag
-            for (part in text.split(*CONCAT_TAG_CHARS)) {
-                if (part.none { it in FORBIDDEN_IN_LITERAL }) continue
-                for (raw in part.split(*TEXT_BREAKS)) {
-                    val piece = raw.trimEnd(':', '.')
-                    if (('/' in piece || '.' in piece) && piece.length in MIN_LITERAL..MAX_LITERAL) found.add(piece)
+            if (text.any { it in CONCAT_TAGS }) {
+                piecesOf(CONCAT_TAG_CHARS.fold(text) { recipe, tag -> recipe.replace(tag, '*') }, found)
+            } else if (text.any { it in TEXT_BREAKS }) {
+                piecesOf(text, found)
+            }
+        }
+        pool.forEachOfTag(ConstantPool.UTF8) { index ->
+            if (referenced[index] || !pool.utf8HasAny(index, PATH_MARKS)) return@forEachOfTag
+            if (pool.utf8HasAny(index, VALUE_BREAKS)) {
+                val text = pool.utf8(index)
+                if (text.none { it < ' ' && it !in TEXT_WHITESPACE }) {
+                    val pieces = TreeSet<String>()
+                    piecesOf(text, pieces)
+                    pieces.filterTo(found) { piece -> piece.substringBefore('$') !in types }
                 }
+            } else if (pool.utf8HasShape(index, '/', FORBIDDEN_IN_PATH)) {
+                val text = pool.utf8(index)
+                if (text.length in MIN_LITERAL..MAX_LITERAL) found.add(text)
             }
         }
         return found.toList()
+    }
+
+    /**
+     * The pieces of [text] between text breaks that hold a slash or a dot. A comma inside braces separates the
+     * alternatives of a glob (`*.{yml,yaml}`), not two strings.
+     */
+    private fun piecesOf(text: String, found: MutableSet<String>) {
+        var depth = 0
+        var start = 0
+        for (i in 0..text.length) {
+            val c = if (i < text.length) text[i] else ' '
+            when (c) {
+                '{' -> depth++
+                '}' -> if (depth > 0) depth--
+            }
+            if (i < text.length && (c !in TEXT_BREAKS || c == ',' && depth > 0)) continue
+            val piece = text.substring(start, i).trimEnd(':', '.')
+            if (('/' in piece || '.' in piece) && piece.length in MIN_LITERAL..MAX_LITERAL) found.add(piece)
+            start = i + 1
+        }
     }
 
     /**
@@ -224,8 +250,13 @@ internal object SeedFactsReader {
 
     private val FORBIDDEN_IN_LITERAL: String = ";(<>[ $CONTROL"
     private val FORBIDDEN_IN_PATH: String = "$FORBIDDEN_IN_LITERAL."
-    private val TEXT_BREAKS: CharArray = "$FORBIDDEN_IN_LITERAL'\"=,)]|&+^".toCharArray()
-    private val NAMING_TAGS = intArrayOf(ConstantPool.CLASS, ConstantPool.MODULE, ConstantPool.PACKAGE)
+    private val TEXT_BREAKS: String = "$FORBIDDEN_IN_LITERAL'\"=,)]|&+^"
+    private const val PATH_MARKS = "/."
+    private const val TEXT_WHITESPACE = "\t\n\r"
+
+    /** The text breaks a field or method descriptor and a generic signature never hold. */
+    private val VALUE_BREAKS: String = " $CONTROL,'\"=|&]"
+    private val REFERRING_TAGS = intArrayOf(ConstantPool.CLASS, ConstantPool.MODULE, ConstantPool.PACKAGE, ConstantPool.STRING)
 
     private val FORBIDDEN_IN_ARRAY_LITERAL: String = "(<> $CONTROL"
 }

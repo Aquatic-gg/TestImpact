@@ -59,6 +59,18 @@ internal class ConstantPool private constructor(
         return found
     }
 
+    /** True when the Utf8 entry holds one of the ASCII characters in [chars], decided on the raw bytes. */
+    fun utf8HasAny(index: Int, chars: String): Boolean {
+        expect(index, UTF8)
+        val offset = offsets[index]
+        val start = offset + 2
+        for (position in start until start + data.u2At(offset)) {
+            val byte = data.u1At(position)
+            if (byte < 0x80 && chars.indexOf(byte.toChar()) >= 0) return true
+        }
+        return false
+    }
+
     /** Internal name (`p/Outer$Inner`) of a CONSTANT_Class entry exactly as stored, arrays included. */
     fun classInternalName(index: Int): String {
         expect(index, CLASS)
@@ -142,10 +154,10 @@ internal class ConstantPool private constructor(
         return data.u2At(offsets[index] + 2)
     }
 
-    /** Index of the Utf8 entry that names a CONSTANT_Class, CONSTANT_Module or CONSTANT_Package entry. */
+    /** Index of the Utf8 entry that names a CONSTANT_Class, CONSTANT_Module or CONSTANT_Package entry or holds a CONSTANT_String. */
     fun nameIndex(index: Int): Int {
         val tag = tag(index)
-        if (tag != CLASS && tag != MODULE && tag != PACKAGE) throw unexpected(index, tag, "Class, Module or Package")
+        if (tag != CLASS && tag != MODULE && tag != PACKAGE && tag != STRING) throw unexpected(index, tag, "Class, Module, Package or String")
         return data.u2At(offsets[index])
     }
 

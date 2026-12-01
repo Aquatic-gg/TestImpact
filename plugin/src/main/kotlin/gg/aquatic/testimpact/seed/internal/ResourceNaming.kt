@@ -11,7 +11,8 @@ package gg.aquatic.testimpact.seed.internal
  *   a start of a directory or of the file, or by the path after its last placeholder; with nothing before it, the
  *   constant text after it only has to end the path, and a bare scheme with a wildcard (`classpath*:**`) is enough;
  * - the string continues below the directory of the resource and ends without an extension;
- * - the string is a root of the source or output layout, or a directory above one.
+ * - the string is a root of the source or output layout, or a directory above one; the resource folder of a source
+ *   set without `src` (`main/resources`) counts as a whole string.
  *
  * Deliberately wide: a match only costs a full run, a miss would skip a test.
  */
@@ -23,7 +24,13 @@ internal class ResourceNaming(path: String) {
     private val names: Set<String> = nameForms(file)
 
     /** Whether [text] may name the resource or a directory that holds it. */
-    fun namedBy(text: String): Boolean = PathForm.readings(text).any(::matches)
+    fun namedBy(text: String): Boolean = namedBy(PathForm.readings(text))
+
+    /** Whether one of the [readings] of a string, from [PathForm.readings], may name the resource. */
+    fun namedBy(readings: List<PathForm>): Boolean = readings.any(::matches)
+
+    /** Whether one of the [readings] of a string is the full path of the resource, after any scheme. */
+    fun isFullPath(readings: List<PathForm>): Boolean = readings.any { !it.open && !it.dotted && it.segments == located }
 
     /** Whether one of the lower-case [words] is a name the file goes by without its directory. */
     fun namedByWord(words: Set<String>): Boolean = names.any { it in words }
@@ -45,13 +52,20 @@ internal class ResourceNaming(path: String) {
 
     /**
      * A string lines up when it as a whole lies somewhere along the located path, or when its end lies at the start
-     * of that path (anything may precede a path from the root). A dotted string is taken as a whole only.
+     * of that path (anything may precede a path from the root). A dotted string is taken as a whole only; since the
+     * dots of a file name look like package dots, its pieces from any point on are also joined into the last one
+     * (`com.acme.i18n.messages.en` as the directories `com/acme/i18n` and the name `messages.en`).
      */
     private fun linesUp(probe: List<String>, startsLast: Boolean, dotted: Boolean): Boolean {
-        for (at in 0..depth) {
-            if (alignsAt(probe, 0, at, startsLast, dotted)) return true
+        if (dotted) {
+            return (1..probe.size).any { cut ->
+                val joined = if (cut == probe.size) probe else probe.subList(0, cut - 1) + probe.subList(cut - 1, probe.size).joinToString(".")
+                (0..depth).any { at -> alignsAt(joined, 0, at, startsLast, true) }
+            }
         }
-        if (dotted) return false
+        for (at in 0..depth) {
+            if (alignsAt(probe, 0, at, startsLast, false)) return true
+        }
         return (1 until probe.size).any { alignsAt(probe, it, 0, startsLast, false) }
     }
 
@@ -76,15 +90,20 @@ internal class ResourceNaming(path: String) {
         return (0 until segments.size - depth).any { start -> (0 until depth).all { segments[start + it] == located[it] } }
     }
 
-    private fun isLayoutRoot(segments: List<String>): Boolean = segments.indices.any { start ->
+    private fun isLayoutRoot(segments: List<String>): Boolean = isSourceSetResources(segments) || segments.indices.any { start ->
         val rest = segments.subList(start, segments.size)
         (if (start == 0) LAYOUT_ROOTS + OUTPUT_RELATIVE_ROOTS else LAYOUT_ROOTS).any { root ->
             rest.size <= root.size && rest.indices.all { if (root[it] == ANY) '.' !in rest[it] else root[it] == rest[it] }
         }
     }
 
+    /** `main/resources`, `test/resources`: the resource folder of a source set below `src`, as a whole string only. */
+    private fun isSourceSetResources(segments: List<String>): Boolean =
+        segments.size == 2 && segments[1] == RESOURCES && '.' !in segments[0]
+
     companion object {
         private const val ANY = "*"
+        private const val RESOURCES = "resources"
 
         /** Source and output roots by convention; a string that is a prefix of one names a directory above it. */
         private val LAYOUT_ROOTS = listOf(
@@ -111,10 +130,15 @@ internal class ResourceNaming(path: String) {
 
         /**
          * Whether the [words] of one class spell a source or output root (`Path.of("src", "main", "resources")`,
-         * `File(buildDir, "resources")` next to a `"build"`). One such word alone is too common to mean a root.
+         * `File(buildDir, "resources")` next to a `"build"`). One such word alone is too common to mean a root. The
+         * first directory of each of the class's slash [paths] counts as a word, since a root may be split between
+         * a word and a path (`Path.of("src", "main/resources")`, `File("src", "test/resources")`).
          */
-        fun spellsRoot(words: Collection<String>): Boolean {
+        fun spellsRoot(words: Collection<String>, paths: Collection<String> = emptyList()): Boolean {
             val lower = words.mapTo(HashSet()) { it.lowercase() }
+            for (path in paths) {
+                if ('/' in path) lower.add(path.replace('\\', '/').trimStart('/').substringBefore('/').lowercase())
+            }
             return ROOT_WORDS.any { (first, next) -> first in lower && next.any { it in lower } }
         }
 
