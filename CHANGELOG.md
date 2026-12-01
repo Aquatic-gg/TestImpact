@@ -2,9 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project has not published a release yet.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release headings carry the version that is tagged `v<version>`; the release workflow publishes the section of the tagged version.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-02
 
 ### Added
 
