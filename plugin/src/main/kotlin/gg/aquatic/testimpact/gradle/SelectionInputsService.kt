@@ -45,6 +45,14 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         SeedScanner.merge(key.first.map { rootScans.get(it to true) } + key.second.map { rootScans.get(it to false) })
     }
 
+    private val rootEntries = OncePerKey<String, SeedResult> { root ->
+        SeedScanner.scan(listOf(Path.of(root)), emptyList(), entriesOnly = true)
+    }
+
+    private val entryScans = OncePerKey<List<String>, SeedResult> { roots ->
+        SeedScanner.merge(roots.map { rootEntries.get(it) })
+    }
+
     private val selected: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Records that the selection task of a Test task ran in this build. */
@@ -78,7 +86,12 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     fun seeds(classRoots: List<Path>, resourceRoots: List<Path>): SeedResult =
         scans.get(keys(classRoots) to keys(resourceRoots))
 
+    /** The resource paths of the class roots without reading a file; the cheap way to ask whether a path is an entry. */
+    fun entries(classRoots: List<Path>): SeedResult = entryScans.get(keys(classRoots))
+
     override fun close() {
+        entryScans.clear()
+        rootEntries.clear()
         detections.clear()
         gitReads.clear()
         topLevels.clear()

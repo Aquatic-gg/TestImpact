@@ -14,8 +14,11 @@ import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.io.TempDir
 
@@ -104,6 +107,190 @@ class SeedScannerTest {
     }
 
     @Test
+    fun `a text file that is no descriptor is read for its paths and names, a binary file is not and a text over the cap is opaque`() {
+        val text = "<xs:include schemaLocation=\"common.xsd\"/>\n<!-- see com/acme/limits.yml -->\n"
+        val dir = writeDirectory(
+            temp.resolve("texts"),
+            mapOf(
+                "schema/main.xsd" to text.toByteArray(),
+                "db/init.sql" to "-- run classpath:db/data/seed.sql\u001b\n".toByteArray(),
+                "logo.png" to byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 0, 0, 'a'.code.toByte(), '/'.code.toByte()),
+            ),
+        )
+
+        val resources = known(SeedScanner.scan(emptyList(), listOf(dir))).resources.associateBy { it.path }
+
+        val schema = resources.getValue("schema/main.xsd")
+        assertTrue("common.xsd" in schema.paths && "com/acme/limits.yml" in schema.paths, schema.paths.toString())
+        assertEquals(emptyList(), schema.tokens)
+        assertFalse(schema.descriptor)
+        val script = resources.getValue("db/init.sql").paths
+        assertTrue("classpath:db/data/seed.sql" in script, script.toString())
+        assertEquals(ResourceFacts("logo.png", emptyList(), false, onClassRoot = false), resources.getValue("logo.png"))
+
+        val big = writeDirectory(
+            temp.resolve("big"),
+            mapOf("long.txt.gz" to "head/first.yml ".toByteArray() + "x".repeat(40).toByteArray() + " tail/late.yml".toByteArray()),
+        )
+        val long = known(SeedScanner.scan(emptyList(), listOf(big), maxResourceBytes = 40)).resources.single()
+        assertEquals(ResourceFacts("long.txt.gz", emptyList(), false, onClassRoot = false, opaque = true), long, "a part may name anything")
+    }
+
+    private fun numbersCsv(rows: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (i in 0 until rows) out.write("$i,$i.25,0.$i,${i * 7}.5e3\n".toByteArray())
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `a root of large numeric text fixtures stays known, keeps a bounded number of strings and reads in bounded time`() {
+        val dir = writeDirectory(
+            temp.resolve("fixtures"),
+            mapOf(
+                "data/numbers.csv" to numbersCsv(150_000),
+                "data/more.csv" to numbersCsv(160_000),
+                "data/huge.csv" to numbersCsv(400_000),
+                "db/init.sql" to "-- run classpath:db/data/seed.sql\n".toByteArray(),
+            ),
+        )
+        val (result, took) = measureTimedValue { SeedScanner.scan(emptyList(), listOf(dir), maxRootBytes = 1024) }
+        val resources = known(result).resources.associateBy { it.path }
+
+        assertTrue(took < 30.seconds, "scan of ${Files.size(dir.resolve("data/huge.csv"))} bytes and more: $took")
+        for (csv in listOf("data/numbers.csv", "data/more.csv", "data/huge.csv")) {
+            assertEquals(ResourceFacts(csv, emptyList(), false, onClassRoot = false, opaque = true), resources.getValue(csv))
+        }
+        val script = resources.getValue("db/init.sql")
+        assertTrue(!script.opaque && "classpath:db/data/seed.sql" in script.paths, script.toString())
+        assertTrue(resources.values.sumOf { it.paths.size } <= SeedScanner.DEFAULT_MAX_TEXT_STRINGS)
+    }
+
+    @Test
+    fun `texts have a budget of their own per root whose overflow leaves the result known`() {
+        val dir = writeDirectory(
+            temp.resolve("texts"),
+            (1..3).associate { "t$it.sql" to ("-- see core/a$it.yml " + "x".repeat(80) + "\n").toByteArray() },
+        )
+        val size = Files.size(dir.resolve("t1.sql"))
+
+        val all = known(SeedScanner.scan(emptyList(), listOf(dir), maxRootBytes = 1)).resources
+        assertEquals(listOf(false, false, false), all.map { it.opaque }, "texts are not charged to the root budget")
+        assertEquals((1..3).map { listOf("a$it.yml", "core/a$it.yml") }, all.map { it.paths })
+
+        val bytes = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextBytes = size * 2 + size / 2)).resources
+        assertEquals(1, bytes.count { it.opaque }, bytes.toString())
+        assertTrue(bytes.filter { it.opaque }.all { it.paths.isEmpty() })
+
+        val strings = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextStrings = 4)).resources
+        assertEquals(1, strings.count { it.opaque }, strings.toString())
+    }
+
+    @Test
+    fun `descriptors share the strings budget of the texts by distinct string and keep their tokens on an overflow`() {
+        val keys = "menu.title=a\nmenu.exit=b\n".toByteArray()
+        val bundles = mapOf("i18n/messages_en.properties" to keys, "i18n/messages_de.properties" to keys)
+        val same = known(SeedScanner.scan(emptyList(), listOf(writeDirectory(temp.resolve("bundles"), bundles)), maxTextStrings = 3)).resources
+        assertEquals(listOf(false, false), same.map { it.opaque }, "the same keys in every locale cost once")
+
+        val app = "a: com.acme.A\nb: com.acme.B\nfile: conf/x.yml\n".toByteArray()
+        val dir = writeDirectory(temp.resolve("more"), bundles + ("conf/app.yml" to app))
+        val over = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextStrings = 3)).resources
+        assertEquals(listOf("conf/app.yml"), over.filter { it.opaque }.map { it.path }, over.toString())
+        assertEquals(
+            ResourceFacts("conf/app.yml", listOf("com.acme.A", "com.acme.B", "x.yml"), true, onClassRoot = false, opaque = true),
+            over.single { it.opaque },
+        )
+    }
+
+    @Test
+    fun `copies of one vocabulary share their strings and the kept occurrences of a root are capped`() {
+        val vocabulary = numbersCsv(10)
+        val one = known(SeedScanner.scan(emptyList(), listOf(writeDirectory(temp.resolve("one"), mapOf("a.csv" to vocabulary))))).resources.single()
+        val perFile = one.paths.size
+        assertTrue(perFile > 0 && !one.opaque, one.toString())
+
+        val dir = writeDirectory(temp.resolve("copies"), (1..6).associate { "data/copy$it.csv" to vocabulary })
+        val result = known(SeedScanner.scan(emptyList(), listOf(dir), maxTextReferences = perFile * 3 + perFile / 2)).resources
+        val kept = result.filter { !it.opaque }
+        assertEquals(3, kept.size, result.toString())
+        assertTrue(result.filter { it.opaque }.all { it.paths.isEmpty() && it.tokens.isEmpty() })
+
+        val first = kept.first().paths.associateBy { it }
+        for (facts in kept.drop(1)) {
+            assertEquals(first.keys, facts.paths.toSet())
+            assertTrue(facts.paths.all { it === first.getValue(it) }, "one instance per distinct string")
+        }
+    }
+
+    private fun usedHeapAfterGc(): Long {
+        val runtime = Runtime.getRuntime()
+        repeat(3) {
+            System.gc()
+            Thread.sleep(50)
+        }
+        return runtime.totalMemory() - runtime.freeMemory()
+    }
+
+    @Test
+    fun `a descriptor of 500 000 distinct numbers keeps its tokens for the class edges and costs no readings`() {
+        val json = StringBuilder("{\"type\":\"com.acme.geo.Feature\",\"coordinates\":[")
+        for (i in 0 until 500_000) json.append(i).append(".5,")
+        json.append("0]}")
+        val dir = writeDirectory(
+            temp.resolve("geo"),
+            mapOf("geo/shapes.json" to json.toString().toByteArray(), "geo/limits.yml" to "max: 3\n".toByteArray()),
+        )
+        val inputs = known(SeedScanner.scan(emptyList(), listOf(dir)))
+        val shapes = inputs.resources.single { it.path == "geo/shapes.json" }
+        assertTrue(shapes.opaque && shapes.paths.isEmpty(), "over the strings budget of the root")
+        assertEquals(500_001, shapes.tokens.size)
+        assertFalse(inputs.resources.single { it.path == "geo/limits.yml" }.opaque)
+
+        val reader = SeedFacts("com.acme.geo.Reader", listOf("geo/limits.yml"), false, false, emptyList())
+        val feature = SeedFacts("com.acme.geo.Feature", emptyList(), false, false, emptyList())
+        val graph = SeedGraph.of(listOf(reader, feature), inputs.resources, SeedRules.NONE)
+        assertTrue(graph.dependents("com.acme.geo.Feature").any { it.from == "/geo/shapes.json" && it.kind == SeedKind.DESCRIPTOR })
+        val before = usedHeapAfterGc()
+        assertFalse(graph.isAttributed("/geo/limits.yml"), "an opaque descriptor may name any resource")
+        val retained = usedHeapAfterGc() - before
+        assertTrue(retained < 32L * 1024 * 1024, "retained by the question: ${retained / 1024} KiB")
+        assertEquals(2, graph.classes.size)
+    }
+
+    @Test
+    fun `UTF-16 texts and descriptors are decoded, a text descriptor with a NUL outside UTF-16 is opaque`() {
+        val xml = "<bean class=\"com.acme.core.Limits\"><file>classpath:com/acme/core/limits.yml</file></bean>\n"
+        val dir = writeDirectory(
+            temp.resolve("utf16"),
+            mapOf(
+                "beans.xml" to byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + xml.toByteArray(Charsets.UTF_16LE),
+                "beans-be.xml" to xml.toByteArray(Charsets.UTF_16BE),
+                "notes.txt" to byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "see conf/a.yml\r\n".toByteArray(Charsets.UTF_16BE),
+                "db/init.sql" to "-- run classpath:db/data/seed.sql\n".toByteArray(Charsets.UTF_16LE),
+                "broken.json" to "{\"f\":\"conf/b.yml\"}".toByteArray() + byteArrayOf(0, 0, 0),
+                "export.txt" to "conf/c.yml".toByteArray(Charsets.UTF_32LE),
+                "META-INF/resources/logo.png" to byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 0, 0, 'a'.code.toByte(), '/'.code.toByte()),
+            ),
+        )
+        val resources = known(SeedScanner.scan(emptyList(), listOf(dir))).resources.associateBy { it.path }
+
+        for (beans in listOf("beans.xml", "beans-be.xml")) {
+            val facts = resources.getValue(beans)
+            assertFalse(facts.opaque, beans)
+            assertTrue("com.acme.core.Limits" in facts.tokens, "$beans ${facts.tokens}")
+            assertTrue("classpath:com/acme/core/limits.yml" in facts.paths, "$beans ${facts.paths}")
+        }
+        assertTrue("conf/a.yml" in resources.getValue("notes.txt").paths, resources.getValue("notes.txt").toString())
+        val script = resources.getValue("db/init.sql")
+        assertTrue(!script.opaque && "classpath:db/data/seed.sql" in script.paths, script.toString())
+        for (unreadable in listOf("broken.json", "export.txt")) {
+            val facts = resources.getValue(unreadable)
+            assertTrue(facts.opaque && facts.paths.isEmpty(), facts.toString())
+        }
+        assertFalse(resources.getValue("META-INF/resources/logo.png").opaque, "a binary file under META-INF stays as it was")
+    }
+
+    @Test
     fun `directory and jar give the same inputs`() {
         val fromDirectory = known(SeedScanner.scan(listOf(writeDirectory(temp.resolve("out"), sample)), emptyList()))
         val fromJar = known(SeedScanner.scan(listOf(writeJar(temp.resolve("lib.jar"), sample)), emptyList()))
@@ -122,7 +309,20 @@ class SeedScannerTest {
         val inputs = known(SeedScanner.scan(listOf(classes), listOf(resources)))
 
         assertEquals(listOf("p.A"), inputs.classes.map { it.name })
-        assertEquals(listOf(ResourceFacts("app.properties", listOf("p.A"), true)), inputs.resources)
+        assertEquals(listOf(ResourceFacts("app.properties", listOf("p.A"), true, onClassRoot = false)), inputs.resources)
+    }
+
+    @Test
+    fun `a resource found in a class root and a resource root counts as on the class root`() {
+        val classes = writeDirectory(temp.resolve("classes"), mapOf("p/A.class" to classFile("p/A"), "a.properties" to ByteArray(0)))
+        val resources = writeDirectory(temp.resolve("res"), mapOf("a.properties" to ByteArray(0), "b.properties" to ByteArray(0)))
+
+        val inputs = known(SeedScanner.scan(listOf(classes), listOf(resources)))
+
+        assertEquals(
+            listOf("a.properties" to true, "b.properties" to false),
+            inputs.resources.map { it.path to it.onClassRoot },
+        )
     }
 
     private val classOnly = mapOf("p/A.class" to classFile("p/A"), "p/B.class" to classFile("p/B"))
@@ -403,5 +603,17 @@ class SeedScannerTest {
         assertEquals(forward, SeedScanner.scan(listOf(two, one), listOf(three)))
         assertEquals(forward, SeedScanner.scan(listOf(one, two), listOf(three)))
         assertEquals(listOf("a.yml", "b.txt", "c.json"), known(forward).resources.map { it.path })
+    }
+
+    @Test
+    fun `entries only lists the resource paths of the class roots and reads no file`() {
+        val one = writeDirectory(temp.resolve("one"), mapOf("p/A.class" to classFile("p/A"), "a.yml" to "p.A".toByteArray()))
+        val two = writeJar(temp.resolve("two.jar"), mapOf("q/B.class" to ByteArray(3), "b.txt" to "q.B".toByteArray()))
+
+        val inputs = known(SeedScanner.scan(listOf(one, two), listOf(temp.resolve("none")), entriesOnly = true))
+
+        assertEquals(emptyList(), inputs.classes)
+        assertEquals(listOf("a.yml", "b.txt"), inputs.resources.map { it.path })
+        assertTrue(inputs.resources.all { it.onClassRoot && !it.descriptor && it.tokens.isEmpty() })
     }
 }

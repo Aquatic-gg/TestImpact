@@ -1,9 +1,12 @@
 package gg.aquatic.testimpact.select
 
+import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassProblem
+import gg.aquatic.testimpact.graph.ConstantField
 import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.graph.EdgeKind
+import gg.aquatic.testimpact.graph.ReachScope
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.internal.EngineCatalog
 import gg.aquatic.testimpact.select.internal.FactsBuilder.ABSTRACT
@@ -370,6 +373,56 @@ class TestSelectorTest {
             assertEquals("change.kt", test.path.origin)
             assertEquals("m.Bad", test.path.start)
         }
+    }
+
+    private fun withConstant(name: String) =
+        facts(name).copy(constantFields = listOf(ConstantField("MAX", "I", "8", ReachScope.ALL)))
+
+    private fun foldedSelection(changed: ClassFacts?, otherPackageUnreadable: Boolean = true): Selection.Known {
+        val tests = graph(
+            facts("t.T", references = listOf(jupiterTest)),
+            facts("t.Unrelated", references = listOf(jupiterTest)),
+        )
+        val others = if (changed == null) graph() else graph(changed)
+        val unreadable = if (otherPackageUnreadable) listOf(bad("x.Bad")) else emptyList()
+        return known(TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, others, otherUnreadable = unreadable)))
+    }
+
+    @Test
+    fun `an unreadable class with a changed class that owns a constant selects every candidate`() {
+        val result = foldedSelection(withConstant("m.Core"))
+        assertEquals(listOf("t.T", "t.Unrelated"), result.tests.map { it.className })
+        for (test in result.tests) {
+            assertEquals(SelectReason.UNREADABLE, test.reason)
+            assertEquals("change.kt", test.path.origin)
+            assertEquals("x.Bad", test.path.start)
+        }
+    }
+
+    @Test
+    fun `an unreadable class with a changed class without facts selects every candidate`() {
+        val result = foldedSelection(null)
+        assertEquals(listOf("t.T", "t.Unrelated"), result.tests.map { it.className })
+        assertEquals(setOf(SelectReason.UNREADABLE), result.tests.map { it.reason }.toSet())
+    }
+
+    @Test
+    fun `an unreadable class with a changed class that owns no constant selects only what it reaches`() {
+        assertEquals(emptyList(), foldedSelection(facts("m.Core")).tests)
+    }
+
+    @Test
+    fun `a changed class that owns a constant selects nothing extra without an unreadable class`() {
+        assertEquals(emptyList(), foldedSelection(withConstant("m.Core"), otherPackageUnreadable = false).tests)
+    }
+
+    @Test
+    fun `a constant owned by a nested class of the changed class counts`() {
+        val tests = graph(facts("t.T", references = listOf(jupiterTest)))
+        val others = graph(facts("m.Core"), withConstant("m.Core\$Inner").copy(outer = "m.Core"))
+        val result = known(TestSelector.select(input(), seedsOf("m.Core"), scanner(tests, others, otherUnreadable = listOf(bad("x.Bad")))))
+        assertEquals(listOf("t.T"), result.tests.map { it.className })
+        assertEquals(SelectReason.UNREADABLE, result.tests.single().reason)
     }
 
     @Test

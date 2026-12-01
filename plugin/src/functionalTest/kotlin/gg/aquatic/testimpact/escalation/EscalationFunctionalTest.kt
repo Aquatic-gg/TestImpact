@@ -92,8 +92,13 @@ class EscalationFunctionalTest {
         assertEquals(TaskOutcome.FAILED, again.task(":test")?.outcome, again.output)
     }
 
+    /**
+     * A dying test JVM always fails the root suite with an exception, so the crash is remembered as an unknown failure
+     * whatever else was reported first. The class that was running may additionally be recorded red (`red=app.CrashTest`),
+     * depending on which event reaches the listener first, so the test does not pin that.
+     */
     @Test
-    fun `a test that kills its jvm leaves a failure without a class and a full run owed`() {
+    fun `a test that kills its jvm leaves a failure and a full run owed`() {
         EscalationFixture.singleModule(projectDir)
         EscalationFixture.crashTest(projectDir)
 
@@ -102,6 +107,7 @@ class EscalationFunctionalTest {
         assertEquals(TaskOutcome.FAILED, result.task(":test")?.outcome, result.output)
         val state = EscalationFixture.state(projectDir)
         assertContains(state, "full-run-required=true")
+        assertContains(state, "last-result=red")
         assertContains(state, "unknown-failure=true")
     }
 

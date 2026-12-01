@@ -33,6 +33,8 @@ internal object SeedFactsReader {
             dynamic = flags and SeedApis.DYNAMIC != 0,
             loadsResources = flags and SeedApis.LOADER != 0,
             provides = provides,
+            words = words(pool),
+            mentions = mentions(pool),
         )
     }
 
@@ -46,8 +48,117 @@ internal object SeedFactsReader {
             }
             if (text.length in MIN_LITERAL..MAX_LITERAL) found.add(text)
         }
+        // A string constant with a slash and no dot is a path without an extension, a directory or a computed prefix.
+        pool.forEachOfTag(ConstantPool.STRING) { index ->
+            val text = pool.stringValue(index)
+            if (text.length in MIN_LITERAL..MAX_LITERAL && '/' in text && text.none { it in FORBIDDEN_IN_LITERAL }) {
+                found.add(text)
+            } else if (text.any { it in CONCAT_TAGS }) {
+                recipeFragments(text, found)
+            }
+        }
         return found.toList()
     }
+
+    /**
+     * The constant parts of an `invokedynamic` string concatenation recipe (`"api/\u0001.properties"`): the compiler
+     * folds the pieces of `"api/" + kind + ".properties"` into one constant, so each piece is kept as the separate
+     * constant a `StringBuilder` chain would have had.
+     */
+    private fun recipeFragments(recipe: String, found: MutableSet<String>) {
+        for (fragment in recipe.split(*CONCAT_TAG_CHARS)) {
+            if (fragment.length !in MIN_LITERAL..MAX_LITERAL || fragment.any { it in FORBIDDEN_IN_LITERAL }) continue
+            if ('/' in fragment || '.' in fragment) found.add(fragment)
+        }
+    }
+
+    /**
+     * The strings that may name a resource without being a literal of the code: the paths and file names inside a
+     * string constant that holds a text break (`"read core/x.yml first"`, the list `"a.yml,b.yml"`, the glued
+     * `"limits.file=core/x.yml"`, compact JSON, the pattern `"core/[a-z]+.yml"`), a concatenation recipe read with
+     * `*` for each computed part (`"$dir/$name.yml"` reads like `%s/%s.yml`), and the values of annotations: a constant that no
+     * class, module, package or string entry refers to, either a path with a slash and no dot as a whole
+     * (`@RequestMapping("/api/orders")`) or the pieces of a text (`@CsvSource("src/x.yml, 3")`). Such a constant is
+     * never a literal, so its class is never a holder of the path. A piece counts when it holds a slash or a dot.
+     * In an annotation text a piece that is the internal name of a class entry, or of a class nested in it, is that
+     * type (`core/Messages` in the source map of a Kotlin inline call), as a whole value equal to it shares its entry.
+     */
+    private fun mentions(pool: ConstantPool): List<String> {
+        val found = TreeSet<String>()
+        val referenced = BooleanArray(pool.size)
+        for (tag in REFERRING_TAGS) {
+            pool.forEachOfTag(tag) { index ->
+                val name = pool.nameIndex(index)
+                if (name in referenced.indices) referenced[name] = true
+            }
+        }
+        val types = HashSet<String>()
+        pool.forEachOfTag(ConstantPool.CLASS) { index -> types.add(pool.classInternalName(index)) }
+        pool.forEachOfTag(ConstantPool.STRING) { index ->
+            val text = pool.stringValue(index)
+            if (text.any { it in CONCAT_TAGS }) {
+                piecesOf(CONCAT_TAG_CHARS.fold(text) { recipe, tag -> recipe.replace(tag, '*') }, found)
+            } else if (text.any { it in TEXT_BREAKS }) {
+                piecesOf(text, found)
+            }
+        }
+        pool.forEachOfTag(ConstantPool.UTF8) { index ->
+            if (referenced[index] || !pool.utf8HasAny(index, PATH_MARKS)) return@forEachOfTag
+            if (pool.utf8HasAny(index, VALUE_BREAKS)) {
+                val text = pool.utf8(index)
+                if (text.none { it < ' ' && it !in TEXT_WHITESPACE }) {
+                    val pieces = TreeSet<String>()
+                    piecesOf(text, pieces)
+                    pieces.filterTo(found) { piece -> piece.substringBefore('$') !in types }
+                }
+            } else if (pool.utf8HasShape(index, '/', FORBIDDEN_IN_PATH)) {
+                val text = pool.utf8(index)
+                if (text.length in MIN_LITERAL..MAX_LITERAL) found.add(text)
+            }
+        }
+        return found.toList()
+    }
+
+    /**
+     * The pieces of [text] between text breaks that hold a slash or a dot, without the punctuation glued to them (a
+     * trailing `:` or `.`, see [PathForm.unglued] for the rest). A comma inside braces separates the alternatives of a
+     * glob (`*.{yml,yaml}`), not two strings; in a brace list with spaces it ends the piece before it.
+     */
+    private fun piecesOf(text: String, found: MutableSet<String>) {
+        var depth = 0
+        var start = 0
+        for (i in 0..text.length) {
+            val c = if (i < text.length) text[i] else ' '
+            when (c) {
+                '{' -> depth++
+                '}' -> if (depth > 0) depth--
+            }
+            if (i < text.length && (c !in TEXT_BREAKS || c == ',' && depth > 0)) continue
+            val piece = PathForm.unglued(text.substring(start, i).trimEnd(':', '.')).trimEnd(':', '.')
+            if (('/' in piece || '.' in piece) && piece.length in MIN_LITERAL..MAX_LITERAL) found.add(piece)
+            start = i + 1
+        }
+    }
+
+    /**
+     * Identifier-like string constants: the bare stem of a resource (`limits`) is one of them, also as the constant part
+     * of a concatenation recipe (`"limits" + ext` compiles to `"limits\u0001"`).
+     */
+    private fun words(pool: ConstantPool): List<String> {
+        val found = TreeSet<String>()
+        pool.forEachOfTag(ConstantPool.STRING) { index ->
+            val text = pool.stringValue(index)
+            if (text.any { it in CONCAT_TAGS }) {
+                text.split(*CONCAT_TAG_CHARS).filterTo(found, ::isWord)
+            } else if (isWord(text)) {
+                found.add(text)
+            }
+        }
+        return found.toList()
+    }
+
+    private fun isWord(text: String): Boolean =
+        text.length in MIN_LITERAL..MAX_WORD && text.all { it.isLetterOrDigit() || it == '_' || it == '-' }
 
     /** `[La.b.C;` is a valid `Class.forName` argument; only exactly that shape yields `a.b.C`. */
     private fun arrayElementName(text: String): String? {
@@ -129,6 +240,9 @@ internal object SeedFactsReader {
     private const val REQUIRES_SIZE = 6
     private const val MIN_LITERAL = 2
     private const val MAX_LITERAL = 1024
+    private const val MAX_WORD = 64
+    private val CONCAT_TAG_CHARS = charArrayOf('\u0001', '\u0002')
+    private val CONCAT_TAGS: Set<Char> = CONCAT_TAG_CHARS.toSet()
 
     private val CONTROL: String = buildString {
         for (code in 0..31) append(code.toChar())
@@ -136,6 +250,14 @@ internal object SeedFactsReader {
     }
 
     private val FORBIDDEN_IN_LITERAL: String = ";(<>[ $CONTROL"
+    private val FORBIDDEN_IN_PATH: String = "$FORBIDDEN_IN_LITERAL."
+    private val TEXT_BREAKS: String = "$FORBIDDEN_IN_LITERAL'\"=,)]|&+^"
+    private const val PATH_MARKS = "/."
+    private const val TEXT_WHITESPACE = "\t\n\r"
+
+    /** The text breaks a field or method descriptor and a generic signature never hold. */
+    private val VALUE_BREAKS: String = " $CONTROL,'\"=|&]"
+    private val REFERRING_TAGS = intArrayOf(ConstantPool.CLASS, ConstantPool.MODULE, ConstantPool.PACKAGE, ConstantPool.STRING)
 
     private val FORBIDDEN_IN_ARRAY_LITERAL: String = "(<> $CONTROL"
 }

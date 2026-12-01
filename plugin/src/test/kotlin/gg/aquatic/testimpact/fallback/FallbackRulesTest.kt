@@ -95,8 +95,22 @@ class FallbackRulesTest {
     }
 
     @Test
-    fun `a resource forces resource-change`() {
+    fun `a resource without a path below its root forces resource-change`() {
         assertEquals(FullRunRule.RESOURCE_CHANGE, ruleOf(file("src/main/resources/x.txt", FileKind.RESOURCE)))
+    }
+
+    @Test
+    fun `a resource below its root is left to the selection`() {
+        val side = FileSnapshot("src/main/resources/p/x.txt", FileKind.RESOURCE, resourcePath = "p/x.txt")
+        assertNull(ruleOf(ChangedFile(ChangeStatus.MODIFIED, side, side)))
+        assertNull(ruleOf(ChangedFile(ChangeStatus.ADDED, null, side)))
+    }
+
+    @Test
+    fun `a resource moved across kinds forces resource-change`() {
+        val resource = FileSnapshot("src/main/resources/p/x.txt", FileKind.RESOURCE, resourcePath = "p/x.txt")
+        val other = FileSnapshot("docs/x.txt", FileKind.OTHER)
+        assertEquals(FullRunRule.RESOURCE_CHANGE, ruleOf(ChangedFile(ChangeStatus.RENAMED, other, resource)))
     }
 
     @Test

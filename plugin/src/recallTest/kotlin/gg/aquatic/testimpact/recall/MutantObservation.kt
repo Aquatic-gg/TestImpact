@@ -18,4 +18,5 @@ internal data class MutantObservation(
     val detail: String = "",
     val fallbackRules: List<String> = emptyList(),
     val fallbackNotes: List<String> = emptyList(),
+    val wideChange: List<WideChangeCase> = emptyList(),
 )

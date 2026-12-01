@@ -16,7 +16,7 @@ TestImpact selects the tests that can reach what changed. It does this from the 
 - A full run is always available and is never removed.
 - Every selection can be explained: you can see why a test was chosen or skipped.
 
-Some links between code and tests do not show up in bytecode, so selection can miss them, for example reflection with computed names, class names in resources that are not scanned, and external state; the list is on [Known gaps](https://github.com/Aquatic-gg/TestImpact/wiki/Known-gaps). Run the full suite on your main branch and before a release. Treat selection as a fast feedback loop, not a replacement for the full run.
+Some links between code and tests do not show up in bytecode, so selection can miss them, for example reflection with computed names, class names in resources that are not scanned, a non-JVM file outside `src/<set>/`, and external state; the list is on [Known gaps](https://github.com/Aquatic-gg/TestImpact/wiki/Known-gaps). Run the full suite on your main branch and before a release. Treat selection as a fast feedback loop, not a replacement for the full run.
 
 ## Usage
 

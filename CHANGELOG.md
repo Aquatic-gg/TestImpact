@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A changed resource is mapped to the classes that read it (constant or inline paths, normalised names, placeholders, descriptors) instead of running the task in full; resource folders outside the conventional layout and constants of `compileOnly` project dependencies are followed, and anything unknown or a gone resource runs in full with `resource-change`. A constant folded into an unreadable class falls back to a full run. The recall report counts the full runs per rule and the `wide-change` counterfactual. See [Known gaps](https://github.com/Aquatic-gg/TestImpact/wiki/Known-gaps).
 - Test selection from the compiled bytecode dependencies, extended by class names found in scanned resources and by `dynamicPackages` for reflection. See [How tests are selected](https://github.com/Aquatic-gg/TestImpact/wiki/How-tests-are-selected).
 - Fallback to a full run when the analysis is uncertain, with one rule id per case (`no-base`, `dependency-change`, `toolchain-change`, `build-logic`, `wide-change` and the others). See [Full-run rules](https://github.com/Aquatic-gg/TestImpact/wiki/Full-run-rules).
 - Modes `auto`, `full` and `off`, set by Gradle property, environment variable or the `testImpact` block. See [Mode](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#mode).

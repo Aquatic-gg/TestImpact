@@ -32,6 +32,38 @@ class RecallScoreTest {
     }
 
     @Test
+    fun `the wide-change summary takes the median over killed mutants only`() {
+        fun withCases(failing: Set<String>, vararg shares: Double) = observation(failing = failing, executed = failing).copy(
+            wideChange = shares.map { WideChangeCase(it, true) },
+        )
+        val score = RecallScore.of(
+            listOf(
+                withCases(setOf("A"), 0.2, 0.9),
+                withCases(setOf("A"), 0.4),
+                withCases(emptySet(), 0.99),
+            ),
+            emptySet(),
+        )
+        assertEquals(WideChangeSummary(3, 0.4, 1.0), score.wideChange)
+        assertEquals(WideChangeSummary(0, null, null), RecallScore.of(emptyList(), emptySet()).wideChange)
+        assertEquals(0.5, WideChangeSummary.of(listOf(WideChangeCase(0.25, true), WideChangeCase(0.75, false))).medianSelectedShare)
+    }
+
+    @Test
+    fun `the full-run share is the full fallbacks over the killed mutants`() {
+        val score = RecallScore.of(
+            listOf(
+                observation(line = 1, failing = setOf("A"), executed = setOf("A"), fullFallback = true),
+                observation(line = 2, failing = setOf("A"), executed = setOf("A")),
+                observation(line = 3),
+            ),
+            emptySet(),
+        )
+        assertEquals(0.5, score.total.fullShare)
+        assertNull(RecallScore.of(emptyList(), emptySet()).total.fullShare)
+    }
+
+    @Test
     fun `baseline failures are not held against a mutant`() {
         val baseline = setOf("Broken")
         assertEquals(Outcome.SURVIVED, outcome(observation(failing = setOf("Broken")), baseline))

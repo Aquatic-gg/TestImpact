@@ -10,6 +10,8 @@ import java.nio.file.Path
  * @property engines class names of the JUnit Platform engines found on the classpath.
  * @property globalClasses classes of the task's own roots registered for a global JUnit Platform or Jupiter
  * extension point.
+ * @property externalRoots roots that are jars of resolved external modules; they are scanned like the others but no
+ * changed file of the build can become one of their entries.
  */
 internal data class TestTaskInput(
     val taskPath: String,
@@ -18,4 +20,5 @@ internal data class TestTaskInput(
     val framework: TestFrameworkKind,
     val engines: List<String> = emptyList(),
     val globalClasses: Set<String> = emptySet(),
+    val externalRoots: Set<Path> = emptySet(),
 )

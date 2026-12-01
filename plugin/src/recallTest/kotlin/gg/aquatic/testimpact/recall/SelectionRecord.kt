@@ -12,6 +12,7 @@ internal data class SelectionRecord(
     val selected: Int?,
     val candidates: Int?,
     val fullDetail: String? = null,
+    val affected: Set<String>? = null,
 ) {
     val isFull: Boolean get() = listed == null || outcome == "FULL"
 

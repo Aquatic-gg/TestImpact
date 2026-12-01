@@ -12,6 +12,7 @@ import gg.aquatic.testimpact.seed.SeedInputs
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.seed.SeedScanner
+import gg.aquatic.testimpact.seed.internal.PackageNames
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import gg.aquatic.testimpact.select.internal.EngineCatalog
 import gg.aquatic.testimpact.select.internal.ReachResult
@@ -56,11 +57,24 @@ internal object TestSelector {
         scan: (List<Path>) -> ClassGraphResult,
         rules: SeedRules,
         seedScan: (List<Path>) -> SeedResult,
+    ): Selection = select(input, seeds, scan, rules, seedScan, seedScan)
+
+    /**
+     * As above. When only files outside the known roots changed, [entryScan] (the entry paths of the roots, no file
+     * read) decides whether any of them can be a copied resource before the seed facts are read.
+     */
+    fun select(
+        input: TestTaskInput,
+        seeds: SeedSet,
+        scan: (List<Path>) -> ClassGraphResult,
+        rules: SeedRules,
+        entryScan: (List<Path>) -> SeedResult,
+        seedScan: (List<Path>) -> SeedResult,
     ): Selection {
         seeds.forced?.let { return unknown(input, it.reason, it.detail) }
         unsupported(input)?.let { return it }
         return try {
-            analyse(input, seeds, scan, rules, seedScan)
+            analyse(input, seeds, scan, rules, seedScan, entryScan)
         } catch (e: Exception) {
             unknown(input, SelectionUnknownReason.ANALYSIS_ERROR, "${e.javaClass.name}: ${e.message}")
         }
@@ -116,6 +130,7 @@ internal object TestSelector {
         scan: (List<Path>) -> ClassGraphResult,
         rules: SeedRules,
         seedScan: (List<Path>) -> SeedResult,
+        entryScan: (List<Path>) -> SeedResult,
     ): Selection {
         val tests = scan(input.testRoots)
         val others = scan(input.otherRoots)
@@ -128,11 +143,25 @@ internal object TestSelector {
         val otherKnown = others as ClassGraphResult.Known
         val otherGraph = otherKnown.graph
 
-        // The seed facts only add links to walk from a changed class, so with nothing changed they are not read at all.
+        // The seed facts only add links to walk from a changed class, so with nothing changed, or only existing files that match no
+        // entry of a root, they are not read at all.
         var seedUnreadable = emptyList<UnreadableClass>()
-        val seedInputs = if (seeds.seeds.isEmpty()) SeedInputs(emptyList(), emptyList()) else when (
-            val scanned = seedScan(input.testRoots + input.otherRoots)
-        ) {
+        val roots = input.testRoots + input.otherRoots
+        // A changed file of this build can only become an entry of the build's own outputs, never of an external module.
+        var copied = emptyList<Seed>()
+        if (seeds.others.isNotEmpty()) {
+            when (val entries = entryScan(roots.filter { it !in input.externalRoots })) {
+                is SeedResult.Unknown -> return unknown(
+                    input,
+                    SelectionUnknownReason.GRAPH_UNKNOWN,
+                    describe(entries.problems),
+                )
+
+                is SeedResult.Known -> copied = OtherResources.seeds(seeds.others, entries.inputs.resources)
+            }
+        }
+        val needFacts = seeds.seeds.isNotEmpty() || copied.isNotEmpty()
+        val seedInputs = if (!needFacts) SeedInputs(emptyList(), emptyList()) else when (val scanned = seedScan(roots)) {
             is SeedResult.Unknown -> return unknown(
                 input,
                 SelectionUnknownReason.GRAPH_UNKNOWN,
@@ -176,11 +205,16 @@ internal object TestSelector {
             }
             reachable.add(seed)
         }
+        reachable.addAll(copied)
+
+        val seedGraph = SeedGraph.of(seedInputs, rules)
+        unmappedResource(seeds.seeds + copied, seedInputs, graph, seedGraph)?.let {
+            return unknown(input, SelectionUnknownReason.RESOURCE_NOT_MAPPED, it)
+        }
 
         val candidates = TestCandidates.find(graph, testGraph.classes + testKnown.unreadable.map { it.name })
 
         val candidateNames = candidates.names.toSet()
-        val seedGraph = SeedGraph.of(seedInputs, rules)
         val real = ReverseReach.reach(graph, reachable, candidateNames, seedGraph)
         // An unreadable class has unknown outgoing edges, so with a change in the task it counts as reached; it only
         // explains the tests no real change reaches.
@@ -190,7 +224,7 @@ internal object TestSelector {
             val stubSeeds = unreadable.map { Seed(it.location, listOf(it.name), emptyList()) }
             ReverseReach.reach(graph, stubSeeds, candidateNames, seedGraph)
         }
-        val wholePackage = packageWide(reachable, unreadable)
+        val wholePackage = packageWide(reachable, unreadable) ?: foldedConstants(reachable, unreadable, graph)
         val covered = HashSet(real.selected)
         stubs?.let { covered.addAll(it.selected) }
         val global = if (wholePackage == null && covered.size < candidates.names.size) {
@@ -224,6 +258,41 @@ internal object TestSelector {
     }
 
     /**
+     * The detail of the first changed resource the graph cannot prove a reader for, null when every one can be walked.
+     * A resource narrows only when its entry exists in a class root of the task (a source folder alone does not
+     * count: processing may rename, move or exclude the file), its directory is the package of a scanned class
+     * (root-level files, `META-INF`, `db`, `templates` and `static` are read by libraries under fixed names, which
+     * bytecode does not show) and every reader is known, see [SeedGraph.isAttributed]: a class holds its full path
+     * and no string of the task may name the file or its directory in another way; a loader of unknown name alone
+     * does not count. A package directory does not rule out a library convention: a file named after a class beside
+     * it (a mapper or mapping XML, a test context) is read for that class, which [SeedGraph.dependents] returns.
+     */
+    private fun unmappedResource(
+        seeds: List<Seed>,
+        inputs: SeedInputs,
+        graph: DependencyGraph,
+        seedGraph: SeedGraph,
+    ): String? {
+        if (seeds.none { it.resources.isNotEmpty() }) return null
+        val entries = inputs.resources.filter { it.onClassRoot }.mapTo(HashSet()) { it.path.replace('\\', '/') }
+        val packages = graph.classes.mapTo(HashSet()) { PackageNames.of(it) }
+        for (seed in seeds) {
+            for (raw in seed.resources) {
+                val path = raw.replace('\\', '/').removePrefix("/")
+                val directory = path.substringBeforeLast('/', "").replace('/', '.')
+                val reason = when {
+                    path !in entries -> "no entry on the task's roots"
+                    directory.isEmpty() || directory !in packages -> "not in a package of a scanned class"
+                    !seedGraph.isAttributed(SeedGraph.resourceNode(path)) -> "no known reader"
+                    else -> null
+                }
+                if (reason != null) return "${seed.origin} ($reason)"
+            }
+        }
+        return null
+    }
+
+    /**
      * An unreadable class may use a class of its own package through a constant or typealias that compiled into its
      * code and left no reference, and its outgoing links are not known, so the first changed class sharing a package
      * with an unreadable class selects every candidate.
@@ -235,6 +304,27 @@ internal object TestSelector {
                 seed.sourceKeys.map { it.substringBeforeLast('/', "").replace('/', '.') }
             val hit = unreadable.firstOrNull { it.name.substringBeforeLast('.', "") in packages } ?: continue
             return ReachPath(seed.origin, hit.name, emptyList())
+        }
+        return null
+    }
+
+    /**
+     * A compiler folds a constant into the classes that use it and leaves no reference, so an unreadable class (whose
+     * code is not known) may use any constant of a changed class and re-export it. A changed class that owns a constant,
+     * or whose facts are missing, together with an unreadable class therefore selects every candidate.
+     */
+    private fun foldedConstants(seeds: List<Seed>, unreadable: List<UnreadableClass>, graph: DependencyGraph): ReachPath? {
+        val first = unreadable.firstOrNull() ?: return null
+        val unreadableNames = unreadable.mapTo(HashSet()) { it.name }
+        for (seed in seeds) {
+            val classes = seed.classes.flatMap { listOf(it) + graph.ownedBy(graph.owner(it)) } +
+                graph.classes.filter { name ->
+                    val source = graph.sourceOf(name)
+                    source != null && seed.sourceKeys.any { source == it || source.endsWith("/$it") }
+                }
+            val owns = seed.classes.any { it in unreadableNames || graph.facts(it) == null } ||
+                classes.any { graph.facts(it)?.constantFields?.isNotEmpty() == true }
+            if (owns) return ReachPath(seed.origin, first.name, emptyList())
         }
         return null
     }

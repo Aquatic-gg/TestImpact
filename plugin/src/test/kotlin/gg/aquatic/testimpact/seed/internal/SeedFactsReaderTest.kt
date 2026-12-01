@@ -2,13 +2,17 @@ package gg.aquatic.testimpact.seed.internal
 
 import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
+import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
+import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
+import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SeedFactsReaderTest {
@@ -35,7 +39,8 @@ class SeedFactsReaderTest {
         b.utf8("data.csv")
         b.utf8("(Lp.A;)V")
         b.utf8("<init>")
-        b.utf8("p/Outer\$Inner")
+        b.classRef("p/Outer\$Inner")
+        b.utf8("conf/features")
         b.utf8("SMAP\nMain.kt\nKotlin\n*S Kotlin\n*F\n+ 1 Main.kt\np.Main")
         b.utf8("two words.txt")
         b.utf8("arr[0].x")
@@ -51,6 +56,112 @@ class SeedFactsReaderTest {
         assertEquals(
             listOf("/gg/res/plugin.yml", "b.".padEnd(1024, 'x'), "data.csv", "p.Target"),
             facts.literals,
+        )
+        assertTrue("conf/features" in facts.mentions, "an annotation path is a mention, never a literal")
+    }
+
+    @Test
+    fun `a Utf8 constant with a slash and no dot is a mention unless a class, module or package entry names it`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.classRef("[Lq/Element;")
+        b.utf8("src/test/resources/features")
+        b.utf8("classpath:com/acme/features")
+        b.utf8("com/acme/")
+        b.utf8("(Lq/Arg;)V")
+        b.utf8("Lq/Field;")
+        b.utf8("/")
+        b.utf8("two words/dir")
+
+        val facts = SeedFactsReader.read(b.classFile(self))
+        assertEquals(
+            listOf("classpath:com/acme/features", "com/acme/", "src/test/resources/features", "words/dir"),
+            facts.mentions,
+        )
+        assertEquals(emptyList(), facts.literals)
+    }
+
+    @Test
+    fun `a glued value, a list, JSON, an annotation text and a glob with alternatives give their paths as mentions`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("limits.file=gg/res/limits.yml")
+        b.string("a/one.yml,b/two.yml")
+        b.string("{\"schema\":\"gg/res/schema.json\",\"n\":1}")
+        b.string("classpath:gg/res/a.yml,classpath:gg/res/b.yml")
+        b.string("conf/*.{yml,yaml}")
+        b.string("\u0001/\u0001.yml")
+        b.utf8("src/main/resources/gg/res/limits.yml, 3")
+
+        assertEquals(
+            listOf(
+                "*/*.yml", "a/one.yml", "b/two.yml", "classpath:gg/res/a.yml", "classpath:gg/res/b.yml", "conf/*.{yml,yaml}",
+                "gg/res/limits.yml", "gg/res/schema.json", "limits.file", "src/main/resources/gg/res/limits.yml",
+            ),
+            SeedFactsReader.read(b.classFile(self)).mentions,
+        )
+    }
+
+    @Test
+    fun `a path in a brace list with spaces loses the punctuation glued to it and keeps a fragment for the path rule`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("{file=gg/res/limits.yml, n=1}")
+        b.string("{gg/res/a.yml, gg/res/b.yml}")
+        b.string("see classpath:gg/res/order.json#/definitions/item")
+        b.utf8("{gg/res/c.yml, gg/res/d.yml}.")
+
+        assertEquals(
+            listOf("classpath:gg/res/order.json#/definitions/item", "gg/res/a.yml", "gg/res/b.yml", "gg/res/c.yml", "gg/res/d.yml", "gg/res/limits.yml"),
+            SeedFactsReader.read(b.classFile(self)).mentions,
+        )
+    }
+
+    @Test
+    fun `a constant with a control character other than whitespace is no annotation text`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.utf8("\u0000\u001c\ngg/res/limits.yml, x")
+        b.utf8("line one gg/res/a.yml\n\tgg/res/b.yml")
+
+        assertEquals(listOf("gg/res/a.yml", "gg/res/b.yml"), SeedFactsReader.read(b.classFile(self)).mentions)
+    }
+
+    @Test
+    fun `a class name in an annotation text is the type, a path beside it is a mention`() {
+        val b = ClassBytes()
+        val self = b.classRef("core/Messages")
+        b.classRef("core/Other")
+        b.utf8(
+            "SMAP\nMessages.kt\nKotlin\n*S Kotlin\n*F\n+ 1 Messages.kt\ncore/Messages\n+ 2 Other.kt\ncore/Other\n" +
+                "*L\n1#1,13:1\n*E\n*S KotlinDebug\n*F\n+ 1 Messages.kt\ncore/Messages\n*L\n10#1:14\n*E\n",
+        )
+        b.utf8("core/Messages\$text\$1 core/messages core/Messages.kt")
+
+        assertEquals(
+            listOf("Messages.kt", "Other.kt", "core/Messages.kt", "core/messages"),
+            SeedFactsReader.read(b.classFile(self)).mentions,
+        )
+    }
+
+    @Test
+    fun `the paths and file names inside a text are mentions, a literal is not`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("read core/x.yml first")
+        b.string("core/[a-z]+.yml")
+        b.string("a.yml, b.yml")
+        b.string("see docs/guide.")
+        b.string("key=conf/a.xml;other='conf/b.xml'")
+        b.string("load \u0001 from conf/\u0001.yml")
+        b.string("plain words only")
+        b.string("core/exact.yml")
+        b.string("exact.yml")
+        b.utf8("not a/string.yml")
+
+        assertEquals(
+            listOf(".yml", "a.yml", "a/string.yml", "b.yml", "conf/*.yml", "conf/a.xml", "conf/b.xml", "core/", "core/x.yml", "docs/guide"),
+            SeedFactsReader.read(b.classFile(self)).mentions,
         )
     }
 
@@ -69,6 +180,23 @@ class SeedFactsReaderTest {
         b.utf8("[La.b.C; ")
 
         assertEquals(listOf("a.b.C", "x.Y\$Z"), SeedFactsReader.read(b.classFile(self)).literals)
+    }
+
+    @Test
+    fun `a string constant with a slash and no dot is a literal but the name of a class entry is not`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("core/x")
+        b.string("src/main/resources/core")
+        b.string("core/")
+        b.string("a b/c")
+        b.string("plain")
+        b.classRef("p/Outer\$Inner")
+
+        assertEquals(
+            listOf("core/", "core/x", "src/main/resources/core"),
+            SeedFactsReader.read(b.classFile(self)).literals,
+        )
     }
 
     @Test
@@ -162,6 +290,7 @@ class SeedFactsReaderTest {
 
         assertEquals("module-info", facts.name)
         assertEquals(listOf(ServiceProvision("p.api.Api", listOf("p.impl.A", "p.impl.B"))), facts.provides)
+        assertEquals(listOf("java.base"), facts.literals, "the package entry p/api is a name, not a path")
         assertFalse(facts.dynamic)
     }
 
@@ -176,6 +305,104 @@ class SeedFactsReaderTest {
         val self = b.classRef("module-info")
 
         assertEquals(emptyList(), SeedFactsReader.read(b.classFile(self, access = 0x8000)).provides)
+    }
+
+    private fun compiled(type: Class<*>): SeedFacts {
+        val bytes = assertNotNull(type.getResourceAsStream("${type.simpleName}.class")).use { it.readBytes() }
+        return SeedFactsReader.read(bytes)
+    }
+
+    @Test
+    fun `the constant parts of a javac string concatenation recipe are literals`() {
+        val facts = compiled(JavaConcat::class.java)
+
+        assertTrue("api/" in facts.literals, facts.literals.toString())
+        assertTrue(".properties" in facts.literals, facts.literals.toString())
+        assertTrue("gg.aquatic.fixture." in facts.literals, facts.literals.toString())
+        assertTrue(facts.literals.none { '\u0001' in it })
+    }
+
+    @Test
+    fun `the constant parts of a kotlin string concatenation recipe are literals`() {
+        val facts = compiled(KotlinConcat::class.java)
+
+        assertTrue("api/" in facts.literals, facts.literals.toString())
+        assertTrue(".properties" in facts.literals, facts.literals.toString())
+    }
+
+    @Test
+    fun `the word part of a javac string concatenation recipe is a word`() {
+        val facts = compiled(JavaConcat::class.java)
+
+        assertTrue("limits" in facts.words, facts.words.toString())
+        assertTrue(facts.words.none { '\u0001' in it })
+    }
+
+    @Test
+    fun `the word part of a kotlin string concatenation recipe is a word`() {
+        val facts = compiled(KotlinConcat::class.java)
+
+        assertTrue("limits" in facts.words, facts.words.toString())
+    }
+
+    @Test
+    fun `a format string, a glob, a text and an annotation value of javac and kotlinc are read as written`() {
+        for (facts in listOf(compiled(JavaConcat::class.java), compiled(KotlinConcat::class.java))) {
+            assertTrue("schema/%s.json" in facts.literals, facts.literals.toString())
+            assertTrue("schema/*.json" in facts.literals, facts.literals.toString())
+            assertTrue("fixture/features" !in facts.literals, facts.literals.toString())
+            for (mention in listOf("api/*.properties", "conf/app.yml", "fixture/features", "quotas.yml")) {
+                assertTrue(mention in facts.mentions, facts.mentions.toString())
+            }
+            for (found in facts.literals + facts.mentions) {
+                assertFalse(found.startsWith("gg/") || found.startsWith("java/") || found.startsWith("kotlin/") || ';' in found, found)
+            }
+        }
+    }
+
+    @Test
+    fun `only identifier-like fragments of a recipe are words`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("limits\u0001")
+        b.string("\u0002bundle_name\u0001api/\u0001x\u0001two words")
+
+        assertEquals(listOf("bundle_name", "limits"), SeedFactsReader.read(b.classFile(self)).words)
+    }
+
+    @Test
+    fun `a recipe with tags only or fragments of a shape that is no name adds nothing`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("\u0001\u0001")
+        b.string("\u0001two words\u0002")
+        b.string("x\u0001y/ z")
+
+        assertEquals(emptyList(), SeedFactsReader.read(b.classFile(self)).literals)
+    }
+
+    @Test
+    fun `a slash fragment of a recipe is kept with its tag removed`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("/\u0001/conf/\u0002.yml")
+
+        assertEquals(listOf("/conf/", ".yml").sorted(), SeedFactsReader.read(b.classFile(self)).literals)
+    }
+
+    @Test
+    fun `words are the identifier-like string constants only`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.string("limits")
+        b.string("snake_case-1")
+        b.string("a.b")
+        b.string("two words")
+        b.string("x")
+        b.string("q".repeat(65))
+        b.utf8("notAString")
+
+        assertEquals(listOf("limits", "snake_case-1"), SeedFactsReader.read(b.classFile(self)).words)
     }
 
     @Test

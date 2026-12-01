@@ -28,7 +28,9 @@ internal class TempGitRepo private constructor(
     }
 
     fun gitRaw(workDir: Path, vararg args: String): Pair<Int, String> {
-        val builder = ProcessBuilder(listOf("git") + args)
+        // No detached `git maintenance` after a commit: it creates and deletes files under .git while a test reads it.
+        val quiet = listOf("-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "gc.autoDetach=false")
+        val builder = ProcessBuilder(listOf("git") + quiet + args)
             .directory(workDir.toFile())
             .redirectErrorStream(true)
             .redirectInput(ProcessBuilder.Redirect.from(emptyInput))

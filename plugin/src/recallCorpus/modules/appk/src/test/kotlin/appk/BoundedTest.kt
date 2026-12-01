@@ -25,6 +25,20 @@ class BoundedTest {
     }
 
     @Test
+    fun capsAtTheCompileOnlyCeiling() {
+        assertEquals(7, bounded.cap(50))
+        assertEquals(7, bounded.cap(8))
+        assertEquals(3, bounded.cap(3))
+    }
+
+    @Test
+    fun roundsWithTheCompileOnlyInline() {
+        assertEquals(8, bounded.round(11))
+        assertEquals(4, bounded.round(4))
+        assertEquals(0, bounded.round(3))
+    }
+
+    @Test
     fun knowsSmallValues() {
         assertTrue(
             bounded.isSmall(2))

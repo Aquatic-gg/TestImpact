@@ -66,6 +66,47 @@ class RecallReportTest {
     }
 
     @Test
+    fun `the full-run share and the wide-change counterfactual are reported without names`() {
+        fun mutant(line: Int, full: Boolean, vararg cases: WideChangeCase) = MutantObservation(
+            Mutant(MutantKind.REMOVE_CALL, "vault/src/main/kotlin/SecretLedger.kt", line, "ledger-scenario"),
+            compiled = true,
+            failing = setOf("vault.SecretLedgerTest"),
+            executed = setOf("vault.SecretLedgerTest"),
+            candidates = 4,
+            fullFallback = full,
+            fallbackRules = if (full) listOf("wide-change") else emptyList(),
+            wideChange = cases.toList(),
+        )
+        val wide = RecallReport(
+            header,
+            RecallScore.of(
+                listOf(
+                    mutant(1, true, WideChangeCase(0.5, true)),
+                    mutant(2, true, WideChangeCase(0.75, false)),
+                    mutant(3, false),
+                    mutant(4, false),
+                ),
+                emptySet(),
+            ),
+        )
+        val text = wide.text(aggregateOnly = true)
+        val json = wide.json(aggregateOnly = true)
+        assertTrue("full-run share 50.0%" in text, text)
+        assertTrue("full-run share per rule: wide-change 50.0%" in text, text)
+        assertTrue("wide-change counterfactual: tasks 2, median selected share 62.5%, counterfactual recall 50.0%" in text, text)
+        assertTrue("\"fullShare\":0.5000" in json, json)
+        assertTrue("\"fallbackRuleShares\":{\"wide-change\":0.5000}" in json, json)
+        assertTrue("\"wideChange\":{\"tasks\":2,\"medianSelectedShare\":0.6250,\"counterfactualRecall\":0.5000}" in json, json)
+        listOf("SecretLedger", "vault", "ledger-scenario").forEach { assertFalse(it in text + json) }
+    }
+
+    @Test
+    fun `a run without wide-change cases reports none`() {
+        assertFalse("wide-change counterfactual" in report.text(aggregateOnly = true))
+        assertTrue("\"wideChange\":{\"tasks\":0,\"medianSelectedShare\":null,\"counterfactualRecall\":null}" in report.json(aggregateOnly = true))
+    }
+
+    @Test
     fun `full text lists each escape with its reason`() {
         val text = report.text()
         assertTrue("escaped (1):" in text)

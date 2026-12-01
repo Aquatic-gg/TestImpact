@@ -19,6 +19,9 @@ internal data class KindMetrics(
     val precision: Double?,
     val saving: Double?,
 ) {
+    /** Share of the killed mutants whose tasks all ran in full. */
+    val fullShare: Double? get() = if (killed == 0) null else fullFallback.toDouble() / killed
+
     companion object {
         fun of(kind: MutantKind?, results: List<ClassifiedMutant>): KindMetrics {
             fun count(outcome: Outcome) = results.count { it.outcome == outcome }

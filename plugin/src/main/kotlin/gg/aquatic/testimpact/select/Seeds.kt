@@ -6,8 +6,9 @@ import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 
 /**
- * Maps change detection to graph seeds. Only source files seed the graph; a change that cannot be mapped to classes,
- * including a Java or Kotlin file outside every known source root, is reported as [Forced] instead of being dropped.
+ * Maps change detection to graph seeds. Source files and resources of a known root seed the graph; a change that
+ * cannot be mapped, including a Java or Kotlin file outside every known source root, is reported as [Forced] instead
+ * of being dropped.
  */
 internal object Seeds {
 
@@ -22,12 +23,24 @@ internal object Seeds {
 
     private fun fromFiles(files: List<ChangedFile>): SeedSet {
         val seeds = mutableListOf<Seed>()
+        val others = mutableListOf<OtherChange>()
         var forced: Forced? = null
         for (file in files.sortedBy { it.path }) {
             val kinds = listOfNotNull(file.before?.kind, file.after?.kind)
             val problem = when {
                 FileKind.BUILD_LOGIC in kinds -> "build logic change: ${file.path}"
-                FileKind.RESOURCE in kinds -> "resource change: ${file.path}"
+                FileKind.RESOURCE in kinds -> {
+                    val seed = resourceSeed(file)
+                    if (seed == null) {
+                        if (forced == null) {
+                            forced = Forced(SelectionUnknownReason.RESOURCE_NOT_MAPPED, "resource change: ${file.path}")
+                        }
+                    } else {
+                        seeds.add(seed)
+                    }
+                    null
+                }
+
                 FileKind.SOURCE in kinds -> {
                     val seed = sourceSeed(file)
                     if (seed == null) "classes of ${file.path} could not be resolved" else {
@@ -39,6 +52,14 @@ internal object Seeds {
                 FileKind.OTHER in kinds && (file.path.endsWith(".java") || file.path.endsWith(".kt")) ->
                     "source outside known source roots: ${file.path}"
 
+                FileKind.OTHER in kinds -> {
+                    val paths = listOfNotNull(file.before, file.after).map { it.path.replace('\\', '/') }
+                    val after = file.after?.path?.replace('\\', '/')
+                    val gone = listOfNotNull(file.before?.path?.replace('\\', '/')?.takeIf { it != after })
+                    others.add(OtherChange(file.path, paths.distinct().sorted(), gone))
+                    null
+                }
+
                 else -> null
             }
             if (problem != null && forced == null) {
@@ -46,9 +67,29 @@ internal object Seeds {
             }
         }
         val ordered = seeds
-            .sortedWith(compareBy({ it.origin }, { it.classes.joinToString(",") }, { it.sourceKeys.joinToString(",") }))
+            .sortedWith(
+                compareBy(
+                    { it.origin },
+                    { it.classes.joinToString(",") },
+                    { it.sourceKeys.joinToString(",") },
+                    { it.resources.joinToString(",") },
+                ),
+            )
             .distinct()
-        return SeedSet(ordered, forced)
+        return SeedSet(ordered, forced, others.distinct().sortedBy { it.origin })
+    }
+
+    /**
+     * Both sides of a changed resource seed the walk, so a rename or a delete starts at the path that was read before
+     * as well. A side that is not a resource of a known root (a file moved in from or out to elsewhere) is not mapped.
+     */
+    private fun resourceSeed(file: ChangedFile): Seed? {
+        val sides = listOfNotNull(file.before, file.after)
+        if (sides.isEmpty() || sides.any { it.kind != FileKind.RESOURCE }) return null
+        val paths = sides.map {
+            it.resourcePath?.replace('\\', '/')?.removePrefix("/")?.takeIf(String::isNotEmpty) ?: return null
+        }
+        return Seed(file.path, emptyList(), emptyList(), resources = paths.distinct().sorted())
     }
 
     private fun sourceSeed(file: ChangedFile): Seed? {

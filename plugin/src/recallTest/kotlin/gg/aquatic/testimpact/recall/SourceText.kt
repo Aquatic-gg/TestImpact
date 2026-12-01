@@ -35,9 +35,18 @@ internal class SourceText private constructor(
             "txt" to Language.TEXT,
         )
 
-        /** Null when [path] is not a mutable file: code under `src/main` or `src/testFixtures`, resources under `src/main/resources`. */
+        private val SCENARIO_MARK = Regex("""(?m)^\s*#\s*recall-scenario:""")
+
+        /** Whether a file of this name can be a resource of the corpus outside `src`; its content must still carry the marker. */
+        fun isResourceName(path: String): Boolean = path.substringAfterLast('.', "").lowercase() in RESOURCE_LANGUAGES
+
+        /**
+         * Null when [path] is not a mutable file: code under `src/main` or `src/testFixtures`, resources under
+         * `src/main/resources`, or a resource anywhere that marks itself with a `# recall-scenario:` line (a file a build
+         * copies onto the classpath from outside the resource folders).
+         */
         fun parse(path: String, content: String): SourceText? {
-            val language = languageOf(path) ?: return null
+            val language = languageOf(path, content) ?: return null
             val lines = ArrayList<String>()
             val endings = ArrayList<String>()
             var start = 0
@@ -51,13 +60,13 @@ internal class SourceText private constructor(
             return SourceText(language, lines, endings)
         }
 
-        private fun languageOf(path: String): Language? {
+        private fun languageOf(path: String, content: String): Language? {
             val extension = path.substringAfterLast('.', "").lowercase()
             val rooted = "/$path"
             return when {
                 extension == "kt" && inCodeRoot(rooted) -> Language.KOTLIN
                 extension == "java" && inCodeRoot(rooted) -> Language.JAVA
-                "/src/main/resources/" in rooted -> RESOURCE_LANGUAGES[extension]
+                "/src/main/resources/" in rooted || SCENARIO_MARK.containsMatchIn(content) -> RESOURCE_LANGUAGES[extension]
                 else -> null
             }
         }

@@ -60,22 +60,20 @@ internal object ReverseReach {
             if (index >= 0 && parent[index] == ReachResult.UNVISITED) enqueue(index, from, edgeKind, origin[from])
         }
 
-        fun visitSeedEdge(edge: SeedEdge, from: Int) {
-            val index = if (edge.from.startsWith("/")) {
-                resourceIndex.getOrPut(edge.from) {
-                    val created = count + resourceNodes.size
-                    resourceNodes.add(edge.from)
-                    if (created >= parent.size) {
-                        val size = maxOf(created + 1, parent.size * 2)
-                        parent = parent.copyOf(size).also { grown -> grown.fill(ReachResult.UNVISITED, parent.size, size) }
-                        kind = kind.copyOf(size)
-                        origin = origin.copyOf(size)
-                    }
-                    created
-                }
-            } else {
-                classes.binarySearch(edge.from)
+        fun resourceIndexOf(node: String): Int = resourceIndex.getOrPut(node) {
+            val created = count + resourceNodes.size
+            resourceNodes.add(node)
+            if (created >= parent.size) {
+                val size = maxOf(created + 1, parent.size * 2)
+                parent = parent.copyOf(size).also { grown -> grown.fill(ReachResult.UNVISITED, parent.size, size) }
+                kind = kind.copyOf(size)
+                origin = origin.copyOf(size)
             }
+            created
+        }
+
+        fun visitSeedEdge(edge: SeedEdge, from: Int) {
+            val index = if (edge.from.startsWith("/")) resourceIndexOf(edge.from) else classes.binarySearch(edge.from)
             if (index < 0 || parent[index] != ReachResult.UNVISITED) return
             seedHops[index] = edge.kind
             enqueue(index, from, EdgeKind.REFERENCE.ordinal, origin[from])
@@ -84,6 +82,14 @@ internal object ReverseReach {
         val bySource = sourceIndex(graph)
         for ((seedIndex, seed) in seeds.withIndex()) {
             for (index in expand(graph, seed, bySource)) {
+                if (parent[index] == ReachResult.UNVISITED) enqueue(index, ReachResult.ROOT, 0, seedIndex)
+            }
+            require(extra != null || seed.resources.isEmpty()) {
+                "seed ${seed.origin} changes resources, which need the seed graph to be walked"
+            }
+            if (extra == null) continue
+            for (path in seed.resources) {
+                val index = resourceIndexOf(SeedGraph.resourceNode(path))
                 if (parent[index] == ReachResult.UNVISITED) enqueue(index, ReachResult.ROOT, 0, seedIndex)
             }
         }

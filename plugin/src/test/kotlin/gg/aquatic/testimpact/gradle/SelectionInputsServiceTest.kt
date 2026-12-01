@@ -107,6 +107,18 @@ class SelectionInputsServiceTest {
     }
 
     @Test
+    fun `entry lists are shared per root set and keep to the resource paths`() {
+        val service = service()
+        val a = Files.createDirectories(temp.resolve("a"))
+        Files.writeString(a.resolve("x.txt"), "x")
+        val b = Files.createDirectories(temp.resolve("b"))
+        val first = service.entries(listOf(a, b))
+        assertSame(first, service.entries(listOf(b, a, a)))
+        assertEquals(listOf("x.txt"), assertIs<SeedResult.Known>(first).inputs.resources.map { it.path })
+        assertEquals(0, service.memoizedScans)
+    }
+
+    @Test
     fun `close clears the memos`() {
         val service = service()
         service.seeds(listOf(Files.createDirectories(temp.resolve("a"))), emptyList())

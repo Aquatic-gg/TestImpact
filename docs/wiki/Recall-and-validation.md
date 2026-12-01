@@ -28,7 +28,7 @@ Ratios, over the mutants that compile and were killed:
 - precision: the share of selected test classes that failed in the full run.
 - saving: the share of test classes the selection did not run, over every mutant that compiled (killed or not).
 
-The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules, one of them in a directory that differs from its project path, with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives, with the fixed seed 20260101 of `:plugin:recallTest`, 51 mutants, recall 100 %, precision 24.5 % and saving 75.5 % (two mutants, the changed resource files, run in full by `resource-change`). The figures are reproducible: the same seed gives the same report. Before the first mutant the harness builds the unmutated project once in `auto` mode, so the run history a user has after one green build exists and no mutant is measured on the `first-run` fallback; a `first-run` in a mutant run is reported as a harness fault and fails the corpus test. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
+The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules, one of them in a directory that differs from its project path, with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives, with the fixed seed 20260101 of `:plugin:recallTest`, 60 mutants, recall 100.0 %, precision 25.8 % and saving 79.4 % (one mutant, a changed resource that no class names, runs in full by `resource-change`). The figures are reproducible: the same seed gives the same report. Before the first mutant the harness builds the unmutated project once in `auto` mode, so the run history a user has after one green build exists and no mutant is measured on the `first-run` fallback; a `first-run` in a mutant run is reported as a harness fault and fails the corpus test. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
 
 ```
 ./gradlew :plugin:recallTest
@@ -59,3 +59,21 @@ One run on a large multi-module Kotlin project of the same family, 3 mutants per
 | `change_resource` | 0.4 % |
 
 10 of the 11 killed mutants (91 %) ran the whole test suite of their task instead of a selection: 6 because most test classes were affected (`wide-change`), 3 because a generated class file with a name the class reader refused could not be read (`no-index`; the reader now accepts such names, and a class file it still cannot read is selected as unreadable instead of making the task run in full), and 1 because a changed resource file is not mapped to any class (`resource-change`). The recall is safe, but the saving on such a project is far below the bundled corpus.
+
+The harness also reports the share of killed mutants whose task ran in full per rule and, for `wide-change`, a counterfactual: the share of test classes the selection held and whether the failing classes lay inside it. With the threshold at 100 % the counterfactual recall is already 100 % on the large project, so `wideChangePercent` stays at 60 (a documented decision, not a gap in recall). The reading of changed resources and the other closed gaps have changed the selection since the run above. The table compares two fresh measurements of the same project (seed 1, 18 mutants): "before" is a re-measurement with the plugin as it was before this work, so its figures differ from the run above; "after" is the plugin with it.
+
+| | before | after |
+| --- | --- | --- |
+| Mutants planned / measured | 18 / 18 | 18 / 18 |
+| Stillborn / survived | 2 / 5 | 1 / 4 |
+| Killed | 11 | 13 |
+| Escaped | 0 | 0 |
+| Recall | 100 % | 100 % |
+| Share of killed mutants that ran the whole task | 90.9 % (10 of 11) | 100 % (13 of 13) |
+| of which `wide-change` | 81.8 % | 84.6 % |
+| of which `resource-change` | 9.1 % | 15.4 % |
+| `wide-change` counterfactual (selected share, recall) | 100 %, 100 % | 100 %, 100 % |
+| Precision | 0.6 % | 0.5 % |
+| Saving | 69.6 % | 68.3 % |
+
+The share of whole-task runs did not fall on this project: it is 100 % after against 91 % before, and precision and saving are a little lower (0.5 % against 0.6 %, 68.3 % against 69.6 %). Recall stayed 100 % with no escaped mutant. The two runs measured different trees of the project, so the killed and surviving mutants are not the same ones and the figures are aggregates, not a paired comparison. The reason is the project, not the new rules: all 13 killed mutants of the large Kotlin project fall to `wide-change` (the change reaches most test classes through shared code, 11) or `resource-change` (2), and both stay full runs on purpose. The gap "`wide-change` on a large Kotlin project" is therefore documented, not closed (see [Known gaps](Known-gaps.md)); on this project the selection saves only where the changed class has a narrow reach.

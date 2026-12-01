@@ -5,7 +5,7 @@
 Some links between code and tests do not show up in bytecode, so selection can miss them:
 
 - Tests that reach code only through reflection with computed names.
-- Class names inside resources that are not scanned. Scanned are files under `META-INF/` (except `.kotlin_module` and signature files `.SF`, `.RSA`, `.DSA`, `.EC`) and files with the extension `yml`, `yaml`, `properties`, `json`, `xml`, `conf`, `toml`, `txt` or `mf`; other resources count by path only.
+- Class names inside resources that are not scanned. A text resource is read for the paths and file names inside it (see below), but class names are taken only from descriptors: files under `META-INF/` (except `.kotlin_module` and signature files `.SF`, `.RSA`, `.DSA`, `.EC`) and files with the extension `yml`, `yaml`, `properties`, `json`, `xml`, `conf`, `toml`, `txt` or `mf`; other resources count by path only.
 - Reflection on classes outside the package of the reflecting class that is not listed in `dynamicPackages`.
 - External state such as databases, files outside the build, and the environment.
 - Non-JVM tests.
@@ -14,10 +14,24 @@ Run the full suite on your main branch and before a release. Treat selection as 
 
 ## Known gaps in selection
 
-- A non-JVM file outside every `src/<set>/` tree and outside the build logic, for example a data file in a non-conventional directory next to `src`, is not seen as a change that matters.
+Closed gaps are not listed: a changed resource is mapped to the classes that read it (see [Full-run rules](Full-run-rules.md), `resource-change`), resource folders outside the conventional layout and constants of a `compileOnly` project dependency are followed, and a constant folded into an unreadable class falls back to a full run when it may matter. What stays:
+
+- A non-JVM file outside every `src/<set>/` tree and outside the build logic, for example a data file in a non-conventional directory next to `src`, is not seen as a change that matters. A sound rule would run every task in full on each edit of a file next to `src` such as `README.md` or a CI file, and nothing in the bytecode shows which tests read such a file. If tests read it, list them in `alwaysRun`, and run the full suite on your main branch.
 - With `ignoreFailures = true` on a test task, a failed full run still counts as a green one for the history marker and writes it. The red-run memory above still records the failure and keeps a full run owed. A cached result cannot tell a green run from such a red one, and the red memory is not restored with it, so a full run restored from the build cache writes no marker for a task with `ignoreFailures = true`.
-- Constants and inline function bodies of a project that is only a `compileOnly` dependency are folded into the class using them, so a change to them can be missed.
-- A resource folder another module adds outside the conventional layout (for example `srcDir("config")` in `:lib`) is not classified: a change there does not select the tests of `:app` that read the file from the `lib` jar, in the build and in the report alike.
-- A constant folded into an unreadable class from a changed class and re-exported from there to a third class is not followed.
+- A constant folded into an unreadable class from a changed class and re-exported from there to a third class is not followed. The fallback is a full run: when a class cannot be read and a changed class that owns constants is reached, every test class of the task is selected, which normally ends as `wide-change`. A build cannot normally produce an unreadable class, so this is the safety net only.
+- `wideChangePercent` stays at 60. On a large Kotlin project the rule turns most changes into a full run; the recall harness measured what the selection would have reached with the threshold at 100 and found the failing classes inside the selection every time, so the threshold costs no recall, and it is not changed. The last measurement on such a project (18 mutants, 13 killed) ran all 13 in full, 11 of them through this rule; see [Recall and validation](Recall-and-validation.md).
 - Project outputs that a build step transforms into the Gradle user home are not scanned.
 - Frameworks that find tests by scanning the classpath, such as Cucumber or custom runners, are not understood.
+
+### What resource reading does not see
+
+A changed resource selects the classes that name it. A class names a resource by a constant or inline path (a class loader call, a `Path`, a `File`, an annotation value, a pattern, a path inside a longer text, the default of a `${name:default}` placeholder), or by the path of a descriptor (a scanned text resource that lists it). Paths are normalised before the comparison: separators, case, schemes such as `classpath:`, `file:` and `jar:file:...!/`, URLs (only the path counts), placeholders, dotted package names and the pieces of a text. Not visible to it:
+
+- A reader that lower-cases or otherwise rewrites the class name to derive the file name (`Limits` read as `limits.yml`) without a scanned loader call.
+- A path assembled from non-constant values, a root made of the words of two classes, a walker whose root is computed (`Files.walk(dir)` with `dir` from a system property), and patterns without any constant path part (`%s/%s`, `file:%s`).
+- UTF-16 text without a byte order mark that is mostly CJK.
+- Links to text files that are not descriptors.
+- A text past 8 MiB, or past the budget of its classpath root (64 MiB read and 100 000 distinct strings kept, 400 000 kept occurrences), and a descriptor whose naming strings do not fit. Such a text is not read and may name anything, so every resource change of the build runs in full while class changes still narrow.
+- An include that is not a descriptor, and everything below `META-INF/maven/`.
+
+When the reading is unknown or doubtful, the task runs in full with `resource-change`; this is the safe side.

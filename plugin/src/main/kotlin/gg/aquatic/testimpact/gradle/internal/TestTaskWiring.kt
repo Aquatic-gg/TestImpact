@@ -66,6 +66,8 @@ internal object TestTaskWiring {
             task.description = "Selects the classes of '$name' that the changes since the base can reach."
             val run = SelectionRun.of(project, testTask.get())
             task.selectionRun.set(run)
+            // Not the compile-only views: their projects are built by the compile tasks of the classes on the path, and
+            // asking a view for its build dependencies resolves the classpath while the task graph is built.
             task.dependsOn(run.capture.testClassesDirs, run.capture.classpath)
             task.usesService(classGraph)
             task.usesService(selectionInputs)

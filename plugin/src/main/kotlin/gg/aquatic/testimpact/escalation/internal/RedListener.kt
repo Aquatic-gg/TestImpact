@@ -20,6 +20,10 @@ import java.util.concurrent.atomic.AtomicReference
  * class, since the selection names outer classes and the pattern `X$*` reruns the nested ones; a class whose set-up
  * failed counts as red too; a failure no class can be named for marks the state unknown.
  *
+ * A failed root suite that carries an exception means the run itself broke (a crashed test JVM, an executor failure):
+ * an ordinary red run leaves the root exception null, since assertion failures are reported on their tests. Such a run
+ * is unknown even when a class was already red, because the classes behind the crash never reported.
+ *
  * Callbacks may arrive from several threads: the work per event is a set insert, and the file is touched only at the
  * start and the end of the run.
  *
@@ -55,7 +59,7 @@ internal class RedListener(
             return
         }
         if (suite.parent == null) {
-            if (failures.isEmpty()) unknownTest.set(true)
+            if (failures.isEmpty() || result.exception != null) unknownTest.set(true)
             finish()
         } else {
             suite.className?.let { failures.add(outerClass(it)) }
