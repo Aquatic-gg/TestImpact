@@ -133,8 +133,9 @@ internal class SelectionRun private constructor(
             wideChangeMinClasses: Int,
             dynamicPackages: Collection<String>,
             alwaysRun: Collection<String>,
+            incremental: Boolean = false,
         ): SelectionSettings = try {
-            SelectionSettings.of(baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun)
+            SelectionSettings.of(baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun, incremental)
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
         }

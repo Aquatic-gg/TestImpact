@@ -24,6 +24,8 @@ internal object TestTaskWiring {
     private const val GRADLE_PROPERTY = "testImpact"
     private const val ENVIRONMENT = "TEST_IMPACT"
     private const val BASE_REF_PROPERTY = "testImpact.baseRef"
+    private const val INCREMENTAL_PROPERTY = "testImpact.incremental"
+    private const val INCREMENTAL_ENVIRONMENT = "TEST_IMPACT_INCREMENTAL"
     private const val TESTS_OPTION = "--tests"
 
     fun wire(
@@ -126,6 +128,25 @@ internal object TestTaskWiring {
                 providers.gradleProperty(GRADLE_PROPERTY).orNull,
                 providers.environmentVariable(ENVIRONMENT).orNull,
                 extension.mode.orNull,
+            )
+        } catch (e: IllegalArgumentException) {
+            throw InvalidUserDataException("testImpact: ${e.message}", e)
+        }
+    }
+
+    /**
+     * Whether the build selects against the last green run: the Gradle property, then the environment, then the
+     * `testImpact` block, then off.
+     *
+     * @throws InvalidUserDataException naming where an invalid value came from
+     */
+    internal fun incremental(project: Project, extension: TestImpactExtension): Boolean {
+        val providers = project.providers
+        return try {
+            IncrementalResolution.resolve(
+                providers.gradleProperty(INCREMENTAL_PROPERTY).orNull,
+                providers.environmentVariable(INCREMENTAL_ENVIRONMENT).orNull,
+                extension.incremental.orNull,
             )
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
