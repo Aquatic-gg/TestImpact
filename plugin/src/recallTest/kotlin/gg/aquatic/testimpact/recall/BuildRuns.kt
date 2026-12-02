@@ -13,4 +13,19 @@ internal interface BuildRuns {
 
     /** The build under test: the plugin selects from the change, only its selection runs. */
     fun selecting(): SelectedRun
+
+    /**
+     * The build under test with the incremental narrowing switched on or off. A run that cannot switch it on must not pretend
+     * to measure it, so the default refuses.
+     */
+    fun selecting(incremental: Boolean): SelectedRun {
+        require(!incremental) { "${this::class.simpleName} cannot run the incremental selection" }
+        return selecting()
+    }
+
+    /** The snapshot files the plugin left, by path relative to the project, so a scenario can set them back later. */
+    fun snapshots(): Map<String, ByteArray> = emptyMap()
+
+    /** Replaces every snapshot file by [snapshots]; an empty map leaves the project with none. */
+    fun restoreSnapshots(snapshots: Map<String, ByteArray>) {}
 }

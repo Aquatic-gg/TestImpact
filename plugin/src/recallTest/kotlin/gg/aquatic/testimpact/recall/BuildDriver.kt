@@ -22,7 +22,9 @@ import org.gradle.testkit.runner.UnexpectedBuildFailure
  * A corpus applies the plugin under test itself; an [external] project gets it from an init script and builds with the Gradle
  * of its own wrapper ([distribution]). Reports and selection files of the previous build are deleted first, so nothing stale is read.
  * The selecting build also clears `build/testimpact/escalation`: the red-run memory of a previous red mutant would owe the next
- * build a full run and skip the selection under test. `build/testimpact/history` is kept, because the one [prime] build, a green
+ * build a full run and skip the selection under test. The snapshots in `build/testimpact/incremental` are only read and written
+ * back through [snapshots] and [restoreSnapshots], so a scenario starts from the files it prepared and never from one an earlier
+ * mutant's green run promoted. `build/testimpact/history` is kept, because the one [prime] build, a green
  * `auto` run of the unmutated tree without the build cache, records it as a real user's earlier run would, and without it every
  * task would run on the first-run fallback.
  */
@@ -63,14 +65,17 @@ internal class BuildDriver(
         )
     }
 
-    override fun selecting(): SelectedRun {
+    override fun selecting(): SelectedRun = selecting(incremental = false)
+
+    override fun selecting(incremental: Boolean): SelectedRun {
         clear(RESULTS)
         clear(SELECTION)
         clear(ESCALATION)
-        val execution = execute("auto")
+        val execution = execute("auto", incremental = incremental)
         val results = readResults()
         val problems = mutableListOf<String>()
-        val records = readRecords(problems)
+        problems += execution.unreadableIncremental.map { "unreadable incremental line of $it" }
+        val records = readRecords(problems, execution.incremental)
         for ((key, record) in records) {
             val listed = record.listed ?: continue
             val extra = (results[key]?.executed ?: emptySet()) - listed
@@ -84,18 +89,47 @@ internal class BuildDriver(
         return SelectedRun(results, records, problems)
     }
 
+    override fun snapshots(): Map<String, ByteArray> {
+        val found = sortedMapOf<String, ByteArray>()
+        for (build in buildDirectories()) {
+            val directory = build.resolve(SNAPSHOTS)
+            if (!Files.isDirectory(directory)) continue
+            val files = Files.list(directory).use { stream ->
+                stream.filter { it.fileName.toString().endsWith(SNAPSHOT_SUFFIX) }.toList()
+            }
+            for (file in files) found[root.relativize(file).toString().replace('\\', '/')] = Files.readAllBytes(file)
+        }
+        return found
+    }
+
+    override fun restoreSnapshots(snapshots: Map<String, ByteArray>) {
+        clear(SNAPSHOTS)
+        for ((relative, bytes) in snapshots) {
+            val target = root.resolve(relative).normalize()
+            require(target.startsWith(root.normalize()) && target.fileName.toString().endsWith(SNAPSHOT_SUFFIX)) {
+                "Not a snapshot file of the project: $relative"
+            }
+            Files.createDirectories(target.parent)
+            Files.write(target, bytes)
+        }
+    }
+
     private class Execution(
         val failedTestTasks: List<String>,
         val compileFailed: Boolean,
         val overBudget: Boolean,
         val reasons: Map<String, String>,
+        val incremental: Map<String, IncrementalLine> = emptyMap(),
+        val unreadableIncremental: List<String> = emptyList(),
     )
 
-    private fun execute(mode: String, buildCache: Boolean = true): Execution {
-        val arguments = listOf(
-            "test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain",
-            "-PtestImpact=$mode", "--init-script", initScript.toString(),
-        )
+    private fun execute(mode: String, buildCache: Boolean = true, incremental: Boolean = false): Execution {
+        val arguments = buildList {
+            addAll(listOf("test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain"))
+            add("-PtestImpact=$mode")
+            if (incremental) add("-PtestImpact.incremental=true")
+            addAll(listOf("--init-script", initScript.toString()))
+        }
         val runner = GradleRunner.create()
             .withProjectDir(root.toFile())
             .withTestKitDir(testKitDir.toFile())
@@ -113,7 +147,11 @@ internal class BuildDriver(
         val failedTests = failedTasks.filter { it.substringAfterLast(':').contains("test", ignoreCase = true) }
         val directories = readProjectDirectories()
         val reasons = failureReasons(result.output).mapKeys { resultKey(it.key, directories) }
-        return Execution(failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons)
+        val unreadable = mutableListOf<String>()
+        val lines = IncrementalLine.fromConsole(result.output, unreadable).mapKeys { resultKey(it.key, directories) }
+        return Execution(
+            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable,
+        )
     }
 
     private fun readProjectDirectories(): Map<String, String> =
@@ -159,7 +197,7 @@ internal class BuildDriver(
         return results
     }
 
-    private fun readRecords(problems: MutableList<String>): Map<String, SelectionRecord> {
+    private fun readRecords(problems: MutableList<String>, incremental: Map<String, IncrementalLine>): Map<String, SelectionRecord> {
         val records = linkedMapOf<String, SelectionRecord>()
         for (build in buildDirectories()) {
             val directory = build.resolve(SELECTION)
@@ -169,7 +207,7 @@ internal class BuildDriver(
             }
             for (file in files) {
                 val key = "${moduleOf(build)}:${file.fileName.toString().removeSuffix(".sel")}"
-                record(file, key, problems)?.let { records[key] = it }
+                record(file, key, problems)?.let { records[key] = it.copy(incremental = incremental[key]) }
             }
         }
         return records
@@ -262,6 +300,8 @@ internal class BuildDriver(
         private const val RESULTS = "test-results"
         private const val SELECTION = "testimpact/selection"
         private const val ESCALATION = "testimpact/escalation"
+        private const val SNAPSHOTS = "testimpact/incremental"
+        private const val SNAPSHOT_SUFFIX = ".snapshot"
         private const val NANOS_PER_MINUTE = 60_000_000_000L
         private const val MAX_REASON = 200
         private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")
