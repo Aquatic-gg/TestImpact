@@ -1,5 +1,7 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.durations.OrderClasses
+import gg.aquatic.testimpact.durations.RecordDurations
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.fallback.CachedRunRecorder
 import gg.aquatic.testimpact.fallback.FallbackCapture
@@ -14,6 +16,7 @@ import gg.aquatic.testimpact.incremental.AttachGreenRun
 import gg.aquatic.testimpact.incremental.RecordSnapshot
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
+import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
@@ -28,6 +31,8 @@ internal object TestTaskWiring {
     private const val BASE_REF_PROPERTY = "testImpact.baseRef"
     private const val INCREMENTAL_PROPERTY = "testImpact.incremental"
     private const val INCREMENTAL_ENVIRONMENT = "TEST_IMPACT_INCREMENTAL"
+    private const val ORDER_PROPERTY = "testImpact.order"
+    private const val ORDER_ENVIRONMENT = "TEST_IMPACT_ORDER"
     private const val TESTS_OPTION = "--tests"
 
     fun wire(
@@ -41,9 +46,10 @@ internal object TestTaskWiring {
         if (mode == TestImpactMode.OFF) return
         val userTests = userTests(project)
         val incremental = incremental(project, extension) && mode == TestImpactMode.AUTO
+        val order = order(project, extension)
         for (name in project.tasks.withType(Test::class.java).names.toList()) {
             try {
-                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental)
+                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental, order)
             } catch (e: Exception) {
                 project.logger.warn(
                     "TestImpact: could not wire task '{}' in {}, it runs as without the plugin ({}: {})",
@@ -63,6 +69,7 @@ internal object TestTaskWiring {
         mode: TestImpactMode,
         userTests: Boolean,
         incremental: Boolean,
+        order: Boolean,
     ) {
         val testTask = project.tasks.named(name, Test::class.java)
         val select = project.tasks.register(
@@ -122,6 +129,13 @@ internal object TestTaskWiring {
                 "TestImpact records a cached full run",
                 RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture, buildTreeTaskPath),
             )
+            val durations = durationsFile(project, name)
+            test.doFirst(RecordDurations(durations, selectionInputs, path))
+            if (order) {
+                val orderFile = project.layout.buildDirectory.file("testimpact/order/${FallbackCapture.fileName(name)}.txt")
+                val jarDirectory = project.layout.buildDirectory.dir("testimpact/orderer")
+                test.doFirst(OrderClasses(durations, orderFile, jarDirectory, project.files(), selectionInputs))
+            }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)
                 // doFirst actions run last added first: this one asks the gate before the selection narrows the task.
@@ -167,6 +181,29 @@ internal object TestTaskWiring {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
         }
     }
+
+    /**
+     * Whether Test tasks start their classes in the order of the recorded durations: the Gradle property, then the
+     * environment, then the `testImpact` block, then off.
+     *
+     * @throws InvalidUserDataException naming where an invalid value came from
+     */
+    internal fun order(project: Project, extension: TestImpactExtension): Boolean {
+        val providers = project.providers
+        return try {
+            OrderResolution.resolve(
+                providers.gradleProperty(ORDER_PROPERTY).orNull,
+                providers.environmentVariable(ORDER_ENVIRONMENT).orNull,
+                extension.order.orNull,
+            )
+        } catch (e: IllegalArgumentException) {
+            throw InvalidUserDataException("testImpact: ${e.message}", e)
+        }
+    }
+
+    /** The file the durations of the Test task [name] are recorded in. */
+    internal fun durationsFile(project: Project, name: String): Provider<RegularFile> =
+        project.layout.buildDirectory.file("testimpact/durations/${FallbackCapture.fileName(name)}.txt")
 
     /**
      * The base ref of the build: the Gradle property `testImpact.baseRef` when it is not empty, otherwise the
