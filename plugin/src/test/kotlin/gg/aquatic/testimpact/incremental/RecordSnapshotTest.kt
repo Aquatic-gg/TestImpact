@@ -44,8 +44,8 @@ class RecordSnapshotTest {
         statePath.toFile(),
     )
 
-    private fun green(applied: Boolean = true): GreenRunListener {
-        val listener = GreenRunListener(applied)
+    private fun green(applied: Boolean = true, task: String = ":test"): GreenRunListener {
+        val listener = GreenRunListener(applied, task)
         val root = TestEvents.descriptor()
         listener.beforeSuite(root)
         listener.afterSuite(root, TestEvents.result(TestResult.ResultType.SUCCESS))
@@ -85,6 +85,25 @@ class RecordSnapshotTest {
     }
 
     @kotlin.test.Test
+    fun `a tree measured for another task under the same file writes nothing`() {
+        arrange()
+        val service = inputs.get()
+        val candidate = assertNotNull(service.candidate(snapshotPath))
+        service.offerCandidate(snapshotPath, candidate.copy(snapshot = candidate.snapshot.copy(task = ":other:test")))
+
+        assertEquals("the tree under this snapshot file was measured for another task", promote())
+        assertFalse(Files.exists(snapshotPath))
+    }
+
+    @kotlin.test.Test
+    fun `a run watched for another task under the same file writes nothing`() {
+        arrange(green(task = ":other:test"))
+
+        assertEquals("the run watched under this snapshot file belongs to another task", promote())
+        assertFalse(Files.exists(snapshotPath))
+    }
+
+    @kotlin.test.Test
     fun `an unwatched run writes nothing`() {
         assertEquals("the run was not watched", promote())
         assertFalse(Files.exists(snapshotPath))
@@ -117,7 +136,7 @@ class RecordSnapshotTest {
 
     @kotlin.test.Test
     fun `a run that was not green writes nothing`() {
-        arrange(GreenRunListener(true))
+        arrange(GreenRunListener(true, ":test"))
 
         assertEquals("the run was not green end to end", promote())
         assertFalse(Files.exists(snapshotPath))

@@ -6,7 +6,6 @@ import gg.aquatic.testimpact.gradle.GitFixture
 import gg.aquatic.testimpact.gradle.ImpactFixture
 import groovy.json.JsonSlurper
 import org.gradle.testkit.runner.BuildResult
-import org.gradle.testkit.runner.GradleRunner
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
@@ -53,10 +52,7 @@ internal object IncrementalFixture {
     /** Like [run], with [environment] added to the environment of the build. */
     fun runWithEnvironment(root: Path, environment: Map<String, String>, vararg args: String): BuildResult {
         EscalationFixture.clearResults(root)
-        return GradleRunner.create().withProjectDir(root.toFile()).withPluginClasspath()
-            .withEnvironment(System.getenv() + environment)
-            .withArguments(args.toList() + listOf("--configuration-cache", "--warning-mode=fail", "--no-watch-fs", "--stacktrace"))
-            .forwardOutput().build()
+        return FallbackFixture.build(root, *args, environment = environment)
     }
 
     fun runAndFail(root: Path, vararg args: String): BuildResult {

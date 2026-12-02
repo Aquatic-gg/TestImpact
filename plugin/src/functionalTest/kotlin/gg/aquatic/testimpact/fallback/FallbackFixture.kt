@@ -12,10 +12,11 @@ import kotlin.test.assertTrue
 internal object FallbackFixture {
     private val flags = listOf("--configuration-cache", "--warning-mode=fail", "--no-watch-fs", "--stacktrace")
 
-    /** Runs a green build; [probe] puts the selection probe plugin on the classpath. */
-    fun build(root: Path, vararg args: String, probe: Boolean = false): BuildResult {
+    /** Runs a green build; [probe] puts the selection probe plugin on the classpath, [environment] is added to the build's environment. */
+    fun build(root: Path, vararg args: String, probe: Boolean = false, environment: Map<String, String> = emptyMap()): BuildResult {
         val base = if (probe) MultiModuleFixture.runner(root) else GradleRunner.create().withProjectDir(root.toFile()).withPluginClasspath()
-        return base.withArguments(args.toList() + flags).forwardOutput().build()
+        val runner = if (environment.isEmpty()) base else base.withEnvironment(System.getenv() + environment)
+        return runner.withArguments(args.toList() + flags).forwardOutput().build()
     }
 
     /** Runs a build that is expected to fail. */

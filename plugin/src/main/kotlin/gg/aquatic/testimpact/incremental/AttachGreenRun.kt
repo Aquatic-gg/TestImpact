@@ -22,7 +22,7 @@ internal class AttachGreenRun(
         val test = task as? Test ?: return
         val service = inputs.get()
         val applies = SelectionGate.verdict(test, service, baseline) == SelectionGate.Verdict.APPLIES
-        val listener = GreenRunListener(applies)
+        val listener = GreenRunListener(applies, test.path)
         service.watch(snapshotFile.toPath(), listener)
         test.addTestListener(listener)
     }

@@ -54,8 +54,10 @@ internal class RecordSnapshot(
         val service = inputs.get()
         val path = snapshotFile.toPath()
         val listener = service.watched(path) ?: return "the run was not watched"
+        if (listener.task != test.path) return "the run watched under this snapshot file belongs to another task"
         if (!listener.selectionApplied) return "the selection did not apply to the task"
         val candidate = service.candidate(path) ?: return "the selection measured no tree"
+        if (candidate.snapshot.task != test.path) return "the tree under this snapshot file was measured for another task"
         val applied = ContentHash.sha256(Files.readAllBytes(selection.get().asFile.toPath()))
         if (applied != candidate.snapshot.selection) return "the selection file is not the one the tree was measured for"
         if (!listener.sawGreenRun) return "the run was not green end to end"

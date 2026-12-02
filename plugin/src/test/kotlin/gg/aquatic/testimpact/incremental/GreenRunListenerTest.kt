@@ -10,7 +10,7 @@ class GreenRunListenerTest {
     private val child = TestEvents.descriptor(root)
 
     private fun run(type: ResultType = ResultType.SUCCESS, count: Long = 3, failure: Throwable? = null, begin: Boolean = true): GreenRunListener {
-        val listener = GreenRunListener(true)
+        val listener = GreenRunListener(true, ":test")
         if (begin) listener.beforeSuite(root)
         listener.afterSuite(root, TestEvents.result(type, count, failure))
         return listener
@@ -36,7 +36,7 @@ class GreenRunListenerTest {
 
     @Test
     fun `a failing test spoils the run`() {
-        val listener = GreenRunListener(true)
+        val listener = GreenRunListener(true, ":test")
         listener.beforeSuite(root)
         listener.afterTest(child, TestEvents.result(ResultType.FAILURE, 1))
         listener.afterSuite(root, TestEvents.result(ResultType.SUCCESS))
@@ -46,7 +46,7 @@ class GreenRunListenerTest {
 
     @Test
     fun `a child suite does not decide the run`() {
-        val listener = GreenRunListener(true)
+        val listener = GreenRunListener(true, ":test")
         listener.beforeSuite(root)
         listener.afterSuite(child, TestEvents.result(ResultType.SUCCESS))
 

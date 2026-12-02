@@ -11,8 +11,10 @@ import org.gradle.api.tasks.testing.TestResult
  * Callbacks may arrive from several threads; each field is a single flag.
  *
  * @property selectionApplied whether the selection gate let the selection apply when the run started.
+ * @property task the path of the Test task the run belongs to, so a listener another task registered under the same
+ * snapshot file is never mistaken for it.
  */
-internal class GreenRunListener(val selectionApplied: Boolean) : TestListener {
+internal class GreenRunListener(val selectionApplied: Boolean, val task: String) : TestListener {
     @Volatile
     private var started = false
 
