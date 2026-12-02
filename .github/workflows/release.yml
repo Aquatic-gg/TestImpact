@@ -43,9 +43,10 @@ jobs:
           java-version: '17'
       - name: Set up Gradle and validate the wrapper
         uses: gradle/actions/setup-gradle@v6
+      # No -Pversion here: the tests check the documented checkout version (gradle.properties).
       - name: Build and test
         shell: bash
-        run: ./gradlew build :build-logic:validatePlugins publishDryRun -Pversion="${VERSION#v}" --warning-mode=fail --stacktrace
+        run: ./gradlew build :build-logic:validatePlugins publishDryRun --warning-mode=fail --stacktrace
       - name: Publish to the Plugin Portal
         shell: bash
         env:
