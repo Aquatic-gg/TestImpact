@@ -28,7 +28,7 @@ class CorpusRecallTest {
                 rerunCommand = "./gradlew :plugin:recall -Precall.seed=${CorpusFixture.SEED}",
                 partial = run.partial,
             )
-            val report = RecallReport(header, run.score)
+            val report = RecallReport(header, run.score, run.perMode)
             val text = report.text() + run.mismatches.joinToString("") { "mismatch: $it\n" }
             CorpusFixture.writeReport("recall-corpus", text, report.json())
 

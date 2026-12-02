@@ -71,6 +71,7 @@ internal object RecallMain {
             val harness = RecallHarness(
                 workspace.root, runs, arguments.seed, arguments.perKind, arguments.maxMutants,
                 arguments.budgetMinutes?.let { Duration.ofMinutes(it.toLong()) },
+                modes = HarnessModes.runnable,
             )
             val run = harness.run()
             val header = ReportHeader(
@@ -81,7 +82,7 @@ internal object RecallMain {
                 rerunCommand = rerunCommand(arguments),
                 partial = run.partial,
             )
-            val report = RecallReport(header, run.score)
+            val report = RecallReport(header, run.score, run.perMode)
             val mismatchNote = mismatchNote(run, aggregateOnly = external)
             Files.createDirectories(arguments.reportDir)
             if (!external) {
