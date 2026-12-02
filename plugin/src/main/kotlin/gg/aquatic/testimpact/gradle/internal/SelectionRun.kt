@@ -116,7 +116,7 @@ internal class SelectionRun private constructor(
         // The tree is hashed before any rule: a green full run verifies it just as well, and it is how a task gets its
         // first snapshot.
         val candidate = (detection as? ChangeDetection.Known)
-            ?.takeIf { settings.incremental && mode == TestImpactMode.AUTO }
+            ?.takeIf { SelectionMode.INCREMENTAL in SelectionMode.of(mode, settings.incremental) }
             ?.let { candidate(it, settings, filterFingerprint, input.testRoots + input.otherRoots, inputs) }
         FallbackRules.beforeSelection(detection, fallback.facts())?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
