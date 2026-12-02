@@ -14,6 +14,8 @@ internal class IncrementalMode(val scenario: IncrementalScenario) : HarnessMode 
         return head + planned.drop(SAMPLE).filter { it.path == prior }.take(IN_PRIOR)
     }
 
+    override fun prepare(environment: ModeEnvironment): PreparedMode = IncrementalPreparation.of(scenario, environment)
+
     override fun expect(line: IncrementalLine?, mutantInPrior: Boolean): String? = scenario.expect(line, mutantInPrior)
 
     private companion object {

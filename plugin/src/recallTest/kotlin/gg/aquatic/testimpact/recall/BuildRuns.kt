@@ -1,5 +1,7 @@
 package gg.aquatic.testimpact.recall
 
+import java.nio.file.Path
+
 /** The two real builds measured for a mutant of the project in its current state. */
 internal interface BuildRuns {
     /** The oracle: every test class runs and fails or passes on its own, the plugin is off. */
@@ -22,6 +24,9 @@ internal interface BuildRuns {
         require(!incremental) { "${this::class.simpleName} cannot run the incremental selection" }
         return selecting()
     }
+
+    /** The same builds in another checkout of the project at [root], or null when this run cannot build one. */
+    fun forWorktree(root: Path): BuildRuns? = null
 
     /** The snapshot files the plugin left, by path relative to the project, so a scenario can set them back later. */
     fun snapshots(): Map<String, ByteArray> = emptyMap()

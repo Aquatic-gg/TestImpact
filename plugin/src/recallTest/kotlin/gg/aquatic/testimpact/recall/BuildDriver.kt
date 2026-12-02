@@ -31,7 +31,7 @@ import org.gradle.testkit.runner.UnexpectedBuildFailure
 internal class BuildDriver(
     private val root: Path,
     private val testKitDir: Path,
-    cacheDir: Path,
+    private val cacheDir: Path,
     private val external: Boolean = false,
     private val distribution: URI? = null,
     private val injectedPlugin: List<File> = emptyList(),
@@ -88,6 +88,9 @@ internal class BuildDriver(
         }
         return SelectedRun(results, records, problems)
     }
+
+    override fun forWorktree(root: Path): BuildRuns =
+        BuildDriver(root, testKitDir, cacheDir, external, distribution, injectedPlugin, testTimeoutMinutes, buildBudgetMinutes)
 
     override fun snapshots(): Map<String, ByteArray> {
         val found = sortedMapOf<String, ByteArray>()

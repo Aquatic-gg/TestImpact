@@ -13,6 +13,9 @@ internal interface HarnessMode {
     /** The mutants this mode measures out of the [planned] ones, in order. */
     fun sample(planned: List<Mutant>): List<Mutant>
 
+    /** Makes the mode ready once the unmutated tree has been primed; the harness closes the result when the run ends. */
+    fun prepare(environment: ModeEnvironment): PreparedMode
+
     /**
      * Why what a task printed about its snapshot is not what this mode promises, or null when it is. [mutantInPrior]: the
      * mutant is in the file the scenario's prior edit changed.

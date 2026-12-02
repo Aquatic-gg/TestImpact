@@ -16,10 +16,10 @@ import org.junit.jupiter.api.Timeout
 class CorpusRecallTest {
 
     @Test
-    @Timeout(value = 60, unit = TimeUnit.MINUTES)
+    @Timeout(value = 90, unit = TimeUnit.MINUTES)
     fun everyKilledCorpusMutantIsCaught() {
         CorpusFixture.open().use { corpus ->
-            val run = RecallHarness(corpus.root, corpus.runs, CorpusFixture.SEED).run()
+            val run = RecallHarness(corpus.root, corpus.runs, CorpusFixture.SEED, modes = HarnessModes.runnable).run()
             val header = ReportHeader(
                 seed = CorpusFixture.SEED,
                 perKind = null,
@@ -33,6 +33,9 @@ class CorpusRecallTest {
             CorpusFixture.writeReport("recall-corpus", text, report.json())
 
             val total = run.score.total
+            assertEquals(HarnessModes.runnable.map { it.id }, run.perMode.keys.toList(), "every runnable mode must have run:\n$text")
+            val gate = RecallGate.failures(run)
+            assertTrue(gate.isEmpty(), "the recall gate failed:\n${gate.joinToString("\n")}\n$text")
             assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree, or a harness fault was recorded:\n$text")
             assertTrue(!run.partial && run.measured == run.planned, "the corpus run stopped early:\n$text")
             assertTrue(total.mutants in 35..60, "the corpus should offer 35 to 60 mutants, got ${total.mutants}:\n$text")
@@ -63,6 +66,9 @@ class CorpusRecallTest {
     private fun assertReadmeFigures(total: KindMetrics) {
         val docsRoot = Path.of(requireNotNull(System.getProperty("testimpact.docsRoot")) { "testimpact.docsRoot is not set" })
         val readme = Files.readString(docsRoot.resolve("docs/wiki/Recall-and-validation.md"))
+        for (mode in HarnessModes.runnable) {
+            assertTrue("`${mode.id}`" in readme, "update the Recall and validation page: it does not list the mode `${mode.id}`")
+        }
         val seed = assertNotNull(Regex("fixed seed (\\d+)").find(readme), "Recall and validation states no fixed seed").groupValues[1]
         val figures = assertNotNull(
             Regex("(\\d+) mutants, recall ([\\d.]+) %, precision ([\\d.]+) % and saving ([\\d.]+) %").find(readme),

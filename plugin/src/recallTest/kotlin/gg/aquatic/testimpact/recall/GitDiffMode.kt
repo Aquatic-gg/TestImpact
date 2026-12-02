@@ -10,5 +10,7 @@ internal object GitDiffMode : HarnessMode {
 
     override fun sample(planned: List<Mutant>): List<Mutant> = planned
 
+    override fun prepare(environment: ModeEnvironment): PreparedMode = PreparedMode.NONE
+
     override fun expect(line: IncrementalLine?, mutantInPrior: Boolean): String? = null
 }
