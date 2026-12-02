@@ -241,6 +241,26 @@ class SeedFactsReaderTest {
 
         assertFalse(facts.dynamic)
         assertFalse(facts.loadsResources)
+        assertFalse(facts.nondeterministic)
+    }
+
+    @Test
+    fun `a clock, random or network call marks the class nondeterministic without touching the other flags`() {
+        val facts = SeedFactsReader.read(classCalling(method("java/lang/System", "nanoTime"), method("java/util/List", "size")))
+
+        assertTrue(facts.nondeterministic)
+        assertFalse(facts.dynamic)
+        assertFalse(facts.loadsResources)
+        val viaInterface = classCalling(Triple(ClassBytes.INTERFACE_METHOD_REF, "okhttp3/Call", "execute"))
+        assertTrue(SeedFactsReader.read(viaInterface).nondeterministic)
+    }
+
+    @Test
+    fun `a reflection call alone is not nondeterministic`() {
+        val facts = SeedFactsReader.read(classCalling(method("java/lang/Class", "forName")))
+
+        assertTrue(facts.dynamic)
+        assertFalse(facts.nondeterministic)
     }
 
     private fun moduleInfo(truncateBy: Int = 0): ByteArray {

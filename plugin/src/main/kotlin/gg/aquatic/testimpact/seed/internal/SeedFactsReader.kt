@@ -35,6 +35,7 @@ internal object SeedFactsReader {
             provides = provides,
             words = words(pool),
             mentions = mentions(pool),
+            nondeterministic = flags and NondeterministicApis.FLAG != 0,
         )
     }
 
@@ -174,7 +175,9 @@ internal object SeedFactsReader {
         val visit = { index: Int ->
             val owner = pool.className(pool.memberClassIndex(index))
             if (owner != null) {
-                flags = flags or SeedApis.classify(owner, pool.nameAndTypeName(pool.memberNameAndTypeIndex(index)))
+                val name = pool.nameAndTypeName(pool.memberNameAndTypeIndex(index))
+                flags = flags or SeedApis.classify(owner, name)
+                if (NondeterministicApis.matches(owner, name)) flags = flags or NondeterministicApis.FLAG
             }
         }
         pool.forEachOfTag(ConstantPool.METHOD_REF, visit)

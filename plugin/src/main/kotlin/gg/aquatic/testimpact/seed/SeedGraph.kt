@@ -60,6 +60,9 @@ internal class SeedGraph private constructor(
     /** True when [name] was scanned and either calls reflection APIs or lies under a `dynamicPackages` entry. */
     fun isDynamic(name: String): Boolean = name in dynamicNames
 
+    /** True when [name] was scanned and calls the clock, a random source, the network or a container runtime. */
+    fun isNondeterministic(name: String): Boolean = byName[name]?.nondeterministic == true
+
     /**
      * Whether every consumer of [node] is known: a scanned class holds the full resource path as a literal and
      * nothing else in the task may name the file, or the resource is a services file whose interface was scanned.
@@ -230,6 +233,7 @@ internal class SeedGraph private constructor(
                 mentions = group.flatMap { it.mentions }.distinct().sorted(),
                 dynamic = group.any { it.dynamic },
                 loadsResources = group.any { it.loadsResources },
+                nondeterministic = group.any { it.nondeterministic },
                 provides = group.flatMap { it.provides }.groupBy { it.service }
                     .map { (service, parts) -> ServiceProvision(service, parts.flatMap { it.providers }.distinct().sorted()) }
                     .sortedBy { it.service },
