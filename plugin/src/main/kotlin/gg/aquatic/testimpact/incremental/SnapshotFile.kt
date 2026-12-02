@@ -32,8 +32,12 @@ internal object SnapshotFile {
     private val HASH_KEYS = setOf("settings", "filter", "selection")
 
     /** @return the snapshot, or null when the file is missing, oversized, not text, not this format or breaks a bound. Never throws. */
-    fun read(file: Path): TreeSnapshot? = try {
-        Files.newInputStream(file).use { it.readNBytes(MAX_BYTES + 1) }.takeIf { it.size <= MAX_BYTES }?.let(::parse)
+    fun read(file: Path): TreeSnapshot? = readWithId(file)?.first
+
+    /** Like [read], with the [id] of the text that was parsed, so a file replaced meanwhile cannot name another snapshot. */
+    fun readWithId(file: Path): Pair<TreeSnapshot, String>? = try {
+        val bytes = Files.newInputStream(file).use { it.readNBytes(MAX_BYTES + 1) }
+        if (bytes.size > MAX_BYTES) null else parse(bytes)?.let { it to id(String(bytes, StandardCharsets.UTF_8)) }
     } catch (_: IOException) {
         null
     } catch (_: RuntimeException) {
