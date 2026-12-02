@@ -6,6 +6,7 @@ import org.gradle.api.Task
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.AbstractTestTask
+import org.gradle.api.tasks.testing.Test
 
 /**
  * Attaches a [DurationListener] to a Test task just before it runs. The listener is created at execution time, so the
@@ -22,7 +23,7 @@ internal class RecordDurations(
         val logger = task.logger
         val inputs = service.get()
         testTask.addTestListener(
-            DurationListener(file.get().asFile.toPath(), testPath) { message ->
+            DurationListener(file.get().asFile.toPath(), testPath, (task as? Test)?.maxParallelForks ?: 0) { message ->
                 if (inputs.warnOnce("durations:$testPath")) logger.warn(message)
             },
         )

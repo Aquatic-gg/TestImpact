@@ -83,6 +83,18 @@ class DurationListenerTest {
     }
 
     @Test
+    fun `the fork count of the run reaches the file`() {
+        val l = DurationListener(file, ":test", 3) { warnings.add(it) }
+        l.afterSuite(descriptor("app.RedTest", root), result(bad, 40))
+        l.afterSuite(descriptor("app.OkTest", root), result(ok, 40))
+        l.afterSuite(root, result(bad, 80))
+        val entries = known().entries
+        assertEquals(3, entries.getValue("app.RedTest").forks)
+        assertEquals(1, entries.getValue("app.RedTest").forkedRedRun)
+        assertEquals(0, entries.getValue("app.OkTest").forkedRedRun)
+    }
+
+    @Test
     fun `a suite without a class name is ignored`() {
         val l = listener()
         l.afterSuite(descriptor(null, root), result(ok, 5))
@@ -154,7 +166,7 @@ class DurationListenerTest {
     @Test
     fun `a foreign version is ignored with one warning`() {
         Files.createDirectories(file.parent)
-        Files.writeString(file, "testimpact-durations 2\nrun=4\na.A\t1\tgreen\t1\n")
+        Files.writeString(file, "testimpact-durations 3\nrun=4\na.A\t1\tgreen\t1\n")
         val l = listener()
         l.afterSuite(descriptor("app.ATest", root), result(ok, 5))
         l.afterSuite(root, result(ok, 5))

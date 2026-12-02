@@ -19,11 +19,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Callbacks may arrive from several threads: the work per event is one map update, and the file is read, merged and
  * written once.
  *
+ * @param forks the effective `maxParallelForks` of the run, 0 when unknown.
  * @param warn receives the one warning of a damaged earlier file; the caller decides how often it may appear.
  */
 internal class DurationListener(
     private val file: Path,
     private val taskPath: String,
+    private val forks: Int = 0,
     private val warn: (String) -> Unit,
 ) : TestListener {
     private val classes = ConcurrentHashMap<String, Sample>()
@@ -62,7 +64,7 @@ internal class DurationListener(
             warn("TestImpact $taskPath: the duration history could not be read, it is ignored and rewritten")
         }
         val fresh = classes.map { (name, sample) -> DurationEntry(name, sample.millis, sample.result, 0) }
-        val merged = DurationFile.merge(before as? DurationRead.Known, fresh)
+        val merged = DurationFile.merge(before as? DurationRead.Known, fresh, forks)
         try {
             AtomicFile.write(file, DurationFile.render(merged))
         } catch (e: IOException) {
