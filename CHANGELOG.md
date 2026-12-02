@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The Gradle property `-PtestImpact.baseRef=<ref>` sets the git ref the changes are measured against for one run and takes precedence over `baseRef` in the `testImpact` block; `--base` of `testImpactReport` still wins. A commit of the branch works as a base. See [Configuration](https://github.com/Aquatic-gg/TestImpact/wiki/Configuration).
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
