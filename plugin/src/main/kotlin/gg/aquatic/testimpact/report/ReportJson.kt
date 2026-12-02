@@ -73,6 +73,15 @@ internal object ReportJson {
             "verdict" to task.redMemory.verdict,
             "red" to task.redMemory.red,
         ),
+        "incremental" to task.incremental?.let(::incremental),
+    )
+
+    private fun incremental(incremental: ImpactReport.Incremental) = linkedMapOf(
+        "state" to incremental.state,
+        "reason" to incremental.reason,
+        "snapshot" to incremental.snapshotId?.let { linkedMapOf("id" to it, "writtenAt" to incremental.writtenAt) },
+        "changedSinceSnapshot" to incremental.changedSinceSnapshot,
+        "gitDiffSelected" to incremental.gitDiffSelected,
     )
 
     private fun test(test: ImpactReport.Test) = linkedMapOf(

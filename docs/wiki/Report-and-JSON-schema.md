@@ -6,6 +6,8 @@
 
 Next to the selection it shows the red memory of each task, read from the task's state file (see [Red runs](Modes-and-red-runs.md#red-runs)); the report never changes the file. `result` stays the selection decision; `redMemory.fullRunRequired` says that a full run is owed whatever the selection or the `full` fallback rules decide. A task without a state file is `none`, a damaged file is `damaged` (a full run is owed); neither is a verdict, only `redMemory.verdict: true` is. `testImpactReport` is not ordered against the Test tasks, so it shows the memory and the history as they are at the moment it runs; run it before or after the tests, as wanted.
 
+With `incremental` on (see [Incremental runs](Modes-and-red-runs.md#incremental-runs)) each task also says which snapshot its selection was compared with, or why none was used, and how many test classes the plain git diff would select. The report resolves `incremental` and the test filter like the selection task, so it names the snapshot the next build will use, and it never writes one. A task decided by a full-run rule before the snapshot could matter has no `incremental` entry (`null`); without the setting no task has one, and `report.json` stays the same apart from that key.
+
 ```
 ./gradlew testImpactReport
 ./gradlew testImpactReport --base main
@@ -27,6 +29,7 @@ base main 0123456 merge-base 0123456: 1 changed files
 :c:test selected 1 of 2 test classes (2 recognised) in 12 ms
   c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- b.Service <-REFERENCE- c.ServiceTest$Inner
   red memory: full run required, last quick red, red: c.ServiceTest
+  incremental: snapshot 3f9a1c07b2de not used (red-memory), measured from the git base
 :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
   red memory: none
 analysis 85 ms (detection 60 ms, selection 25 ms)
@@ -94,6 +97,15 @@ tasks[].redMemory.lastResult | string? | `running`, `green` or `red`
 tasks[].redMemory.verdict | boolean | the last run was a green full run with nothing owed; false for `none` and `damaged`
 tasks[].redMemory.red | array | red classes, sorted
 tasks[].redMemory.red[] | string | binary class name
+tasks[].incremental | object? | how the snapshot of the last green run was used; `null` when `incremental` is off or the task was decided before the snapshot could matter
+tasks[].incremental.state | string | `used`, `none` (no readable snapshot) or `ignored`
+tasks[].incremental.reason | string? | why an ignored snapshot was not used, see [Incremental runs](Modes-and-red-runs.md#incremental-runs)
+tasks[].incremental.snapshot | object? | the snapshot that was read; `null` for `none`
+tasks[].incremental.snapshot.id | string | first 12 hex digits of the SHA-256 of the snapshot file
+tasks[].incremental.snapshot.writtenAt | string | when the snapshot was written, an ISO instant in UTC
+tasks[].incremental.changedSinceSnapshot | array | changed files that differ from the snapshot; empty unless `used`
+tasks[].incremental.changedSinceSnapshot[] | string | repository-relative path
+tasks[].incremental.gitDiffSelected | number? | test classes the full git diff alone selects; `null` when that selection did not run to the end
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks
 totals.fullRunTasks | number | tasks that run in full

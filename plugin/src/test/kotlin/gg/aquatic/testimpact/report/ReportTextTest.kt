@@ -6,6 +6,7 @@ import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
@@ -131,6 +132,54 @@ class ReportTextTest {
         assertTrue("c.B21" !in text)
         assertTrue("  and 3 more unreadable class files" in text)
         assertTrue("a class file that cannot be read may depend on the change: c.Broken" in text)
+    }
+
+    private fun incremental(
+        state: String,
+        reason: String? = null,
+        id: String? = null,
+        delta: List<String> = emptyList(),
+        git: Int? = null,
+    ) = ImpactReport.Incremental(state, reason, id, id?.let { "2026-01-01T00:00:00Z" }, delta, git)
+
+    @Test
+    fun `incremental lines of every form`() {
+        assertEquals(
+            "incremental: compared with snapshot 0123456789ab of 2026-01-01T00:00:00Z: 1 of 5 changed files differ, " +
+                "the git diff would select 3",
+            ReportText.incrementalLine(incremental("used", id = "0123456789ab", delta = listOf("a/Core.java"), git = 3), 5),
+        )
+        assertEquals(
+            "incremental: compared with snapshot 0123456789ab of 2026-01-01T00:00:00Z: 0 changed files differ",
+            ReportText.incrementalLine(incremental("used", id = "0123456789ab"), null),
+        )
+        assertEquals(
+            "incremental: snapshot 0123456789ab not used (filter), measured from the git base",
+            ReportText.incrementalLine(incremental("ignored", "filter", "0123456789ab"), 5),
+        )
+        assertEquals(
+            "incremental: no snapshot, measured from the git base",
+            ReportText.incrementalLine(incremental("none"), 5),
+        )
+    }
+
+    @Test
+    fun `the incremental line follows the red memory of its task and is absent when off`() {
+        val used = IncrementalOutcome(
+            IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
+            delta = listOf("a/src/main/java/a/Core.java"), gitDiffSelected = 2,
+        )
+        val selections = listOf(ReportFixtures.known(":a:test", emptyList()), ReportFixtures.known(":b:test", emptyList()))
+
+        val lines = ReportText.render(ReportFixtures.report(selections, incremental = mapOf(":a:test" to used))).lines()
+
+        val first = lines.indexOf("  red memory: none")
+        assertEquals(
+            "  incremental: compared with snapshot 0123456789ab of 2026-01-01T00:00:00Z: 1 of 1 changed files differ, " +
+                "the git diff would select 2",
+            lines[first + 1],
+        )
+        assertEquals(1, lines.count { it.startsWith("  incremental:") })
     }
 
     @Test

@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionDecision
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionSettings
@@ -50,6 +51,31 @@ class ReportBuilderTest {
         assertEquals("REACHED", test.reason)
         assertEquals(listOf("c.Service", "c.ServiceTest\$Inner"), test.path.map { it.from })
         assertEquals(listOf("a.Core", "c.Service"), test.path.map { it.to })
+    }
+
+    @Test
+    fun `the incremental outcome of a task reaches the report and is null when off`() {
+        val used = IncrementalOutcome(
+            IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
+            delta = listOf("a/Core.java"), gitDiffSelected = 4,
+        )
+        val ignored = IncrementalOutcome(IncrementalOutcome.State.IGNORED, reason = "filter", snapshotId = "0123456789ab")
+        val selections = listOf(
+            ReportFixtures.known(":a:test", emptyList()),
+            ReportFixtures.known(":b:test", emptyList()),
+            ReportFixtures.known(":c:test", emptyList()),
+        )
+
+        val report = ReportFixtures.report(selections, incremental = mapOf(":a:test" to used, ":b:test" to ignored))
+
+        val (a, b, c) = report.tasks
+        assertEquals(
+            ImpactReport.Incremental("used", null, "0123456789ab", "2026-01-01T00:00:00Z", listOf("a/Core.java"), 4),
+            a.incremental,
+        )
+        assertEquals("filter", b.incremental?.reason)
+        assertEquals(emptyList(), b.incremental?.changedSinceSnapshot)
+        assertNull(c.incremental)
     }
 
     @Test
