@@ -46,6 +46,23 @@ internal class GitRepository(private val runner: GitRunner) {
         }
     }
 
+    /**
+     * The commit `HEAD` names when the work tree at [top] has no change at all, untracked files included; null when it
+     * has one, `HEAD` is unborn, or git fails. Never throws.
+     */
+    fun cleanHead(top: Path): String? {
+        if (!Files.isDirectory(top)) return null
+        return try {
+            val head = runner.run(top, listOf("rev-parse", "--verify", "-q", "HEAD^{commit}"))
+            if (head.exitCode != 0) return null
+            val id = text(head.stdout).trim().takeIf { COMMIT_ID.matches(it) } ?: return null
+            val status = runner.run(top, listOf("status", "--porcelain", "--untracked-files=all"))
+            id.takeIf { status.exitCode == 0 && status.stdout.isEmpty() }
+        } catch (_: GitFailure) {
+            null
+        }
+    }
+
     private fun readOrFail(projectDir: Path, requestedBase: String?, wantsBlob: (Path, String) -> Boolean): GitRead.Ok {
         if (!Files.isDirectory(projectDir)) fail(UnknownReason.NOT_A_REPOSITORY, "no such directory: $projectDir")
         val top = runner.run(projectDir, listOf("rev-parse", "--show-toplevel"))

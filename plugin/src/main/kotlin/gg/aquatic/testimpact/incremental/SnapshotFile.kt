@@ -37,7 +37,7 @@ internal object SnapshotFile {
     /** Like [read], with the [id] of the text that was parsed, so a file replaced meanwhile cannot name another snapshot. */
     fun readWithId(file: Path): Pair<TreeSnapshot, String>? = try {
         val bytes = Files.newInputStream(file).use { it.readNBytes(MAX_BYTES + 1) }
-        if (bytes.size > MAX_BYTES) null else parse(bytes)?.let { it to id(String(bytes, StandardCharsets.UTF_8)) }
+        if (bytes.size > MAX_BYTES) null else decode(bytes)?.let { it to id(String(bytes, StandardCharsets.UTF_8)) }
     } catch (_: IOException) {
         null
     } catch (_: RuntimeException) {
@@ -47,7 +47,7 @@ internal object SnapshotFile {
     /** @return false when the snapshot could not be written or would not read back. Never throws. */
     fun write(file: Path, snapshot: TreeSnapshot, maxBytes: Int = MAX_BYTES): Boolean = try {
         val bytes = render(snapshot).toByteArray(StandardCharsets.UTF_8)
-        val readable = bytes.size <= maxBytes && parse(bytes) != null
+        val readable = bytes.size <= maxBytes && decode(bytes) != null
         if (readable) AtomicFile.write(file, bytes)
         readable
     } catch (_: IOException) {
@@ -83,7 +83,8 @@ internal object SnapshotFile {
             .joinToString("\t")
     }
 
-    private fun parse(bytes: ByteArray): TreeSnapshot? {
+    /** @return the snapshot in [bytes], or null when they are not exactly this format. The size is the caller's to bound. */
+    internal fun decode(bytes: ByteArray): TreeSnapshot? {
         val text = try {
             StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)

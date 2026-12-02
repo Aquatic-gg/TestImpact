@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.TaskSelection
+import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.incremental.SnapshotComparison
 import gg.aquatic.testimpact.incremental.SnapshotDelta
@@ -40,6 +41,7 @@ internal object IncrementalNarrowing {
      * @param red the red memory of the task.
      * @param select selects over the changed files that differ from the snapshot.
      * @param decide decides from the narrowed selection; the changed files of the decision stay the full list.
+     * @param baseline set when [stored] is the baseline of the merge base, not a snapshot of this checkout.
      */
     fun narrow(
         first: Selection,
@@ -50,13 +52,16 @@ internal object IncrementalNarrowing {
         red: RedState,
         select: (List<ChangedFile>) -> Pair<SeedSet, Selection>,
         decide: (Selection) -> TaskSelection,
+        baseline: BaselineRef? = null,
     ): Narrowed {
         val gitDiff = (first as? Selection.Known)?.tests?.size
         if (stored == null) return keep(firstDecision, IncrementalOutcome(IncrementalOutcome.State.NONE, gitDiffSelected = gitDiff))
         val (snapshot, id) = stored
         fun ignored(reason: String) = keep(
             firstDecision,
-            IncrementalOutcome(IncrementalOutcome.State.IGNORED, reason, id, snapshot.writtenAt, gitDiffSelected = gitDiff),
+            IncrementalOutcome(
+                IncrementalOutcome.State.IGNORED, reason, id, snapshot.writtenAt, gitDiffSelected = gitDiff, baseline = baseline,
+            ),
         )
         refusal(first, firstDecision)?.let { return ignored(it) }
         return when (val comparison = SnapshotDelta.compare(snapshot, candidate.snapshot, files, red)) {
@@ -72,6 +77,7 @@ internal object IncrementalNarrowing {
                         seeds,
                         IncrementalOutcome(
                             IncrementalOutcome.State.USED, null, id, snapshot.writtenAt, comparison.delta.map { it.path }, gitDiff,
+                            baseline,
                         ),
                     )
                 }

@@ -2,18 +2,29 @@ package gg.aquatic.testimpact.gradle.internal
 
 import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.change.ChangeDetection
+import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.escalation.EscalationWiring
+import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.fallback.FallbackCapture
+import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
+import gg.aquatic.testimpact.fallback.RunRecord
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TaskSelection
+import gg.aquatic.testimpact.incremental.BaselineChoice
+import gg.aquatic.testimpact.incremental.BaselineDecision
+import gg.aquatic.testimpact.incremental.BaselineFile
+import gg.aquatic.testimpact.incremental.BaselineRead
+import gg.aquatic.testimpact.incremental.BaselineRef
+import gg.aquatic.testimpact.incremental.BaselineStore
 import gg.aquatic.testimpact.incremental.OutputFingerprint
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.incremental.SnapshotCandidates
 import gg.aquatic.testimpact.incremental.SnapshotFile
+import gg.aquatic.testimpact.incremental.TreeSnapshot
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.Seeds
 import gg.aquatic.testimpact.select.Selection
@@ -30,6 +41,7 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import java.io.File
 import java.nio.file.Path
+import java.time.Instant
 import java.util.concurrent.Callable
 
 /**
@@ -57,6 +69,8 @@ internal class SelectionRun private constructor(
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
     val snapshotFile: File,
     private val stateFile: File,
+    /** The store of baselines in the Gradle user home; read only when `incremental` is on and this checkout has no green run. */
+    private val baselineDir: File,
 ) {
 
     val taskPath: String get() = capture.taskPath
@@ -118,7 +132,10 @@ internal class SelectionRun private constructor(
         val candidate = (detection as? ChangeDetection.Known)
             ?.takeIf { settings.incremental && mode == TestImpactMode.AUTO }
             ?.let { candidate(it, settings, filterFingerprint, input.testRoots + input.otherRoots, inputs) }
-        FallbackRules.beforeSelection(detection, fallback.facts())?.let { verdict ->
+        val red = RedStateFile.read(stateFile.toPath())
+        val local = candidate?.let { SnapshotFile.readWithId(snapshotFile.toPath()) }
+        val lookup = candidate?.let { baselineLookup(it, detection.files, fallback.facts(), local, red, inputs) }
+        FallbackRules.beforeSelection(detection, lookup?.facts ?: fallback.facts())?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return SelectionOutcome(
                 decision,
@@ -151,13 +168,14 @@ internal class SelectionRun private constructor(
             decision,
             candidate,
             detection.files,
-            SnapshotFile.readWithId(snapshotFile.toPath()),
-            RedStateFile.read(stateFile.toPath()),
+            lookup?.snapshot ?: local,
+            red,
             { delta ->
                 val narrowSeeds = Seeds.from(detection.copy(files = delta))
                 narrowSeeds to select(narrowSeeds)
             },
             decide,
+            lookup?.ref,
         )
         return SelectionOutcome(
             narrowed.decision.copy(analysisMillis = millisSince(started)),
@@ -168,6 +186,54 @@ internal class SelectionRun private constructor(
             incremental = narrowed.outcome,
             candidate = candidate,
         )
+    }
+
+    /**
+     * What the baseline of the merge base changes for a task without a green full run of its own here; null when the
+     * history and the snapshot of this checkout stand, or there is no baseline to judge.
+     *
+     * @property facts the fallback facts with the history of the baseline, or the refusal note.
+     * @property snapshot the baseline as the stored snapshot, set only when the local one cannot narrow this run.
+     * @property ref the baseline for the report, set with [snapshot].
+     */
+    private class BaselineLookup(val facts: FallbackFacts, val snapshot: Pair<TreeSnapshot, String>?, val ref: BaselineRef?)
+
+    private fun baselineLookup(
+        candidate: SnapshotCandidate,
+        files: List<ChangedFile>,
+        own: FallbackFacts,
+        local: Pair<TreeSnapshot, String>?,
+        red: RedState,
+        inputs: SelectionInputsService,
+    ): BaselineLookup? {
+        val tree = candidate.snapshot
+        val localUsable = local != null && local.first.let {
+            it.baseRef == tree.baseRef && it.baseCommit == tree.baseCommit && it.mergeBase == tree.mergeBase
+        }
+        if (own.history != null && localUsable) return null
+        val repoId = inputs.repoId(settingsDir.toPath())
+        val commit = tree.mergeBase
+        val read = if (repoId == null || !BaselineFile.isCommit(commit)) {
+            BaselineRead.Missing
+        } else {
+            BaselineStore.read(baselineDir.toPath(), repoId, taskPath, commit)
+        }
+        return when (val decision = BaselineChoice.choose(read, candidate, repoId, files, red, Instant.now())) {
+            BaselineDecision.Absent -> null
+            is BaselineDecision.Refused -> BaselineLookup(own.copy(baselineNote = BaselineChoice.note(commit, decision.reason)), null, null)
+            is BaselineDecision.Accepted -> {
+                val facts = if (own.history == null) {
+                    own.copy(history = RunRecord(decision.snapshot.toolchain.takeIf { it.isNotEmpty() }))
+                } else {
+                    own
+                }
+                if (localUsable) {
+                    BaselineLookup(facts, null, null)
+                } else {
+                    BaselineLookup(facts, decision.snapshot to commit.take(SHORT_COMMIT), decision.ref)
+                }
+            }
+        }
     }
 
     private fun candidate(
@@ -198,6 +264,7 @@ internal class SelectionRun private constructor(
     companion object {
         private const val KOTLIN_SOURCES = "kotlin"
         private const val NANOS_PER_MILLI = 1_000_000L
+        private const val SHORT_COMMIT = 12
         private val BUILD_LOGIC_DIRECTORIES = listOf("buildSrc", "build-logic", "gradle")
 
         /**
@@ -235,8 +302,12 @@ internal class SelectionRun private constructor(
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),
                 EscalationWiring.stateFile(project, test.name).get().asFile,
+                baselineDirectory(project.gradle.gradleUserHomeDir),
             )
         }
+
+        /** The directory of the baselines below the Gradle user home [home]. */
+        fun baselineDirectory(home: File): File = home.resolve("caches").resolve("testimpact").resolve("baseline")
 
         /** The snapshot file of the Test task named [testName] in the build directory of its project. */
         fun snapshotFile(project: Project, testName: String): File =

@@ -9,6 +9,7 @@ import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.gradle.TaskOutcome
+import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.incremental.OutputFingerprint
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.incremental.SnapshotDelta
@@ -96,6 +97,35 @@ class IncrementalNarrowingTest {
         assertEquals(listOf("t.T0"), result.decision.selected.map { it.className })
         assertEquals(listOf("A.kt", "B.kt"), result.decision.changedFiles)
         assertEquals(1, (result.selection as Selection.Known).tests.size)
+    }
+
+    @Test
+    fun `a baseline narrows to the full diff and is named in the outcome`() {
+        val ref = BaselineRef("b".repeat(40), "2026-12-02T10:00:00Z")
+        val first = known(5)
+        val result = IncrementalNarrowing.narrow(
+            first,
+            decide(first),
+            SnapshotCandidate(tree(entry("A.kt"), entry("B.kt", hash2)), Path.of(".")),
+            detection.files,
+            tree() to "bbbbbbbbbbbb",
+            RedState.NONE,
+            { SeedSet(emptyList()) to known(3) },
+            ::decide,
+            ref,
+        )
+
+        assertEquals(IncrementalOutcome.State.USED, result.outcome.state)
+        assertEquals(listOf("A.kt", "B.kt"), result.outcome.delta)
+        assertEquals(ref, result.outcome.baseline)
+        assertTrue(result.outcome.describe(2).startsWith("compared with baseline ${"b".repeat(40)} of 2026-12-02T10:00:00Z: 2 of 2"))
+    }
+
+    @Test
+    fun `a snapshot of this checkout names no baseline`() {
+        val result = narrow(known(5), stored, second = known(1))
+        assertNull(result.outcome.baseline)
+        assertTrue(result.outcome.describe(2).startsWith("compared with snapshot abcdef012345"))
     }
 
     @Test

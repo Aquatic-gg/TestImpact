@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangeDetector
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.change.internal.GitRead
+import gg.aquatic.testimpact.gradle.internal.GitCommonDir
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.incremental.GreenRunListener
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
@@ -30,7 +31,17 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         ChangeDetector.readGit(DetectionInput(top, baseRef, emptyList(), emptyList(), emptyList(), emptyList()))
     }
 
+    /** The id of the repository around a directory, null when there is none; a seam for tests. */
+    internal var repoIdOf: (Path) -> String? = { dir -> GitCommonDir.find(dir)?.let(GitCommonDir::repoId) }
+
+    /** The commit `HEAD` names when the work tree at the path has no change, untracked files included; else null. A seam for tests. */
+    internal var cleanHeadOf: (Path) -> String? = { top ->
+        ChangeDetector.cleanHead(top, DetectionInput(top, null, emptyList(), emptyList(), emptyList(), emptyList()))
+    }
+
     private val topLevels = OncePerKey<Path, Path> { dir -> topLevelOf(dir) ?: dir }
+
+    private val repoIds = OncePerKey<Path, String> { dir -> repoIdOf(dir).orEmpty() }
 
     private val gitReads = OncePerKey<Pair<Path, String?>, GitRead> { key -> gitReadOf(key.first, key.second) }
 
@@ -68,6 +79,9 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     /** The top level of the repository around [dir], or [dir] itself when there is none. */
     fun topLevel(dir: Path): Path = topLevels.get(normal(dir))
+
+    /** The id of the repository around [dir], read once per build; null when [dir] is in none. */
+    fun repoId(dir: Path): String? = repoIds.get(normal(dir)).takeIf { it.isNotEmpty() }
 
     /** The [ContentHash] of [path] below [top], read once per build: a later read is for the end-of-run check, not here. */
     fun contentHash(top: Path, path: String): String = contents.get(normal(top) to path)
@@ -129,6 +143,7 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         detections.clear()
         gitReads.clear()
         topLevels.clear()
+        repoIds.clear()
         scans.clear()
         rootScans.clear()
         selected.clear()

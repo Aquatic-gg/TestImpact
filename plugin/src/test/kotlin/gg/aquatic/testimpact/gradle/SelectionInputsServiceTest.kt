@@ -58,6 +58,19 @@ class SelectionInputsServiceTest {
     }
 
     @Test
+    fun `the repository id is read once per directory and none is null`() {
+        val service = service()
+        val dir = Files.createDirectories(temp.resolve("repo"))
+        val reads = AtomicInteger()
+        service.repoIdOf = { reads.incrementAndGet(); if (it.fileName.toString() == "repo") "id" else null }
+
+        assertEquals("id", service.repoId(dir))
+        assertEquals("id", service.repoId(dir.resolve(".").resolve("..").resolve("repo")))
+        assertEquals(1, reads.get())
+        assertEquals(null, service.repoId(temp.resolve("other")))
+    }
+
+    @Test
     fun `projects of one repository share a single git read`() {
         val service = service()
         val top = Files.createDirectories(temp.resolve("repo"))
