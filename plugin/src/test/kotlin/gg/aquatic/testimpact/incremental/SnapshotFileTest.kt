@@ -68,6 +68,20 @@ class SnapshotFileTest {
     }
 
     @Test
+    fun `a snapshot over the byte limit is refused although it is under it in characters`() {
+        val multibyte = snapshot(listOf(entry("é".repeat(200) + "/A.kt")))
+        val text = SnapshotFile.render(multibyte)
+        val bytes = text.toByteArray(Charsets.UTF_8).size
+        val limit = (text.length + bytes) / 2
+        assertTrue(text.length <= limit && limit < bytes)
+
+        assertFalse(SnapshotFile.write(file(), multibyte, maxBytes = limit))
+        assertFalse(Files.exists(file()))
+        assertTrue(SnapshotFile.write(file(), multibyte, maxBytes = bytes))
+        assertEquals(multibyte, SnapshotFile.read(file()))
+    }
+
+    @Test
     fun `the id is stable and follows the content`() {
         val text = SnapshotFile.render(snapshot())
 

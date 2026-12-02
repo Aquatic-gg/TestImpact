@@ -45,10 +45,10 @@ internal object SnapshotFile {
     }
 
     /** @return false when the snapshot could not be written or would not read back. Never throws. */
-    fun write(file: Path, snapshot: TreeSnapshot): Boolean = try {
-        val text = render(snapshot)
-        val readable = text.length <= MAX_BYTES && parse(text.toByteArray(StandardCharsets.UTF_8)) != null
-        if (readable) AtomicFile.write(file, text)
+    fun write(file: Path, snapshot: TreeSnapshot, maxBytes: Int = MAX_BYTES): Boolean = try {
+        val bytes = render(snapshot).toByteArray(StandardCharsets.UTF_8)
+        val readable = bytes.size <= maxBytes && parse(bytes) != null
+        if (readable) AtomicFile.write(file, bytes)
         readable
     } catch (_: IOException) {
         false

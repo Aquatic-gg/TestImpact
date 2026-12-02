@@ -199,6 +199,28 @@ class IncrementalFunctionalTest {
     }
 
     @Test
+    fun `the gradle property and the environment variable switch the block off`() {
+        IncrementalFixture.project(projectDir)
+        IncrementalFixture.calc(projectDir, 2)
+
+        val byProperty = run("test", "-PtestImpact.incremental=false")
+
+        assertEquals(setOf("app.CalcTest"), ran())
+        assertFalse(byProperty.output.contains("incremental:"), byProperty.output)
+        assertFalse(Files.exists(projectDir.resolve("build/testimpact/incremental")), "no incremental state when off")
+
+        IncrementalFixture.calc(projectDir, 3)
+        val byEnvironment = IncrementalFixture.runWithEnvironment(projectDir, mapOf("TEST_IMPACT_INCREMENTAL" to "false"), "test")
+
+        assertEquals(setOf("app.CalcTest"), ran())
+        assertFalse(byEnvironment.output.contains("incremental:"), byEnvironment.output)
+        assertNull(snapshot())
+
+        IncrementalFixture.calc(projectDir, 4)
+        assertContains(run("test").output, "incremental:")
+    }
+
+    @Test
     fun `with the setting off no snapshot is written and the selection is the git diff`() {
         IncrementalFixture.project(projectDir, incremental = false)
         IncrementalFixture.calc(projectDir, 2)

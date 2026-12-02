@@ -53,9 +53,13 @@ class RecordSnapshotTest {
     }
 
     /** Sets up a consistent, promotable run and returns the candidate's tree file. */
-    private fun arrange(listener: GreenRunListener = green(), selection: String = "testimpact-selection 1\nselected\na.A\n") {
+    private fun arrange(
+        listener: GreenRunListener = green(),
+        selection: String = "testimpact-selection 1\nselected\na.A\n",
+        directory: Boolean = false,
+    ) {
         Files.createDirectories(tree)
-        Files.writeString(tree.resolve("a.txt"), "one")
+        if (directory) Files.createDirectories(tree.resolve("a.txt")) else Files.writeString(tree.resolve("a.txt"), "one")
         Files.writeString(selectionPath, selection)
         val content = ContentHash(tree).of("a.txt")
         val snapshot = TreeSnapshot(
@@ -145,6 +149,15 @@ class RecordSnapshotTest {
 
         assertEquals("a changed file was edited during the run", promote())
         assertFalse(Files.exists(snapshotPath))
+    }
+
+    @kotlin.test.Test
+    fun `a changed file that cannot be hashed is still recorded and never matches`() {
+        arrange(directory = true)
+
+        assertNull(promote())
+        val written = assertNotNull(SnapshotFile.read(snapshotPath))
+        assertEquals(listOf(ContentHash.OPAQUE), written.entries.map { it.content })
     }
 
     @kotlin.test.Test

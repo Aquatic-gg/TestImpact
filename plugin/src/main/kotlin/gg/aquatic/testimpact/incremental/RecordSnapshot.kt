@@ -67,7 +67,7 @@ internal class RecordSnapshot(
         val hash = ContentHash(candidate.top)
         for (entry in candidate.snapshot.entries) {
             val current = hash.of(entry.newPath ?: entry.oldPath.orEmpty())
-            if (current != entry.content || current == ContentHash.OPAQUE) return "a changed file was edited during the run"
+            if (current != entry.content) return "a changed file was edited during the run"
         }
         return if (SnapshotFile.write(path, candidate.snapshot.copy(writtenAt = now.toString()))) null else WRITE_FAILED
     }

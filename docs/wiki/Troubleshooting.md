@@ -17,7 +17,7 @@ The console line says `full: <id>`; the ids are listed under [Full-run rules](Fu
 
 ## Why did incremental ignore the last green run?
 
-With `incremental` on, the console line and `testImpactReport` say `incremental: snapshot <id> not used (<reason>), measured from the git base`, or `no snapshot` when none could be read. The reasons are listed under [Incremental runs](Modes-and-red-runs.md#incremental-runs); the common ones are a changed base (`base`), a changed test filter or system property (`filter`), a build-logic or toolchain change (the run is full as without the setting), and a green run that is still owed after a red one (`red-memory`).
+With `incremental` on, the console line and `testImpactReport` say `incremental: snapshot <id> not used (<reason>), measured from the git base`, or `no snapshot` when none could be read. The reasons are listed under [Incremental runs](Modes-and-red-runs.md#incremental-runs); the common ones are a changed base (`base`), a changed test filter or system property (`filter`), a build-logic or toolchain change (a [full-run rule](Full-run-rules.md) decides first and the run is full as without the setting, and then no `incremental:` line is printed), and a green run that is still owed after a red one (`red-memory`).
 
 ## Does it need network access or an AI service?
 

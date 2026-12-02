@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.escalation.state.RedState
+import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import kotlin.test.Test
@@ -125,6 +126,17 @@ class SnapshotDeltaTest {
         }
         assertEquals(SnapshotComparison.Ignored("base"), compare(snapshot, snapshot.copy(baseCommit = "c2")))
         assertEquals(SnapshotComparison.Ignored("base"), compare(snapshot, snapshot.copy(mergeBase = "m2")))
+    }
+
+    @Test
+    fun `tasks whose names share a file name never use each other's snapshot`() {
+        assertEquals(FallbackCapture.fileName("it test"), FallbackCapture.fileName("it_test"))
+        val snapshot = tree(entry("A.kt")) { it.copy(task = ":it test") }
+
+        assertEquals(
+            SnapshotComparison.Ignored("task"),
+            compare(snapshot, snapshot.copy(task = ":it_test")),
+        )
     }
 
     @Test
