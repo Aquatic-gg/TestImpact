@@ -15,6 +15,10 @@ A failing test run records its failed classes and owes a full run. With mode `au
 
 The console line says `full: <id>`; the ids are listed under [Full-run rules](Full-run-rules.md). `./gradlew testImpactReport` shows the same decision with the reason, and `--explain <class>` shows why one class was or was not selected (see [Report](Report-and-JSON-schema.md#report)).
 
+## Why did incremental ignore the last green run?
+
+With `incremental` on, the console line and `testImpactReport` say `incremental: snapshot <id> not used (<reason>), measured from the git base`, or `no snapshot` when none could be read. The reasons are listed under [Incremental runs](Modes-and-red-runs.md#incremental-runs); the common ones are a changed base (`base`), a changed test filter or system property (`filter`), a build-logic or toolchain change (a [full-run rule](Full-run-rules.md) decides first and the run is full as without the setting, and then no `incremental:` line is printed), and a green run that is still owed after a red one (`red-memory`).
+
 ## Does it need network access or an AI service?
 
 No. The selection is computed from the compiled bytecode and the changed files in your git repository, and the same inputs always give the same tests (see [Promise](https://github.com/Aquatic-gg/TestImpact#promise)).

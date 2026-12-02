@@ -3,6 +3,7 @@ package gg.aquatic.testimpact.gradle.internal
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.gradle.TaskSelection
+import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.Selection
 
@@ -18,6 +19,9 @@ import gg.aquatic.testimpact.select.Selection
  * @property changeRule the rule that decided a full run from the change set and the repository, not from the
  * history of the task, so the report compares all tasks against it; null when the decision depends on the task or on
  * the selection. A `no-index` rule also depends on the class index of this task.
+ * @property incremental how the snapshot of the last green run was used; null when `incremental` is off or the run was
+ * decided before the snapshot could matter.
+ * @property candidate the tree this selection measured; the selection task offers it to the run that may verify it.
  */
 internal data class SelectionOutcome(
     val decision: TaskSelection,
@@ -27,4 +31,6 @@ internal data class SelectionOutcome(
     val detectionMillis: Long = 0,
     val failure: Exception? = null,
     val changeRule: FullRunRule? = null,
+    val incremental: IncrementalOutcome? = null,
+    val candidate: SnapshotCandidate? = null,
 )

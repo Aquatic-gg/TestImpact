@@ -4,7 +4,9 @@ import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TestImpactExtension
+import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
+import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
@@ -42,12 +44,18 @@ internal object ReportTasks {
         }
         project.afterEvaluate {
             report.configure { task ->
-                task.mode.set(TestTaskWiring.mode(project, extension).name)
+                val mode = TestTaskWiring.mode(project, extension)
+                val incremental = TestTaskWiring.incremental(project, extension) && mode == TestImpactMode.AUTO
+                task.mode.set(mode.name)
                 task.userTests.set(TestTaskWiring.userTests(project))
+                if (incremental) task.incremental.set(true)
                 for (test in project.tasks.withType(Test::class.java).toList()) {
                     if (EscalationWiring.isQuick(test)) continue
                     val run = SelectionRun.of(project, test)
                     task.runs.add(run)
+                    if (incremental) {
+                        task.filterFingerprints.put(run.taskPath, project.providers.provider { FilterFingerprint.of(test) })
+                    }
                     task.states.put(run.taskPath, EscalationWiring.stateFile(project, test.name))
                     task.runtimeFiles.from(test.testClassesDirs, test.classpath)
                 }

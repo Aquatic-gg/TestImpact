@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.seed.SeedRules
 
 /**
@@ -9,13 +10,29 @@ import gg.aquatic.testimpact.seed.SeedRules
  * @property wideChangePercent share of the candidate classes, in percent, above which a selection runs in full.
  * @property wideChangeMinClasses fewest candidate classes for which [wideChangePercent] applies.
  * @property rules the validated `dynamicPackages` and `alwaysRun` entries.
+ * @property incremental whether the run is measured against the last green run of the task instead of the git base.
  */
 internal class SelectionSettings private constructor(
     val baseRef: String?,
     val wideChangePercent: Int,
     val wideChangeMinClasses: Int,
     val rules: SeedRules,
+    val incremental: Boolean,
+    private val alwaysRunEntries: List<String>,
 ) {
+    /**
+     * A digest of what decides which classes a selection holds: the rules and the wide-change limits, not the base
+     * ref and not [incremental]. Equal settings give an equal digest whatever the order of the entries.
+     */
+    fun settingsFingerprint(): String = ContentHash.sha256(
+        listOf(
+            "dynamicPackages=" + rules.dynamicPackages.sorted().joinToString("\u0000"),
+            "alwaysRun=" + alwaysRunEntries.joinToString("\u0000"),
+            "wideChangePercent=$wideChangePercent",
+            "wideChangeMinClasses=$wideChangeMinClasses",
+        ).joinToString("\n"),
+    )
+
     companion object {
         const val MAX_REF_LENGTH: Int = 255
         const val MAX_MIN_CLASSES: Int = 1_000_000
@@ -28,6 +45,7 @@ internal class SelectionSettings private constructor(
             wideChangeMinClasses: Int,
             dynamicPackages: Collection<String>,
             alwaysRun: Collection<String>,
+            incremental: Boolean = false,
         ): SelectionSettings {
             val problems = ArrayList<String>()
             val ref = baseRef?.takeIf { it.isNotEmpty() }
@@ -45,7 +63,9 @@ internal class SelectionSettings private constructor(
                 SeedRules.NONE
             }
             require(problems.isEmpty()) { problems.joinToString("; ") }
-            return SelectionSettings(ref, wideChangePercent, wideChangeMinClasses, rules)
+            return SelectionSettings(
+                ref, wideChangePercent, wideChangeMinClasses, rules, incremental, alwaysRun.toSortedSet().toList(),
+            )
         }
 
         private fun refProblem(ref: String): String? = when {

@@ -47,6 +47,16 @@ public abstract class TestImpactExtension {
     public abstract val baseRef: Property<String>
 
     /**
+     * Whether a Test task is measured against the tree of its last green run instead of the whole git diff: after a
+     * run that was green end to end the plugin remembers the changed files it verified, and the next run selects only
+     * the tests that files differing from them reach. Every rule that forces a wider or full run still looks at the
+     * whole git diff. Defaults to `false`. The Gradle property `-PtestImpact.incremental=true` and the environment
+     * variable `TEST_IMPACT_INCREMENTAL` take precedence over this value; an invalid value there fails the build with
+     * a message naming where it came from.
+     */
+    public abstract val incremental: Property<Boolean>
+
+    /**
      * Largest share of the test classes, in percent, that a partial selection may hold. A selection above it
      * runs the full task because a change that wide is not worth analysing. 1 to 100; defaults to 60.
      */

@@ -3,6 +3,7 @@ package gg.aquatic.testimpact.report.gradle
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
+import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.report.Explain
@@ -89,6 +90,18 @@ internal abstract class TestImpactReportTask : DefaultTask() {
     @get:Input
     abstract val userTests: Property<Boolean>
 
+    /** Whether the Test tasks select against the last green run; unset when the setting is off. */
+    @get:Input
+    @get:Optional
+    abstract val incremental: Property<Boolean>
+
+    /**
+     * The [FilterFingerprint] of each Test task by task path, the one its selection task passes; without it the report
+     * would name the filter as the reason for every snapshot. Set exactly when [incremental] is.
+     */
+    @get:Input
+    abstract val filterFingerprints: MapProperty<String, String>
+
     @get:Input
     @get:Optional
     @get:Option(option = "base", description = "Git ref to compare the working tree with, such as main.")
@@ -111,12 +124,15 @@ internal abstract class TestImpactReportTask : DefaultTask() {
             wideChangeMinClasses.get(),
             dynamicPackages.get(),
             alwaysRun.get(),
+            incremental.getOrElse(false),
         )
         val chosenMode = TestImpactMode.valueOf(mode.get())
         val graphs = classGraph.get()
         val service = selectionInputs.get()
+        val fingerprints = filterFingerprints.get()
         val outcomes = runs.get().map { run ->
-            run.run(settings, chosenMode, userTests.get(), graphs, service).also { outcome ->
+            val filter = fingerprints[run.taskPath].orEmpty()
+            run.run(settings, chosenMode, userTests.get(), graphs, service, filter).also { outcome ->
                 outcome.failure?.let { failure ->
                     logger.warn(
                         "testImpactReport {}: the selection failed, reported as a full run ({})",

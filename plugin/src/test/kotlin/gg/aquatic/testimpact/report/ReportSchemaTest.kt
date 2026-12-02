@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
@@ -29,13 +30,26 @@ class ReportSchemaTest {
                 unreadable = listOf(UnreadableClass("c.Broken", "c/build/classes/c/Broken.class", "truncated")),
             ),
             Selection.Unknown(":f:test", SelectionUnknownReason.UNKNOWN_ENGINE, "f.FakeEngine"),
+            Selection.Unknown(":g:test", SelectionUnknownReason.UNKNOWN_ENGINE, "g.FakeEngine"),
         )
         val red = RedState(true, setOf("c.ServiceTest"), false, RunPhase.QUICK, RunResult.RED)
+        val incremental = mapOf(
+            ":c:test" to IncrementalOutcome(
+                IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
+                delta = listOf("a/src/main/java/a/Core.java"), gitDiffSelected = 3,
+            ),
+            ":f:test" to IncrementalOutcome(
+                IncrementalOutcome.State.IGNORED, reason = "filter", snapshotId = "0123456789ab",
+                writtenAt = "2026-01-01T00:00:00Z",
+            ),
+            ":g:test" to IncrementalOutcome(IncrementalOutcome.State.NONE),
+        )
         return ReportFixtures.report(
             selections,
             detectionMs = 3,
             selectionMs = mapOf(":c:test" to 4L),
             memory = mapOf(":c:test" to red, ":f:test" to RedState.CORRUPT),
+            incremental = incremental,
         )
     }
 

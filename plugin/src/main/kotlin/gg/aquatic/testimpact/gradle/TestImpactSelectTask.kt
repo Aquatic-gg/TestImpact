@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.gradle.internal.SelectionFile
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
+import gg.aquatic.testimpact.incremental.ContentHash
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
@@ -58,6 +59,16 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
     @get:Input
     abstract val userTests: Property<Boolean>
 
+    /** Whether the task selects against the last green run; unset when the setting is off, and the filter fingerprint is set exactly when this is. */
+    @get:Input
+    @get:Optional
+    abstract val incremental: Property<Boolean>
+
+    /** The [FilterFingerprint] of the Test task. */
+    @get:Input
+    @get:Optional
+    abstract val filterFingerprint: Property<String>
+
     @get:OutputFile
     abstract val selectionFile: RegularFileProperty
 
@@ -68,12 +79,14 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
     fun select() {
         val run = selectionRun.get()
         val taskPath = run.taskPath
+        val isIncremental = incremental.getOrElse(false)
         val settings = SelectionRun.settings(
             baseRef.orNull,
             wideChangePercent.get(),
             wideChangeMinClasses.get(),
             dynamicPackages.get(),
             alwaysRun.get(),
+            isIncremental,
         )
         val outcome = run.run(
             settings,
@@ -81,6 +94,7 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
             userTests.get(),
             classGraph.get(),
             selectionInputs.get(),
+            filterFingerprint.getOrElse(""),
         )
         val decision = outcome.decision
         outcome.failure?.let { failure ->
@@ -88,8 +102,16 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
             logger.info("TestImpact {}: selection failure", taskPath, failure)
         }
         AtomicFile.write(resultFile.get().asFile.toPath(), TaskSelectionCodec.write(decision))
-        AtomicFile.write(selectionFile.get().asFile.toPath(), SelectionFile.render(decision))
+        val selectionText = SelectionFile.render(decision)
+        AtomicFile.write(selectionFile.get().asFile.toPath(), selectionText)
+        if (isIncremental) {
+            selectionInputs.get().offerCandidate(
+                run.snapshotFile.toPath(),
+                outcome.candidate?.withSelection(ContentHash.sha256(selectionText)),
+            )
+        }
         selectionInputs.get().markSelected(taskPath)
-        logger.lifecycle("TestImpact {}: {}", taskPath, decision.consoleLine())
+        val incrementalLine = outcome.incremental?.let { "; incremental: " + it.describe(decision.changedFiles?.size) }.orEmpty()
+        logger.lifecycle("TestImpact {}: {}{}", taskPath, decision.consoleLine(), incrementalLine)
     }
 }

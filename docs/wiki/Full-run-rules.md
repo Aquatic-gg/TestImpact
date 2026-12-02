@@ -23,6 +23,8 @@ A task runs in full, and the console line says `full: <id>`, in these cases. The
 
 Changes to documentation and other files outside every `src/<set>/` tree and outside the build logic, such as `README.md`, do not trigger a rule. A file outside the roots that is deleted or moved away does: the old side cannot be matched against the roots, so the task runs in full. A file in a source root added by the build, for example a generated source directory, is treated like any other source file.
 
+With `incremental` on, every rule above still judges the full git diff against the base, never only the files that differ from the last green run, so a build-logic, toolchain, dependency or resource change on the branch keeps forcing a full run as without the setting. `wide-change` is the one rule judged on the narrowed selection. The ids of the snapshot reasons are on [Incremental runs](Modes-and-red-runs.md#incremental-runs).
+
 ## History marker
 
 After a green full run that the plugin decided, it writes `build/testimpact/history/<task>.properties` in the build directory of the project. It holds the Java launcher of the task. The next build selects only when the marker exists; a task without one, such as a new test suite, runs in full with `first-run` while the other tasks of the project still select. A full run that Gradle restores from the build cache writes it too. The exception is a task with `ignoreFailures = true`: its cached result may hide failures, so the next build after `clean` stays `first-run` and executes the tests. A subset run, a failed run, a `--tests` run and an up-to-date run do not write it, and a damaged marker counts as no history.

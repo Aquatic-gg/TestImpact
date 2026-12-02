@@ -23,6 +23,7 @@ internal object ReportText {
             ImpactReport.State.UNKNOWN ->
                 lines.add("changes unknown: ${changes.reason}: ${oneLine(changes.detail.orEmpty())}")
         }
+        val changedCount = changes.files.size.takeIf { changes.state == ImpactReport.State.KNOWN }
         report.forced?.let { lines.add("full run forced: ${describe(it)}") }
         for (task in report.tasks) {
             val counts = task.counts
@@ -39,6 +40,7 @@ internal object ReportText {
             val hidden = task.unreadable.size - MAX_LISTED_UNREADABLE
             if (hidden > 0) lines.add("  and $hidden more unreadable class files")
             lines.add("  ${memoryLine(task.redMemory)}")
+            task.incremental?.let { lines.add("  ${incrementalLine(it, changedCount)}") }
         }
         val durations = report.durations
         lines.add(
@@ -82,6 +84,25 @@ internal object ReportText {
             }
             "red memory: ${parts.joinToString(", ")}"
         }
+    }
+
+    /** `incremental: ...`; [changed] is the size of the full diff, null when the changes are unknown. */
+    fun incrementalLine(incremental: ImpactReport.Incremental, changed: Int?): String = when (incremental.state) {
+        "used" -> {
+            val of = changed?.let { " of $it" }.orEmpty()
+            val git = incremental.gitDiffSelected?.let { ", the git diff would select $it" }.orEmpty()
+            oneLine(
+                "incremental: compared with snapshot ${incremental.snapshotId} of ${incremental.writtenAt}: " +
+                    "${incremental.changedSinceSnapshot.size}$of changed files differ$git",
+            )
+        }
+
+        "ignored" -> oneLine(
+            "incremental: snapshot ${incremental.snapshotId} not used (${incremental.reason}), " +
+                "measured from the git base",
+        )
+
+        else -> "incremental: no snapshot, measured from the git base"
     }
 
     fun describe(rule: ImpactReport.Rule): String {

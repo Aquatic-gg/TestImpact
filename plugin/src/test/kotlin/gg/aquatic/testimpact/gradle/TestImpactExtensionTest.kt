@@ -1,8 +1,10 @@
 package gg.aquatic.testimpact.gradle
 
+import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import org.gradle.testfixtures.ProjectBuilder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -27,6 +29,18 @@ class TestImpactExtensionTest {
 
         assertTrue(extension.dynamicPackages.get().isEmpty())
         assertTrue(extension.alwaysRun.get().isEmpty())
+    }
+
+    @Test
+    fun `incremental is off by default and set by the block`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertFalse(TestTaskWiring.incremental(project, extension))
+        extension.incremental.set(true)
+
+        assertTrue(TestTaskWiring.incremental(project, extension))
     }
 
     @Test

@@ -4,6 +4,8 @@ import gg.aquatic.testimpact.gradle.internal.SelectionSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -15,7 +17,8 @@ class SelectionSettingsTest {
         minClasses: Int = 12,
         packages: List<String> = emptyList(),
         alwaysRun: List<String> = emptyList(),
-    ) = SelectionSettings.of(baseRef, percent, minClasses, packages, alwaysRun)
+        incremental: Boolean = false,
+    ) = SelectionSettings.of(baseRef, percent, minClasses, packages, alwaysRun, incremental)
 
     private fun problem(block: () -> Unit): String =
         assertFailsWith<IllegalArgumentException>(block = block).message.orEmpty()
@@ -27,6 +30,28 @@ class SelectionSettingsTest {
         assertNull(value.baseRef)
         assertEquals(60, value.wideChangePercent)
         assertEquals(12, value.wideChangeMinClasses)
+    }
+
+    @Test
+    fun `incremental defaults to off and is carried`() {
+        assertFalse(settings().incremental)
+        assertTrue(settings(incremental = true).incremental)
+    }
+
+    @Test
+    fun `the fingerprint ignores order, the base ref and incremental but not the rules`() {
+        val base = settings(packages = listOf("a.b", "c.d"), alwaysRun = listOf("*A", "*B")).settingsFingerprint()
+
+        assertEquals(
+            base,
+            settings(
+                baseRef = "origin/main", packages = listOf("c.d", "a.b"), alwaysRun = listOf("*B", "*A"), incremental = true,
+            ).settingsFingerprint(),
+        )
+        assertNotEquals(base, settings(packages = listOf("a.b"), alwaysRun = listOf("*A", "*B")).settingsFingerprint())
+        assertNotEquals(base, settings(packages = listOf("a.b", "c.d"), alwaysRun = listOf("*A")).settingsFingerprint())
+        assertNotEquals(base, settings(percent = 50, packages = listOf("a.b", "c.d"), alwaysRun = listOf("*A", "*B")).settingsFingerprint())
+        assertNotEquals(base, settings(minClasses = 3, packages = listOf("a.b", "c.d"), alwaysRun = listOf("*A", "*B")).settingsFingerprint())
     }
 
     @Test

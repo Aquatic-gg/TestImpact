@@ -10,6 +10,8 @@ import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TestImpactExtension
 import gg.aquatic.testimpact.gradle.TestImpactSelectTask
+import gg.aquatic.testimpact.incremental.AttachGreenRun
+import gg.aquatic.testimpact.incremental.RecordSnapshot
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
@@ -24,6 +26,8 @@ internal object TestTaskWiring {
     private const val GRADLE_PROPERTY = "testImpact"
     private const val ENVIRONMENT = "TEST_IMPACT"
     private const val BASE_REF_PROPERTY = "testImpact.baseRef"
+    private const val INCREMENTAL_PROPERTY = "testImpact.incremental"
+    private const val INCREMENTAL_ENVIRONMENT = "TEST_IMPACT_INCREMENTAL"
     private const val TESTS_OPTION = "--tests"
 
     fun wire(
@@ -36,9 +40,10 @@ internal object TestTaskWiring {
         val mode = mode(project, extension)
         if (mode == TestImpactMode.OFF) return
         val userTests = userTests(project)
+        val incremental = incremental(project, extension) && mode == TestImpactMode.AUTO
         for (name in project.tasks.withType(Test::class.java).names.toList()) {
             try {
-                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests)
+                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental)
             } catch (e: Exception) {
                 project.logger.warn(
                     "TestImpact: could not wire task '{}' in {}, it runs as without the plugin ({}: {})",
@@ -57,6 +62,7 @@ internal object TestTaskWiring {
         name: String,
         mode: TestImpactMode,
         userTests: Boolean,
+        incremental: Boolean,
     ) {
         val testTask = project.tasks.named(name, Test::class.java)
         val select = project.tasks.register(
@@ -81,6 +87,11 @@ internal object TestTaskWiring {
             task.wideChangeMinClasses.set(extension.wideChangeMinClasses)
             task.mode.set(mode.name)
             task.userTests.set(userTests)
+            if (incremental) {
+                task.incremental.set(true)
+                // Not testTask.map: that would make the selection task depend on the Test task that depends on it.
+                task.filterFingerprint.set(project.providers.provider { FilterFingerprint.of(testTask.get()) })
+            }
             task.selectionFile.set(project.layout.buildDirectory.file("testimpact/selection/$name.sel"))
             task.resultFile.set(project.layout.buildDirectory.file("testimpact/selection/$name.txt"))
         }
@@ -111,6 +122,12 @@ internal object TestTaskWiring {
                 "TestImpact records a cached full run",
                 RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture, buildTreeTaskPath),
             )
+            if (incremental) {
+                val snapshotFile = SelectionRun.snapshotFile(project, name)
+                // doFirst actions run last added first: this one asks the gate before the selection narrows the task.
+                test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline))
+                test.doLast(RecordSnapshot(selection, selectionInputs, snapshotFile, EscalationWiring.stateFile(project, name).get().asFile))
+            }
         }
     }
 
@@ -126,6 +143,25 @@ internal object TestTaskWiring {
                 providers.gradleProperty(GRADLE_PROPERTY).orNull,
                 providers.environmentVariable(ENVIRONMENT).orNull,
                 extension.mode.orNull,
+            )
+        } catch (e: IllegalArgumentException) {
+            throw InvalidUserDataException("testImpact: ${e.message}", e)
+        }
+    }
+
+    /**
+     * Whether the build selects against the last green run: the Gradle property, then the environment, then the
+     * `testImpact` block, then off.
+     *
+     * @throws InvalidUserDataException naming where an invalid value came from
+     */
+    internal fun incremental(project: Project, extension: TestImpactExtension): Boolean {
+        val providers = project.providers
+        return try {
+            IncrementalResolution.resolve(
+                providers.gradleProperty(INCREMENTAL_PROPERTY).orNull,
+                providers.environmentVariable(INCREMENTAL_ENVIRONMENT).orNull,
+                extension.incremental.orNull,
             )
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)

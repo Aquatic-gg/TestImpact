@@ -28,8 +28,12 @@ internal class FallbackCapture(
     fun facts(): FallbackFacts = FallbackFacts(RunHistory.read(historyFile.toPath()), currentToolchain())
 
     companion object {
+        /** [name] as a file name: anything but letters, digits, `-`, `_` and `.` becomes `_`. */
+        fun fileName(name: String): String =
+            name.map { if (it.isLetterOrDigit() || it == '-' || it == '_' || it == '.') it else '_' }.joinToString("")
+
         fun of(project: Project, test: Test): FallbackCapture {
-            val name = test.name.map { if (it.isLetterOrDigit() || it == '-' || it == '_' || it == '.') it else '_' }.joinToString("")
+            val name = fileName(test.name)
             val file = project.layout.buildDirectory.file("testimpact/history/$name.properties").get().asFile
             val launcher = test.javaLauncher.map { launcher ->
                 val metadata = launcher.metadata

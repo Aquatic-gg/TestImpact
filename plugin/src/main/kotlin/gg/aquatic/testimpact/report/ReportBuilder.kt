@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.gradle.TaskOutcome
+import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.select.SelectedTest
 import gg.aquatic.testimpact.select.Selection
@@ -104,6 +105,7 @@ internal object ReportBuilder {
         val unreadable = (selection as? Selection.Known)?.unreadable.orEmpty().map {
             ImpactReport.Unreadable(it.name, scrubber.scrub(it.location), scrubber.scrub(it.message))
         }
+        val incremental = outcome.incremental?.let { incremental(it, scrubber) }
         if (decision.outcome != TaskOutcome.FULL && selection is Selection.Known) {
             return ImpactReport.Task(
                 path = decision.taskPath,
@@ -113,6 +115,7 @@ internal object ReportBuilder {
                 tests = selection.tests.map { test(it, scrubber) },
                 durationMs = durationMs,
                 unreadable = unreadable,
+                incremental = incremental,
             )
         }
         val rule = ReportRules.decisionRule(decision.fullRule.orEmpty(), scrubber.scrub(decision.fullDetail.orEmpty()))
@@ -124,8 +127,18 @@ internal object ReportBuilder {
             tests = emptyList(),
             durationMs = durationMs,
             unreadable = unreadable,
+            incremental = incremental,
         )
     }
+
+    private fun incremental(outcome: IncrementalOutcome, scrubber: PathScrubber) = ImpactReport.Incremental(
+        state = outcome.state.name.lowercase(),
+        reason = outcome.reason,
+        snapshotId = outcome.snapshotId,
+        writtenAt = outcome.writtenAt,
+        changedSinceSnapshot = outcome.delta.map(scrubber::scrub),
+        gitDiffSelected = outcome.gitDiffSelected,
+    )
 
     private fun test(selected: SelectedTest, scrubber: PathScrubber): ImpactReport.Test {
         val path = selected.path

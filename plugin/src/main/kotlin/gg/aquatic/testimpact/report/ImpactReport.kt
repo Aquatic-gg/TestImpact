@@ -64,6 +64,8 @@ internal data class ImpactReport(
      * @property redMemory what the task remembers of red runs; independent of [result].
      * @property unreadable class files of the task that could not be read, sorted by name; also listed when a wide
      * change makes the run full, empty when the analysis never got that far.
+     * @property incremental how the snapshot of the last green run was used; null when `incremental` is off or the run
+     * was decided before the snapshot could matter.
      */
     data class Task(
         val path: String,
@@ -74,6 +76,24 @@ internal data class ImpactReport(
         val durationMs: Long,
         val redMemory: RedMemory = RedMemory.NONE,
         val unreadable: List<Unreadable> = emptyList(),
+        val incremental: Incremental? = null,
+    )
+
+    /**
+     * @property state used (the snapshot narrowed the selection), none (there was no snapshot) or ignored.
+     * @property reason why an ignored snapshot was not used: a stable id.
+     * @property snapshotId short id of the snapshot that was read, null when there was none.
+     * @property writtenAt when that snapshot was written.
+     * @property changedSinceSnapshot changed files that differ from the snapshot, set when [state] is used.
+     * @property gitDiffSelected test classes the full git diff alone selects, null when that selection did not run.
+     */
+    data class Incremental(
+        val state: String,
+        val reason: String?,
+        val snapshotId: String?,
+        val writtenAt: String?,
+        val changedSinceSnapshot: List<String>,
+        val gitDiffSelected: Int?,
     )
 
     /** @property location the class file or `archive!/entry`, scrubbed of absolute paths. */
