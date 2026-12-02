@@ -74,6 +74,14 @@ internal object ReportJson {
             "red" to task.redMemory.red,
         ),
         "incremental" to task.incremental?.let(::incremental),
+        "durations" to linkedMapOf(
+            "state" to task.durations.state.name.lowercase(),
+            "ordering" to task.durations.ordering,
+            "order" to task.durations.order,
+            "slowest" to task.durations.slowest.map {
+                linkedMapOf("className" to it.className, "durationMs" to it.durationMs, "result" to it.result)
+            },
+        ),
     )
 
     private fun incremental(incremental: ImpactReport.Incremental) = linkedMapOf(

@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.report.gradle
 
+import gg.aquatic.testimpact.durations.DurationFile
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
@@ -53,6 +54,14 @@ internal abstract class TestImpactReportTask : DefaultTask() {
     /** The red memory file of each Test task, by task path; the report only reads them. */
     @get:Internal
     abstract val states: MapProperty<String, RegularFile>
+
+    /** The duration file of each Test task, by task path; the report only reads them. */
+    @get:Internal
+    abstract val durationFiles: MapProperty<String, RegularFile>
+
+    /** Whether the `order` setting is on. */
+    @get:Input
+    abstract val ordering: Property<Boolean>
 
     @get:Internal
     abstract val settingsDir: DirectoryProperty
@@ -151,7 +160,8 @@ internal abstract class TestImpactReportTask : DefaultTask() {
             ignoreCase = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
         )
         val memory = states.get().mapValues { (_, file) -> RedStateFile.read(file.asFile.toPath()) }
-        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory)
+        val recorded = durationFiles.get().mapValues { (_, file) -> DurationFile.read(file.asFile.toPath()) }
+        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory, recorded, ordering.getOrElse(false))
 
         val directory = reportDir.get().asFile.toPath()
         Files.createDirectories(directory)

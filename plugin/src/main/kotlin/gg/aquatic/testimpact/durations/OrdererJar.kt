@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.durations
 
 import gg.aquatic.testimpact.gradle.internal.AtomicFile
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -14,6 +15,20 @@ import java.security.MessageDigest
 internal object OrdererJar {
     private const val RESOURCE = "gg/aquatic/testimpact/testimpact-orderer.jar"
     private const val NAME_DIGITS = 8
+    private const val NAME_PREFIX = "testimpact-orderer-"
+
+    /** Whether [file] is a copy of the jar written by [extract]. */
+    fun isOrdererJar(file: File): Boolean = file.name.startsWith(NAME_PREFIX) && file.extension == "jar"
+
+    /**
+     * The jar as a classpath entry: extracted when the classpath is read, an empty list when that fails so that the
+     * build is not stopped by it ([OrderClasses] then runs the task unordered).
+     */
+    fun entries(directory: Path): List<File> = try {
+        listOf(extract(directory).toFile())
+    } catch (_: IOException) {
+        emptyList()
+    }
 
     /**
      * @return the jar inside [directory]
@@ -24,7 +39,7 @@ internal object OrdererJar {
             ?: throw IOException("the orderer jar is missing from the plugin")
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hash = digest.joinToString("") { "%02x".format(it) }
-        val target = directory.resolve("testimpact-orderer-${hash.take(NAME_DIGITS)}.jar")
+        val target = directory.resolve("$NAME_PREFIX${hash.take(NAME_DIGITS)}.jar")
         if (Files.isRegularFile(target) && Files.size(target) == bytes.size.toLong() && Files.readAllBytes(target).contentEquals(bytes)) {
             return target
         }

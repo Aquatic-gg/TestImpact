@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.gradle.internal
 
 import gg.aquatic.testimpact.durations.OrderClasses
+import gg.aquatic.testimpact.durations.OrdererJar
 import gg.aquatic.testimpact.durations.RecordDurations
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.fallback.CachedRunRecorder
@@ -134,7 +135,10 @@ internal object TestTaskWiring {
             if (order) {
                 val orderFile = project.layout.buildDirectory.file("testimpact/order/${FallbackCapture.fileName(name)}.txt")
                 val jarDirectory = project.layout.buildDirectory.dir("testimpact/orderer")
-                test.doFirst(OrderClasses(durations, orderFile, jarDirectory, project.files(), selectionInputs))
+                // Gradle fingerprints the classpath once and does not read it again, so the jar has to be on it already.
+                // Its content is the same on every machine, so the cache key differs from a build without `order` only.
+                test.classpath += project.files(jarDirectory.map { OrdererJar.entries(it.asFile.toPath()) })
+                test.doFirst(OrderClasses(durations, orderFile, selectionInputs))
             }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)

@@ -4,23 +4,20 @@ import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.AtomicFile
 import org.gradle.api.Action
 import org.gradle.api.Task
-import org.gradle.api.file.ConfigurableFileCollection
-import org.gradle.api.file.Directory
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
 
 /**
  * Makes a Test task start the classes the last run found red first, then the fastest, using the durations recorded
- * before. It runs after the task's inputs were fingerprinted, so neither the order file nor the extra jar changes the
- * cache key. A task that has no history, or whose build already chose a Jupiter class orderer, runs as before. When
- * Gradle refuses the change the task runs unordered and the build says so once.
+ * before. The orderer jar is on the task's classpath from configuration on (see [OrdererJar]), since Gradle does not
+ * read the classpath again after it fingerprinted it; this action runs after that, so the order file and the system
+ * properties do not change the cache key. A task that has no history, or whose build already chose a Jupiter class
+ * orderer, runs as before. When the order cannot be applied the task runs unordered and the build says so once.
  */
 internal class OrderClasses(
     private val history: Provider<RegularFile>,
     private val orderFile: Provider<RegularFile>,
-    private val jarDirectory: Provider<Directory>,
-    private val ordererFiles: ConfigurableFileCollection,
     private val service: Provider<SelectionInputsService>,
 ) : Action<Task> {
     override fun execute(task: Task) {
@@ -40,8 +37,7 @@ internal class OrderClasses(
         try {
             val path = orderFile.get().asFile.toPath()
             AtomicFile.write(path, RunOrder.order(known.entries.keys.sorted(), read).joinToString("\n", postfix = "\n"))
-            ordererFiles.from(OrdererJar.extract(jarDirectory.get().asFile.toPath()))
-            test.classpath = test.classpath.plus(ordererFiles)
+            check(test.classpath.files.any { OrdererJar.isOrdererJar(it) }) { "the orderer jar is not on the test classpath" }
             test.systemProperty(UserOrderer.PROPERTY, ORDERER_CLASS)
             test.systemProperty(ORDER_FILE_PROPERTY, path.toAbsolutePath().toString())
         } catch (e: Exception) {

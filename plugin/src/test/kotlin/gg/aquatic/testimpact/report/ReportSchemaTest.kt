@@ -2,6 +2,9 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.durations.DurationEntry
+import gg.aquatic.testimpact.durations.DurationRead
+import gg.aquatic.testimpact.durations.DurationResult
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
@@ -50,6 +53,11 @@ class ReportSchemaTest {
             selectionMs = mapOf(":c:test" to 4L),
             memory = mapOf(":c:test" to red, ":f:test" to RedState.CORRUPT),
             incremental = incremental,
+            durations = mapOf(
+                ":c:test" to DurationRead.Known(2, mapOf("c.ServiceTest" to DurationEntry("c.ServiceTest", 40, DurationResult.GREEN, 2))),
+                ":f:test" to DurationRead.Damaged,
+            ),
+            ordering = true,
         )
     }
 
