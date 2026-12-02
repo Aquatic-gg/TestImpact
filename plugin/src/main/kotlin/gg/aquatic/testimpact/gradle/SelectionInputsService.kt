@@ -4,6 +4,9 @@ import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangeDetector
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.change.internal.GitRead
+import gg.aquatic.testimpact.incremental.ContentHash
+import gg.aquatic.testimpact.incremental.GreenRunListener
+import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedScanner
 import org.gradle.api.services.BuildService
@@ -53,7 +56,38 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         SeedScanner.merge(roots.map { rootEntries.get(it) })
     }
 
+    private val hashers = OncePerKey<Path, ContentHash> { top -> ContentHash(top) }
+
+    private val contents = OncePerKey<Pair<Path, String>, String> { (top, path) -> hashers.get(top).of(path) }
+
     private val selected: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private val candidates = ConcurrentHashMap<Path, SnapshotCandidate>()
+
+    private val watches = ConcurrentHashMap<Path, GreenRunListener>()
+
+    /** The top level of the repository around [dir], or [dir] itself when there is none. */
+    fun topLevel(dir: Path): Path = topLevels.get(normal(dir))
+
+    /** The [ContentHash] of [path] below [top], read once per build: a later read is for the end-of-run check, not here. */
+    fun contentHash(top: Path, path: String): String = contents.get(normal(top) to path)
+
+    /** Keeps the tree a selection measured for the run that writes [snapshotFile]; null drops an earlier one. */
+    fun offerCandidate(snapshotFile: Path, candidate: SnapshotCandidate?) {
+        val key = normal(snapshotFile)
+        if (candidate == null) candidates.remove(key) else candidates[key] = candidate
+    }
+
+    /** The tree the selection of this build measured for [snapshotFile], null when it offered none. */
+    fun candidate(snapshotFile: Path): SnapshotCandidate? = candidates[normal(snapshotFile)]
+
+    /** Keeps the listener that watches the run which may write [snapshotFile]. */
+    fun watch(snapshotFile: Path, listener: GreenRunListener) {
+        watches[normal(snapshotFile)] = listener
+    }
+
+    /** The listener of the run of this build that may write [snapshotFile], null when none started. */
+    fun watched(snapshotFile: Path): GreenRunListener? = watches[normal(snapshotFile)]
 
     /** Records that the selection task of a Test task ran in this build. */
     fun markSelected(taskPath: String) {
@@ -98,6 +132,10 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         scans.clear()
         rootScans.clear()
         selected.clear()
+        contents.clear()
+        hashers.clear()
+        candidates.clear()
+        watches.clear()
     }
 
     private fun keys(roots: List<Path>): List<String> = roots.map { normal(it).toString() }.distinct().sorted()
