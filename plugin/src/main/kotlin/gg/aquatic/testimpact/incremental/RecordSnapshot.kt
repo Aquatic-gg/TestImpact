@@ -16,7 +16,8 @@ import java.time.Instant
 
 /**
  * Runs after a Test task finished and records the tree its selection measured as verified, but only when nothing
- * doubts that: the selection gate let the selection apply, the file that was applied is the one the tree was measured
+ * doubts that: the watched run and the measured tree belong to this task (two tasks can share a snapshot file), the
+ * selection gate let the selection apply, the file that was applied is the one the tree was measured
  * for, the whole suite ended green, no red memory is owed, the filter is the one the tree was measured under, and every
  * changed file still has the content it had when the selection ran.
  *
