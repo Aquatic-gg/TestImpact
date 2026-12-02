@@ -23,6 +23,7 @@ import org.gradle.api.tasks.testing.Test
 internal object TestTaskWiring {
     private const val GRADLE_PROPERTY = "testImpact"
     private const val ENVIRONMENT = "TEST_IMPACT"
+    private const val BASE_REF_PROPERTY = "testImpact.baseRef"
     private const val TESTS_OPTION = "--tests"
 
     fun wire(
@@ -73,7 +74,7 @@ internal object TestTaskWiring {
             task.usesService(selectionInputs)
             task.classGraph.set(classGraph)
             task.selectionInputs.set(selectionInputs)
-            task.baseRef.set(extension.baseRef)
+            task.baseRef.set(baseRef(project, extension))
             task.dynamicPackages.set(extension.dynamicPackages)
             task.alwaysRun.set(extension.alwaysRun)
             task.wideChangePercent.set(extension.wideChangePercent)
@@ -130,6 +131,13 @@ internal object TestTaskWiring {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
         }
     }
+
+    /**
+     * The base ref of the build: the Gradle property `testImpact.baseRef` when it is not empty, otherwise the
+     * `testImpact` block. Lets one run measure against another base without editing the build files.
+     */
+    internal fun baseRef(project: Project, extension: TestImpactExtension): Provider<String> =
+        project.providers.gradleProperty(BASE_REF_PROPERTY).filter { it.isNotEmpty() }.orElse(extension.baseRef)
 
     /** Whether `--tests` was given for any task of the build. */
     internal fun userTests(project: Project): Boolean = project.gradle.startParameter.taskRequests.any { request ->

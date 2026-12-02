@@ -34,7 +34,7 @@ internal object ReportTasks {
             task.usesService(classGraph)
             task.selectionInputs.set(selectionInputs)
             task.usesService(selectionInputs)
-            task.baseRef.convention(extension.baseRef)
+            task.baseRef.convention(TestTaskWiring.baseRef(project, extension))
             task.dynamicPackages.set(extension.dynamicPackages)
             task.alwaysRun.set(extension.alwaysRun)
             task.wideChangePercent.set(extension.wideChangePercent)
