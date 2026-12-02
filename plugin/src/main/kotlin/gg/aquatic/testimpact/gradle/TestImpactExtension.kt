@@ -41,7 +41,8 @@ public abstract class TestImpactExtension {
      * Git ref the changes are measured against, for example `origin/main`. When absent the plugin derives it
      * from the repository. An empty value counts as not set. Otherwise at most 255 characters, no whitespace or
      * control characters, no leading `-` and no `..` at either end. On a detached HEAD only a value set here is
-     * used; without one the whole task runs.
+     * used; without one the whole task runs. The Gradle property `-PtestImpact.baseRef=<ref>` takes precedence over
+     * this value, so one run can use another base without editing the build; a commit of the branch works as well.
      */
     public abstract val baseRef: Property<String>
 

@@ -100,6 +100,51 @@ class ReportRulesFunctionalTest {
     }
 
     @Test
+    fun `the Gradle property moves the base to a commit of the branch and wins over the extension`() {
+        ImpactFixture.singleModule(projectDir, extra = "testImpact { baseRef.set(\"main\") }")
+        GitFixture.init(projectDir)
+        FallbackFixture.primeHistory(projectDir)
+        GitFixture.git(projectDir, "switch", "-q", "-c", "feature")
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        GitFixture.commitAll(projectDir, "calc")
+        val second = GitFixture.git(projectDir, "rev-parse", "HEAD").trim()
+        ImpactFixture.file(
+            projectDir, "src/main/java/app/Other.java",
+            "package app;\n\npublic class Other {\n    public String name() { return \"changed\"; }\n}\n",
+        )
+
+        report("testImpactReport")
+        assertEquals(listOf("app.CalcTest", "app.OtherTest"), testClasses())
+
+        report("testImpactReport", extra = listOf("-PtestImpact.baseRef=$second"))
+        assertEquals(second, changes(json())["baseRef"])
+        assertEquals(listOf("app.OtherTest"), testClasses())
+        assertTrue("base $second " in reportText(), reportText())
+
+        val selected = report("testImpactSelectTest", extra = listOf("-PtestImpact.baseRef=$second"))
+        assertTrue("TestImpact :test: changed 1, selected 1 of 2 test classes" in selected.output, selected.output)
+    }
+
+    @Test
+    fun `an unknown base ref from the Gradle property runs everything and names the ref`() {
+        ImpactFixture.singleModule(projectDir)
+        GitFixture.init(projectDir)
+        FallbackFixture.primeHistory(projectDir)
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+
+        report("testImpactReport", extra = listOf("-PtestImpact.baseRef=missing-ref"))
+
+        assertTrue("base ref not found: missing-ref" in reportText(), reportText())
+        assertEquals("full", task(json(), ":test")["result"])
+    }
+
+    private fun reportText(): String = Files.readString(projectDir.resolve("build/reports/testimpact/report.txt"))
+
+    @Suppress("UNCHECKED_CAST")
+    private fun testClasses(): List<String> =
+        (task(json(), ":test")["tests"] as List<Map<String, Any?>>).map { it["className"] as String }.sorted()
+
+    @Test
     fun `a change in a dynamic package reaches the test of a reflecting class`() {
         ImpactFixture.singleModule(projectDir, extra = "testImpact { dynamicPackages.add(\"com.example.plugins\") }")
         ImpactFixture.file(
