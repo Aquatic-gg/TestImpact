@@ -95,6 +95,24 @@ internal class ClassGraphCacheTest {
     }
 
     @Test
+    fun `cold, warm and plain scans give the same content key for every class and a changed file moves only its own`() {
+        prepare()
+        val plain = assertIs<ClassGraphResult.Known>(ClassGraphScanner.scan(listOf(corpus))).contents
+        val cold = assertIs<ClassGraphResult.Known>(cache(CountingParser()).scan(listOf(corpus))).contents
+        val warmParser = CountingParser()
+        val warm = assertIs<ClassGraphResult.Known>(cache(warmParser).scan(listOf(corpus))).contents
+
+        assertTrue(plain.isNotEmpty())
+        assertEquals(0, warmParser.count)
+        assertEquals(plain, cold)
+        assertEquals(plain, warm)
+
+        alterInPlace(classFiles(corpus).first())
+        val changed = assertIs<ClassGraphResult.Known>(cache(CountingParser()).scan(listOf(corpus))).contents
+        assertEquals(1, plain.keys.count { plain.getValue(it) != changed[it] })
+    }
+
+    @Test
     fun `a file larger than the cap is not written`() {
         prepare()
         val expected = ClassGraphScanner.scan(listOf(corpus))

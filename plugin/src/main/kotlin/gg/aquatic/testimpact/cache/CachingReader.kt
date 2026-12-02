@@ -33,6 +33,7 @@ internal class CachingReader(
 
     private val digest = digests()
     private val seen = HashMap<String, Seen>()
+    private var latest: ContentKey? = null
 
     override val wantsStat: Boolean get() = statPrefilter
 
@@ -43,8 +44,11 @@ internal class CachingReader(
         val facts = state.snapshot.entries[recorded.key] ?: return null
         state.facts[recorded.key] = facts
         state.stats[entry.name] = recorded
+        latest = recorded.key
         return facts
     }
+
+    override fun contentKey(): ContentKey? = latest
 
     override fun read(root: Path, bytes: ByteArray, entry: EntryStat?): ClassFacts {
         val state = state(root)
@@ -52,6 +56,7 @@ internal class CachingReader(
         val record = entry?.takeIf { bytes.size.toLong() == it.size && StatTrust.recordable(it, scanStart) }
         val facts = factsOf(state, key, bytes)
         if (record != null) state.stats[record.name] = StatEntry(record, key)
+        latest = key
         return facts
     }
 

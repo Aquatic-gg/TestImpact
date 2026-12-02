@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.graph
 
+import gg.aquatic.testimpact.cache.ContentKey
 import gg.aquatic.testimpact.graph.internal.classfile.ClassFileReader
 import java.nio.file.Path
 
@@ -17,6 +18,12 @@ internal fun interface ClassReading {
      * same result.
      */
     fun cached(root: Path, entry: EntryStat, cap: Int): ClassFacts? = null
+
+    /**
+     * The content key of the class the latest [cached] hit or [read] call returned, or null when this reading does
+     * not know it; the scanner then digests the bytes itself. Valid until the next call.
+     */
+    fun contentKey(): ContentKey? = null
 
     companion object {
         val Direct: ClassReading = ClassReading { _, bytes, _ -> ClassFileReader.read(bytes) }
