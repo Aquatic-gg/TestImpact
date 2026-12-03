@@ -4,6 +4,9 @@ import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangeDetector
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.change.internal.GitRead
+import gg.aquatic.testimpact.fallback.BuildReach
+import gg.aquatic.testimpact.fallback.LogicSources
+import gg.aquatic.testimpact.gradle.internal.BuildLogicReader
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.incremental.GreenRunListener
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
@@ -65,6 +68,18 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val contents = OncePerKey<Pair<Path, String>, String> { (top, path) -> hashers.get(top).of(path) }
 
+    private val logic = OncePerKey<Pair<Path, String>, LogicSources> { (top, rootDir) -> BuildLogicReader.read(top, rootDir) }
+
+    private val beyond = OncePerKey<Triple<Path, String, List<String?>>, Boolean> { (top, rootDir, scripts) ->
+        BuildReach.reachesBeyond(logic.get(top to rootDir), rootDir, scripts) { script ->
+            if (isFile(top, script)) scriptContent(top, null, script, false) else ""
+        }
+    }
+
+    private val logicNamed = OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
+        BuildReach.namedByLogic(logic.get(top to rootDir), path)
+    }
+
     private val selected: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val warned: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -91,6 +106,30 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         } catch (_: CharacterCodingException) {
             null
         }
+    }
+
+    /**
+     * The build logic of the build rooted at [rootDir] (repo-relative) in the worktree, read once per build. Never
+     * throws: sources that could not be read in full come without texts.
+     */
+    fun logicSources(top: Path, rootDir: String): LogicSources = logic.get(normal(top) to rootDir)
+
+    /**
+     * Whether a project script of [scripts] (repo-relative, null for one outside the repository), the build logic or
+     * a settings script of the build may get hold of another project, see [BuildReach.reachesBeyond]; decided once
+     * per build from the worktree. A script that cannot be read counts.
+     */
+    fun reachesBeyond(top: Path, rootDir: String, scripts: List<String?>): Boolean =
+        beyond.get(Triple(normal(top), rootDir, scripts))
+
+    /** Whether the build logic of the build names the data file [path], see [BuildReach.namedByLogic]. */
+    fun namedByLogic(top: Path, rootDir: String, path: String): Boolean =
+        logicNamed.get(Triple(normal(top), rootDir, path))
+
+    private fun isFile(top: Path, path: String): Boolean = try {
+        Files.isRegularFile(top.resolve(path))
+    } catch (_: InvalidPathException) {
+        true
     }
 
     private fun baseBytes(top: Path, baseRef: String?, path: String): ByteArray? =
@@ -172,6 +211,9 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         warned.clear()
         contents.clear()
         hashers.clear()
+        logicNamed.clear()
+        beyond.clear()
+        logic.clear()
         candidates.clear()
         watches.clear()
     }

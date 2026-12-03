@@ -22,9 +22,12 @@ internal object ScriptNaming {
      * @param scriptDir repo-relative directory of the script, `""` for the top level.
      * @param text the script.
      */
-    fun names(path: String, scriptDir: String, text: String): Boolean {
-        val probes = listOfNotNull(path, path.removePrefix("$scriptDir/").takeIf { scriptDir.isNotEmpty() && it != path })
-            .map { it to aboveSet(it) }
+    fun names(path: String, scriptDir: String, text: String): Boolean = names(path, listOf(scriptDir), text)
+
+    /** The same for a text that may run for a project in any of [scriptDirs], such as a convention plugin. */
+    fun names(path: String, scriptDirs: List<String>, text: String): Boolean {
+        val relative = scriptDirs.filter(String::isNotEmpty).map { path.removePrefix("$it/") }
+        val probes = (listOf(path) + relative).distinct().map { it to aboveSet(it) }
         val namings = probes.map { (probe, above) -> ResourceNaming(probe) to above }
         return LITERAL.findAll(text).any { match ->
             val literal = match.groupValues[1].ifEmpty { match.groupValues[2] }

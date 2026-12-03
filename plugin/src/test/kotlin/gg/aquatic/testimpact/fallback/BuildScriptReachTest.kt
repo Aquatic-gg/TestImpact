@@ -260,7 +260,7 @@ class BuildScriptReachTest {
     }
 
     @Test
-    fun `a task whose own or parent script reads other projects is reached by every module script`() {
+    fun `a task of a build that gets hold of other projects is reached by every module script`() {
         val reader = TaskRoots("", "core", { true }) { error("the roots are not needed") }
         assertEquals(Reach.REACHED, reach("app/build.gradle.kts", "x = 1", reader))
         assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", "allprojects { }", reader))

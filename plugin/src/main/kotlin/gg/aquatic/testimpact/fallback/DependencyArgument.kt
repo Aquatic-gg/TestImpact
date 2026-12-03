@@ -17,15 +17,26 @@ internal object DependencyArgument {
     private const val BLOCK = "dependencies"
     private const val CONFIGURE_PREFIX = "configure"
 
-    /** Characters that continue an expression on the next line, so the statement does not end there. */
-    private const val CONTINUATIONS = ".?!:=+-*&|"
+    /**
+     * Characters that continue an expression on the next line, so the statement does not end there; a `{` is the
+     * trailing block of the call.
+     */
+    private const val CONTINUATIONS = ".?!:=+-*&|{"
 
     /**
      * @param start index of `project` in [text].
      * @param argumentsFrom index right after the `(` of that call.
      */
-    fun isPlain(text: String, start: Int, argumentsFrom: Int): Boolean {
-        val end = afterClosing(text, argumentsFrom) ?: return false
+    fun isPlain(text: String, start: Int, argumentsFrom: Int): Boolean =
+        afterClosing(text, argumentsFrom)?.let { isPlainValue(text, start, it) } ?: false
+
+    /**
+     * The same for any value that stands for a project, such as a typesafe accessor `projects.core` or `rootProject`.
+     *
+     * @param start index of the first character of the value in [text].
+     * @param end index right after its last character.
+     */
+    fun isPlainValue(text: String, start: Int, end: Int): Boolean {
         var callStart = start
         var closers = 0
         var wrapped = false
@@ -97,11 +108,27 @@ internal object DependencyArgument {
             at++
         }
         while (at < text.length && (text[at] == ' ' || text[at] == '\t')) at++
-        if (at >= text.length || text[at] in ";}" || text.startsWith("//", at)) return true
-        if (text[at] != '\n' && text[at] != '\r') return false
-        while (at < text.length && text[at].isWhitespace()) at++
-        if (at >= text.length || text.startsWith("//", at) || text.startsWith("/*", at)) return true
-        return text[at] !in CONTINUATIONS
+        if (at >= text.length || text[at] in ";}") return true
+        if (text[at] != '\n' && text[at] != '\r' && !text.startsWith("//", at)) return false
+        at = afterComments(text, at) ?: return false
+        return at >= text.length || text[at] !in CONTINUATIONS
+    }
+
+    /**
+     * The first character after the whitespace and the comments from [from] on: a comment between a call and a
+     * member access on the next line does not end the statement. Null when a block comment never closes.
+     */
+    private fun afterComments(text: String, from: Int): Int? {
+        var at = from
+        while (at < text.length) {
+            at = when {
+                text[at].isWhitespace() -> at + 1
+                text.startsWith("//", at) -> text.indexOf('\n', at).let { if (it < 0) text.length else it }
+                text.startsWith("/*", at) -> text.indexOf("*/", at + 2).let { if (it < 0) return null else it + 2 }
+                else -> return at
+            }
+        }
+        return at
     }
 
     /** Whether the innermost block around [at] is a `dependencies { }` block. */

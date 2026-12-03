@@ -95,9 +95,18 @@ class FallbackRulesFunctionalTest {
         FallbackFixture.assertFull(projectDir, build("test"), "wide-change", both)
     }
 
-    private fun modules(broadIn: String? = null, platform: Boolean = false, relocatedChild: Boolean = false, scriptOfA: String = "") {
+    private fun modules(
+        broadIn: String? = null,
+        platform: Boolean = false,
+        relocatedChild: Boolean = false,
+        scriptOfA: String = "",
+        rootScript: String = "",
+        files: Map<String, String> = emptyMap(),
+    ) {
         ImpactFixture.multiModule(projectDir)
         if (scriptOfA.isNotEmpty()) appendTo("a/build.gradle.kts", "\n$scriptOfA\n")
+        if (rootScript.isNotEmpty()) appendTo("build.gradle.kts", "\n$rootScript\n")
+        files.forEach { (path, content) -> ImpactFixture.file(projectDir, path, content) }
         val settings = projectDir.resolve("settings.gradle.kts")
         if (platform) {
             Files.writeString(settings, Files.readString(settings).replace("\"e\")", "\"e\", \"p\")"))
@@ -191,16 +200,102 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
-    fun `a module script reaches a task whose script reads the model of the module`() {
-        modules(scriptOfA = "tasks.test { systemProperty(\"v\", project(\":b\").version.toString()) }")
-        appendTo("b/build.gradle.kts", "\nversion = \"2\"\n")
+    fun `a module script reaches a depended task and no other without the configuration cache`() {
+        modules(scriptOfA = "tasks.test { dependsOn(\":b:jar\") }")
+        appendTo("b/build.gradle.kts", "\ntasks.jar { manifest { attributes(\"Edited\" to \"1\") } }\n")
 
-        val result = build("test", "--continue")
+        val result = FallbackFixture.build(projectDir, "test", "--continue", configurationCache = false)
 
         assertContains(result.output, "full: build-logic")
         assertTrue(ran("a", "a.CoreTest"), result.output)
         assertTrue(ran("b", "b.UtilTest"), result.output)
+        assertTrue(ran("e", "e.UtilUserTest"), result.output)
+        assertFalse(ran("c", "c.CoreUserTest\$Inner"), result.output)
         assertFalse(ran("k", "k.CallerTest"), result.output)
+    }
+
+    private fun assertEveryTaskRan(output: String) {
+        assertTrue(ran("a", "a.CoreTest"), output)
+        assertTrue(ran("b", "b.UtilTest"), output)
+        assertTrue(ran("c", "c.CoreUserTest\$Inner"), output)
+        assertTrue(ran("k", "k.CallerTest"), output)
+        assertTrue(ran("e", "e.UtilUserTest"), output)
+    }
+
+    @Test
+    fun `a module script runs every task once the script of a project reads the model of another`() {
+        modules(scriptOfA = "tasks.test { systemProperty(\"v\", project(\":b\").version.toString()) }")
+        appendTo("e/build.gradle.kts", "\nversion = \"2\"\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertEveryTaskRan(result.output)
+    }
+
+    @Test
+    fun `a module script runs every task once the root script walks the projects for their values`() {
+        modules(rootScript = "val names = subprojects.map { it.name }")
+        appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")
+
+        val result = build("test", "--continue")
+
+        assertEveryTaskRan(result.output)
+    }
+
+    @Test
+    fun `a module script runs every task with isolated projects on`() {
+        modules()
+        appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")
+
+        val result = build("test", "--continue", "-Dorg.gradle.unsafe.isolated-projects=true")
+
+        assertFalse(result.output.contains("gg.aquatic.testimpact"), result.output)
+        assertEveryTaskRan(result.output)
+    }
+
+    private val quietPlugin = "package conv;\n\nimport org.gradle.api.Plugin;\nimport org.gradle.api.Project;\n\n" +
+        "public class Conv implements Plugin<Project> {\n    public void apply(Project target) {\n        target.getLogger().info(\"conv\");\n    }\n}\n"
+
+    private val buildLogic = mapOf(
+        "buildSrc/build.gradle.kts" to "plugins {\n    java\n}\n\ndependencies { implementation(gradleApi()) }\n",
+        "buildSrc/src/main/java/conv/Conv.java" to quietPlugin,
+        "gradle/shared.gradle.kts" to "tasks.withType<Test>().configureEach { systemProperty(\"shared\", \"1\") }\n",
+    )
+
+    @Test
+    fun `build logic that stays in its project keeps the narrowing and build logic that reads other projects ends it`() {
+        modules(rootScript = "subprojects {\n    apply(from = \"\$rootDir/gradle/shared.gradle.kts\")\n}", files = buildLogic)
+        appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")
+
+        val narrowed = build("test", "--continue")
+
+        assertContains(narrowed.output, "full: build-logic")
+        assertTrue(ran("b", "b.UtilTest"), narrowed.output)
+        assertTrue(ran("e", "e.UtilUserTest"), narrowed.output)
+        assertFalse(ran("a", "a.CoreTest"), narrowed.output)
+        assertFalse(ran("k", "k.CallerTest"), narrowed.output)
+
+        ImpactFixture.file(
+            projectDir, "buildSrc/src/main/java/conv/Conv.java",
+            quietPlugin.replace("target.getLogger().info(\"conv\");", "target.getLogger().info(\"conv \" + target.getRootProject().getAllprojects().size());"),
+        )
+        GitFixture.commitAll(projectDir, "a convention plugin that reads every project")
+        appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"again\", \"1\") }\n")
+
+        val wide = build("test", "--continue")
+
+        assertEveryTaskRan(wide.output)
+    }
+
+    @Test
+    fun `a module script runs every task once a script applies one from outside the build logic`() {
+        modules(scriptOfA = "apply(from = \"local.gradle.kts\")", files = mapOf("a/local.gradle.kts" to "version = \"1\"\n"))
+        appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")
+
+        val result = build("test", "--continue")
+
+        assertEveryTaskRan(result.output)
     }
 
     @Test
@@ -253,6 +348,27 @@ class FallbackRulesFunctionalTest {
             extra = "tasks.processResources { from(\"src/main/templates\") }",
             files = mapOf("src/main/templates/greeting.txt" to "one\n"),
         )
+        ImpactFixture.file(projectDir, "src/main/templates/greeting.txt", "two\n")
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that an applied script copies runs everything`() {
+        project(
+            extra = "apply(from = \"gradle/templates.gradle.kts\")",
+            files = mapOf(
+                "gradle/templates.gradle.kts" to
+                    "tasks.named<Copy>(\"processResources\") { from(layout.projectDirectory.dir(\"src\").dir(\"main\").dir(\"templates\")) }\n",
+                "src/main/templates/greeting.txt" to "one\n",
+                "src/main/notes/plain.txt" to "one\n",
+            ),
+        )
+        ImpactFixture.file(projectDir, "src/main/notes/plain.txt", "two\n")
+        val unnamed = build("test")
+        assertFalse(unnamed.output.contains("full:"), unnamed.output)
+
+        GitFixture.commitAll(projectDir, "notes")
         ImpactFixture.file(projectDir, "src/main/templates/greeting.txt", "two\n")
 
         FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)

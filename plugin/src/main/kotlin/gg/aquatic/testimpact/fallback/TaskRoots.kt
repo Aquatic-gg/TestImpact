@@ -6,9 +6,9 @@ package gg.aquatic.testimpact.fallback
  *
  * @property rootDir the settings directory of the build; a script directly in it, or outside it, is never a module script.
  * @property projectDir the directory of the project that owns the task.
- * @param readsEveryModule whether the script of the task's project or of a project above it may read the model of
- * another project ([BuildScriptReach.readsOtherProjects], an unreadable script counts): then every module script
- * reaches the task. Asked once, before the roots.
+ * @param readsEveryModule whether a project script or the build logic of the build may get hold of another project
+ * ([BuildReach.reachesBeyond], an unreadable text counts): then every module script reaches the task. Asked once,
+ * before the roots.
  * @param roots the source, resource and class-output roots of the task and the directories of the projects it reads,
  * inherits from or whose tasks it depends on: the places a change can reach it from. Asked once, on the first
  * [reachedBy] that [readsEveryModule] does not answer; null when they could not be resolved.
