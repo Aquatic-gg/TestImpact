@@ -16,6 +16,7 @@ import java.nio.file.Path
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -220,6 +221,22 @@ class RecordSnapshotTest {
         assertEquals(mergeBase, record.commit)
         assertEquals(emptyList(), record.snapshot.entries)
         assertEquals("2026-12-02T10:00:00Z", record.snapshot.writtenAt)
+    }
+
+    @kotlin.test.Test
+    fun `the baseline is stored under the repository of the task project, not of the settings directory`() {
+        val outer = "b".repeat(64)
+        arrange(unchanged = true)
+        inputs.get().repoIdOf = { dir -> if (dir.normalize() == tree.normalize()) repoId else outer }
+        inputs.get().cleanHeadOf = { mergeBase }
+
+        assertNull(promote())
+        assertNull(action().publish(testTask(), publishedAt))
+
+        assertEquals(repoId, inputs.get().repoId(tree))
+        assertEquals(outer, inputs.get().repoId(settings))
+        assertIs<BaselineRead.Found>(published())
+        assertIs<BaselineRead.Missing>(BaselineStore.read(baselineDir, outer, build, ":test", mergeBase))
     }
 
     @kotlin.test.Test

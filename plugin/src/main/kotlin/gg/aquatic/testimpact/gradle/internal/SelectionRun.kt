@@ -215,7 +215,7 @@ internal class SelectionRun private constructor(
         }
         val hasMarker = own.history != null
         if (!BaselinePrecedence.consults(hasMarker, localUsable)) return null
-        val repoId = inputs.repoId(settingsDir.toPath())
+        val repoId = inputs.repoId(candidate.top)
         val build = BuildIdentity.of(candidate.top, settingsDir.toPath(), buildTreePath)
         val commit = tree.mergeBase
         val read = if (repoId == null || !BaselineFile.isCommit(commit)) {
