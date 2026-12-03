@@ -195,6 +195,16 @@ internal object SeedFactsReader {
                 }
             }
         }
+        pool.forEachOfTag(ConstantPool.FIELD_REF) { index ->
+            val owner = pool.className(pool.memberClassIndex(index))
+            if (owner != null) {
+                val name = pool.nameAndTypeName(pool.memberNameAndTypeIndex(index))
+                if (NondeterministicApis.classifyField(owner, name) != 0) {
+                    groups = groups or NondeterministicApis.RANDOM
+                    first.putIfAbsent(NondeterministicApis.RANDOM, "$owner.$name")
+                }
+            }
+        }
         pool.forEachOfTag(ConstantPool.METHOD_REF, visit)
         pool.forEachOfTag(ConstantPool.INTERFACE_METHOD_REF, visit)
         val timeBits = NondeterministicApis.DURATION or NondeterministicApis.CLOCK

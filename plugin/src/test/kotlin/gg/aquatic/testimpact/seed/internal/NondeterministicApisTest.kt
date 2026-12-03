@@ -65,6 +65,26 @@ class NondeterministicApisTest {
     }
 
     @Test
+    fun `random helpers without a Random argument are the random group`() {
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.Collections", "shuffle", "(Ljava/util/List;)V"))
+        assertEquals(0, group("java.util.Collections", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.collections.CollectionsKt", "random", "(Ljava/util/Collection;)Ljava/lang/Object;"))
+        assertEquals(0, group("kotlin.collections.CollectionsKt", "random", "(Ljava/util/Collection;Lkotlin/random/Random;)Ljava/lang/Object;"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.collections.CollectionsKt", "shuffled", "(Ljava/lang/Iterable;)Ljava/util/List;"))
+        assertEquals(0, group("kotlin.collections.CollectionsKt", "shuffled", "(Ljava/lang/Iterable;Ljava/util/Random;)Ljava/util/List;"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.ranges.RangesKt", "random", "(Lkotlin/ranges/IntRange;)I"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.text.StringsKt", "random", "(Ljava/lang/CharSequence;)C"))
+        assertEquals(0, group("kotlin.collections.CollectionsKt", "first", "(Ljava/util/List;)Ljava/lang/Object;"))
+    }
+
+    @Test
+    fun `a read of Random Default is the random group and no other field is`() {
+        assertEquals(NondeterministicApis.RANDOM, NondeterministicApis.classifyField("kotlin.random.Random", "Default"))
+        assertEquals(0, NondeterministicApis.classifyField("kotlin.random.Random", "Companion"))
+        assertEquals(0, NondeterministicApis.classifyField("java.lang.System", "out"))
+    }
+
+    @Test
     fun `sockets and http clients are the network group`() {
         assertEquals(NondeterministicApis.NETWORK, group("java.net.Socket", "connect"))
         assertEquals(NondeterministicApis.NETWORK, group("java.net.http.HttpClient", "send"))

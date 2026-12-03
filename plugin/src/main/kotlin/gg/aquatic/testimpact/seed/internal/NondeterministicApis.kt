@@ -35,7 +35,12 @@ internal object NondeterministicApis {
     private const val KOTLIN_RANDOM = "kotlin.random.Random"
     private const val KOTLIN_RANDOM_FUNCTIONS = "kotlin.random.RandomKt"
     private const val KOTLIN_TIME_SOURCE = "kotlin.time.TimeSource"
-    private const val UUID = "java.util.UUID"
+    private const val COLLECTIONS = "java.util.Collections"
+    private const val SHUFFLE_LIST = "(Ljava/util/List;)V"
+    private const val KOTLIN_COLLECTIONS = "kotlin.collections."
+    private val randomHelperOwners = setOf("kotlin.ranges.RangesKt", "kotlin.text.StringsKt", "kotlin.sequences.SequencesKt")
+    private val randomHelpers = setOf("random", "randomOrNull", "shuffled", "shuffle")
+    private const val UUID ="java.util.UUID"
     private const val NIO_CHANNELS = "java.nio.channels."
     private val channelSuffixes = listOf("SocketChannel", "DatagramChannel")
     private val networkPrefixes = listOf("java.net.", "javax.net.", "okhttp3.", "io.ktor.client.", "org.apache.http")
@@ -59,6 +64,13 @@ internal object NondeterministicApis {
     /** The bit of a group name, or 0. */
     fun bitOf(group: String): Int = names.firstOrNull { it.second == group }?.first ?: 0
 
+    /** The group of a read of a static field, 0 for an ordinary one: the shared unseeded `Random.Default`. */
+    fun classifyField(owner: String, name: String): Int =
+        if (owner == KOTLIN_RANDOM && name == "Default") RANDOM else 0
+
+    private fun takesRandom(descriptor: String): Boolean =
+        descriptor.contains("Lkotlin/random/Random;") || descriptor.contains("Ljava/util/Random;")
+
     /** The groups of one call as bits, plus [SEEDED] for a random source built from a seed; 0 for an ordinary call. */
     fun classify(owner: String, name: String, descriptor: String): Int = when {
         owner == SYSTEM -> when (name) {
@@ -75,6 +87,8 @@ internal object NondeterministicApis {
         owner == KOTLIN_RANDOM_FUNCTIONS -> if (name == "Random") SEEDED else 0
         owner.startsWith(KOTLIN_RANDOM) -> if (owner.length == KOTLIN_RANDOM.length) 0 else RANDOM
         owner.startsWith(KOTLIN_TIME_SOURCE) -> DURATION
+        owner == COLLECTIONS -> if (name == "shuffle" && descriptor == SHUFFLE_LIST) RANDOM else 0
+        owner in randomHelperOwners || (owner.startsWith(KOTLIN_COLLECTIONS) && owner.endsWith("Kt")) -> if (name in randomHelpers && !takesRandom(descriptor)) RANDOM else 0
         owner == UUID -> if (name == "randomUUID") RANDOM else 0
         owner == CALENDAR -> if (name == "getInstance") CLOCK else 0
         owner in clockConstructors -> if (name == CONSTRUCTOR && descriptor == NO_ARGUMENTS) CLOCK else 0

@@ -7,6 +7,10 @@ import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
 import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
+import gg.aquatic.testimpact.seed.fixture.random.RandomDefaultArgument
+import gg.aquatic.testimpact.seed.fixture.random.RandomListHelper
+import gg.aquatic.testimpact.seed.fixture.random.RandomShuffle
+import gg.aquatic.testimpact.seed.fixture.random.SeededRandom
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.test.Test
@@ -402,6 +406,23 @@ class SeedFactsReaderTest {
     private fun compiled(type: Class<*>): SeedFacts {
         val bytes = assertNotNull(type.getResourceAsStream("${type.simpleName}.class")).use { it.readBytes() }
         return SeedFactsReader.read(bytes)
+    }
+
+    @Test
+    fun `a Random Default default argument, list random and shuffle are random`() {
+        val defaultArgument = compiled(RandomDefaultArgument::class.java)
+        assertEquals(NondeterministicApis.RANDOM, defaultArgument.nondeterministic and NondeterministicApis.RANDOM)
+        assertEquals(
+            NondeterministicCall(NondeterministicApis.RANDOM, "kotlin.random.Random.Default"),
+            defaultArgument.nondeterministicCalls.single { it.group == NondeterministicApis.RANDOM },
+        )
+        assertEquals(NondeterministicApis.RANDOM, compiled(RandomListHelper::class.java).nondeterministic)
+        assertEquals(NondeterministicApis.RANDOM, compiled(RandomShuffle::class.java).nondeterministic)
+    }
+
+    @Test
+    fun `a seeded Random only is not random`() {
+        assertEquals(0, compiled(SeededRandom::class.java).nondeterministic)
     }
 
     @Test
