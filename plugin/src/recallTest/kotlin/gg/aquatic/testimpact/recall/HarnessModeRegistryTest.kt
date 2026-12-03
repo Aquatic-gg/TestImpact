@@ -121,14 +121,14 @@ class HarnessModeRegistryTest {
     }
 
     @Test
-    fun `a file whose constants all sit below the clocked edit is not picked and another file is`() {
+    fun `constants exist but every planned one sits below the clocked edit so another file is picked`() {
         val directory = Files.createTempDirectory("recall-registry")
         try {
             val annotated = directory.resolve("a/src/main/kotlin/Annotated.kt")
             val plain = directory.resolve("b/src/main/kotlin/Plain.kt")
             Files.createDirectories(annotated.parent)
             Files.createDirectories(plain.parent)
-            Files.writeString(annotated, "object Annotated {\n    fun f() = 1\n\n    @PublishedApi internal const val X = 1\n}\n")
+            Files.writeString(annotated, "object Annotated {\n    const val A = 1\n\n    @PublishedApi internal const val X = 2\n}\n")
             Files.writeString(plain, "object Plain {\n    const val LIMIT = 5\n\n    fun f() = 1\n}\n")
             val planned = listOf(
                 Mutant(MutantKind.CHANGE_CONSTANT, "a/src/main/kotlin/Annotated.kt", 4),
