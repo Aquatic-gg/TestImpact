@@ -59,8 +59,10 @@ internal class SelectionRun private constructor(
     private val sourceRoots: FileCollection,
     /** Class directories to source roots per source set; the ones the task runs against are picked at execution. */
     private val ownSourceSets: Provider<List<Pair<Set<File>, Set<File>>>>,
-    /** Project directories the runtime class paths resolve; absent when the resolution failed. */
-    private val moduleDirectories: Provider<List<File>>,
+    /** Per source set, the project directories its runtime class path reads or inherits from, each resolved lazily. */
+    private val moduleDirectories: Provider<List<SetProjects>>,
+    /** The directories of the projects above the task's project, the root excluded. */
+    private val ancestorDirectories: List<File>,
     private val resourceRoots: FileCollection,
     private val fallback: FallbackCapture,
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
@@ -69,6 +71,12 @@ internal class SelectionRun private constructor(
 ) {
 
     val taskPath: String get() = capture.taskPath
+
+    /**
+     * The class directories of one source set and the project directories its runtime class path reads or inherits
+     * from, absent when they could not be resolved. A configuration cache value: the provider is stored resolved.
+     */
+    internal class SetProjects(val classesDirs: Set<File>, val projectDirs: Provider<List<File>>)
 
     /**
      * Never throws an [Exception]: a failure becomes an `analysis-error` decision that carries it in
@@ -127,7 +135,7 @@ internal class SelectionRun private constructor(
         val candidate = (detection as? ChangeDetection.Known)
             ?.takeIf { SelectionMode.INCREMENTAL in SelectionMode.of(mode, settings.incremental) }
             ?.let { candidate(it, settings, filterFingerprint, input.testRoots + input.otherRoots, inputs) }
-        val reach = reachOf(settings, inputs, input.testRoots + input.otherRoots, resources)
+        val reach = reachOf(settings, inputs, input.testRoots + input.otherRoots, resources, onPath)
         FallbackRules.beforeSelection(detection, fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return SelectionOutcome(
@@ -213,6 +221,7 @@ internal class SelectionRun private constructor(
         inputs: SelectionInputsService,
         classRoots: List<Path>,
         resources: List<Path>,
+        onPath: Set<File>,
     ): TaskReach {
         val dataFiles = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
         if (settings.isBroad(FullRunRule.BUILD_LOGIC)) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
@@ -221,11 +230,13 @@ internal class SelectionRun private constructor(
         val rootDir = paths.relativize(settingsDir.toPath())
         val projectRel = paths.relativize(projectDir.toPath())
         if (rootDir == null || projectRel == null) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
-        val modules = moduleDirectories.orNull
-            ?: return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
-        val roots = (sourceRoots.files.map(File::toPath) + resources + classRoots + modules.map(File::toPath))
-            .mapNotNull(paths::relativize)
-        val task = TaskRoots(rootDir, projectRel, roots)
+        // The class paths behind the project directories are resolved only once a module script asks for its reach.
+        val task = TaskRoots(rootDir, projectRel) {
+            modulesOnPath(moduleDirectories.get(), onPath)?.let { modules ->
+                (sourceRoots.files.map(File::toPath) + resources + classRoots + (ancestorDirectories + modules).map(File::toPath))
+                    .mapNotNull(paths::relativize)
+            }
+        }
         return TaskReach(dataFiles) { path, base ->
             if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
                 BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT
@@ -277,7 +288,11 @@ internal class SelectionRun private constructor(
             val own = project.providers.provider {
                 sourceSets?.map { it.output.classesDirs.files to sources(it) }.orEmpty()
             }
-            val modules = project.providers.provider { moduleDirectories(project, sourceSets) }
+            val modules = project.providers.provider {
+                sourceSets?.map { set ->
+                    SetProjects(set.output.classesDirs.files, project.providers.provider { moduleDirectories(project, set) })
+                }.orEmpty()
+            }
             return SelectionRun(
                 capture,
                 project.projectDir,
@@ -285,6 +300,7 @@ internal class SelectionRun private constructor(
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::sources).orEmpty() }),
                 own,
                 modules,
+                ancestorDirectories(project),
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),
@@ -301,23 +317,40 @@ internal class SelectionRun private constructor(
             sets.filter { (classes, _) -> classes.any { it in onPath } }.flatMap { it.second }
 
         /**
-         * The directories of the projects of this build that the runtime class paths of the source sets resolve, also
-         * those with no source or class output of their own (a platform, an aggregator of `api` dependencies). Absent
-         * when the resolution fails: the caller then keeps the full run.
+         * The project directories of the source sets whose class output the task runs against, see
+         * [moduleDirectories]; absent when one of them could not be resolved.
          */
-        private fun moduleDirectories(project: Project, sourceSets: SourceSetContainer?): List<File>? {
+        internal fun modulesOnPath(sets: List<SetProjects>, onPath: Set<File>): List<File>? {
+            val directories = LinkedHashSet<File>()
+            for (set in sets) {
+                if (set.classesDirs.none { it in onPath }) continue
+                directories += set.projectDirs.orNull ?: return null
+            }
+            return directories.toList()
+        }
+
+        /**
+         * The directories of the projects of this build that the runtime class path of [set] resolves, also those with
+         * no source or class output of their own (a platform, an aggregator of `api` dependencies), and of every project
+         * above each of those, short of the root: a child inherits the extra properties and the `gradle.properties` of
+         * its parents without naming them, wherever its directory lies. Absent when the resolution fails, also for a
+         * project of an included build: the caller then keeps the full run. Read at execution only for a source set on
+         * the task's path and only when a module script is in the diff; with the configuration cache, once when the
+         * entry is stored. No file is read: a listing that a task produces must not be read before that task ran.
+         */
+        private fun moduleDirectories(project: Project, set: SourceSet): List<File>? {
             try {
+                val configuration = project.configurations.findByName(set.runtimeClasspathConfigurationName) ?: return emptyList()
+                if (!configuration.isCanBeResolved) return emptyList()
+                val result = configuration.incoming.resolutionResult
+                val own = (result.root.id as? ProjectComponentIdentifier)?.build?.buildPath ?: return null
                 val directories = LinkedHashSet<File>()
-                for (set in sourceSets ?: return emptyList()) {
-                    val configuration = project.configurations.findByName(set.runtimeClasspathConfigurationName) ?: continue
-                    if (!configuration.isCanBeResolved) continue
-                    val result = configuration.incoming.resolutionResult
-                    val own = (result.root.id as? ProjectComponentIdentifier)?.build?.buildPath ?: return null
-                    for (component in result.allComponents) {
-                        val id = component.id as? ProjectComponentIdentifier ?: continue
-                        if (id.build.buildPath != own) return null
-                        directories += project.rootProject.findProject(id.projectPath)?.projectDir ?: return null
-                    }
+                for (component in result.allComponents) {
+                    val id = component.id as? ProjectComponentIdentifier ?: continue
+                    if (id.build.buildPath != own) return null
+                    val resolved = project.rootProject.findProject(id.projectPath) ?: return null
+                    directories += resolved.projectDir
+                    directories += ancestorDirectories(resolved)
                 }
                 return directories.toList()
             } catch (e: Exception) {
@@ -325,6 +358,10 @@ internal class SelectionRun private constructor(
                 return null
             }
         }
+
+        /** The directories of the projects above [project], the root excluded. */
+        private fun ancestorDirectories(project: Project): List<File> =
+            generateSequence(project.parent) { it.parent }.filter { it.parent != null }.map { it.projectDir }.toList()
 
         private fun sources(sourceSet: SourceSet): Set<File> {
             val kotlin = (sourceSet as ExtensionAware).extensions.findByName(KOTLIN_SOURCES) as? SourceDirectorySet

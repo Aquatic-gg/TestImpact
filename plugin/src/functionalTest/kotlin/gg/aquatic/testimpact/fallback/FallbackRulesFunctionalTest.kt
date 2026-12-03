@@ -95,20 +95,36 @@ class FallbackRulesFunctionalTest {
         FallbackFixture.assertFull(projectDir, build("test"), "wide-change", both)
     }
 
-    private fun modules(broadIn: String? = null, platform: Boolean = false) {
+    private fun modules(broadIn: String? = null, platform: Boolean = false, relocatedChild: Boolean = false) {
         ImpactFixture.multiModule(projectDir)
+        val settings = projectDir.resolve("settings.gradle.kts")
         if (platform) {
-            val settings = projectDir.resolve("settings.gradle.kts")
             Files.writeString(settings, Files.readString(settings).replace("\"e\")", "\"e\", \"p\")"))
             ImpactFixture.file(projectDir, "p/build.gradle.kts", "plugins {\n    `java-platform`\n}\n")
             appendTo("c/build.gradle.kts", "\ndependencies { implementation(platform(project(\":p\"))) }\n")
+        }
+        if (relocatedChild) {
+            // :b:child lives outside b/ and reads a value that b/build.gradle.kts sets; the implicit lookup through
+            // findProperty is deprecated in Gradle 9, the explicit parent read reaches the same value.
+            appendTo("settings.gradle.kts", "include(\"b:child\")\nproject(\":b:child\").projectDir = file(\"relocated/child\")\n")
+            appendTo("b/build.gradle.kts", "\nextra[\"flag\"] = \"1\"\n")
+            ImpactFixture.file(
+                projectDir, "relocated/child/build.gradle.kts",
+                Files.readString(projectDir.resolve("a/build.gradle.kts")) +
+                    "\ntasks.test { systemProperty(\"flag\", project.parent?.extra?.get(\"flag\").toString()) }\n",
+            )
+            ImpactFixture.file(
+                projectDir, "relocated/child/src/test/java/child/ChildTest.java",
+                "package child;\n\nimport org.junit.jupiter.api.Test;\n\nclass ChildTest {\n    @Test\n    void runs() { System.getProperty(\"flag\"); }\n}\n",
+            )
         }
         if (broadIn != null) {
             val script = projectDir.resolve("$broadIn/build.gradle.kts")
             Files.writeString(script, Files.readString(script) + "\ntestImpact { broadRules.add(\"build-logic\") }\n")
         }
         GitFixture.init(projectDir)
-        listOf("a", "b", "c", "k", "e").forEach { FallbackFixture.primeHistory(projectDir, it) }
+        val primed = listOf("a", "b", "c", "k", "e") + listOfNotNull("relocated/child".takeIf { relocatedChild })
+        primed.forEach { FallbackFixture.primeHistory(projectDir, it) }
     }
 
     private fun appendTo(path: String, text: String) {
@@ -130,6 +146,20 @@ class FallbackRulesFunctionalTest {
         assertTrue(ran("e", "e.UtilUserTest"), result.output)
         assertFalse(ran("a", "a.CoreTest"), result.output)
         assertFalse(ran("c", "c.CoreUserTest\$Inner"), result.output)
+        assertFalse(ran("k", "k.CallerTest"), result.output)
+    }
+
+    @Test
+    fun `a module script reaches a child project that lies outside the module directory`() {
+        modules(relocatedChild = true)
+        appendTo("b/build.gradle.kts", "\nextra[\"flag\"] = \"2\"\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertTrue(ran("relocated/child", "child.ChildTest"), result.output)
+        assertTrue(ran("b", "b.UtilTest"), result.output)
+        assertFalse(ran("a", "a.CoreTest"), result.output)
         assertFalse(ran("k", "k.CallerTest"), result.output)
     }
 

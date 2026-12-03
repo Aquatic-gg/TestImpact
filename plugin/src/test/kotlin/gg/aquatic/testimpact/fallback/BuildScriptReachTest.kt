@@ -67,6 +67,72 @@ class BuildScriptReachTest {
         assertEquals(Reach.NOT_REACHED, reach("app/build.gradle", "dependencies {\n    api project(':api')\n    testImplementation project(':b')\n}"))
     }
 
+    private fun assertPlain(script: String, path: String = "app/build.gradle.kts") =
+        assertEquals(Reach.NOT_REACHED, reach(path, script), script)
+
+    @Test
+    fun `a project wrapped in platform, enforced platform or test fixtures is a plain dependency`() {
+        assertPlain("dependencies {\n    implementation(platform(project(\":bom\")))\n}")
+        assertPlain("dependencies {\n    api(enforcedPlatform(project(\":bom\")))\n}")
+        assertPlain("dependencies {\n    testImplementation(testFixtures(project(\":api\")))\n}")
+        assertPlain("dependencies {\n    implementation platform(project(':bom'))\n}", "app/build.gradle")
+    }
+
+    @Test
+    fun `a dependency in a source set dependencies block, over lines or by a string name is plain`() {
+        assertPlain("kotlin {\n    sourceSets {\n        commonMain.dependencies {\n            implementation(project(\":api\"))\n        }\n    }\n}")
+        assertPlain("dependencies {\n    implementation(\n        project(\":api\")\n    )\n    api(project(\":b\")) // shared\n}")
+        assertPlain("dependencies {\n    \"kspJvm\"(project(\":processor\"))\n}")
+        assertPlain("dependencies { ksp(project(\":processor\")); testCompileOnly(project(\":b\")) }")
+    }
+
+    @Test
+    fun `a project passed to a function of the script is a cross project access`() {
+        assertCross("dependencies {\n    configureX(project(\":x\"))\n}")
+        assertCross("dependencies {\n    configureApi(project(\":x\"))\n}")
+        assertCross("fun testApi(p: Any) { }\ndependencies {\n    testApi(project(\":x\"))\n}")
+        assertCross("val testApi = { p: Any -> }\ndependencies {\n    testApi(project(\":x\"))\n}")
+    }
+
+    @Test
+    fun `a lazily kept project is a cross project access`() {
+        assertCross("val p by lazy { project(\":x\") }")
+        assertCross("dependencies {\n    val p by lazy { project(\":x\") }\n}")
+    }
+
+    @Test
+    fun `a project in an elvis or an if branch is a cross project access`() {
+        assertCross("dependencies {\n    implementation(x ?: project(\":y\"))\n}")
+        assertCross("val p = x ?: project(\":y\")")
+        assertCross("dependencies {\n    implementation(if (c) project(\":a\") else project(\":b\"))\n}")
+        assertCross("dependencies {\n    if (c) project(\":a\") else null\n}")
+    }
+
+    @Test
+    fun `a project given to a scope function is a cross project access`() {
+        for (scope in listOf("with", "run", "apply", "also", "let", "configure")) {
+            assertCross("dependencies {\n    $scope(project(\":x\")) { }\n}")
+        }
+        assertCross("dependencies {\n    implementation(project(\":x\").let { it })\n}")
+        assertCross("dependencies {\n    implementation(project(\":x\")).also { }\n}")
+    }
+
+    @Test
+    fun `a dependency on a project outside a dependencies block is a cross project access`() {
+        assertCross("implementation(project(\":x\"))")
+        assertCross("dependencies {\n    constraints {\n        implementation(project(\":x\"))\n    }\n}")
+        assertCross("tasks.test {\n    implementation(project(\":x\"))\n}")
+    }
+
+    @Test
+    fun `a dependency on a project with a block or a continued expression is a cross project access`() {
+        assertCross("dependencies {\n    implementation(project(\":x\")) { isTransitive = false }\n}")
+        assertCross("dependencies {\n    implementation(project(\":x\"))\n        .because(\"y\")\n}")
+        assertCross("dependencies {\n    implementation(project(\":x\"), project(\":y\"))\n}")
+        assertCross("dependencies {\n    foo.implementation(project(\":x\"))\n}")
+        assertCross("dependencies {\n    implementation(platform(platform(project(\":x\"))))\n}")
+    }
+
     private fun assertCross(script: String) = assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", script), script)
 
     @Test
@@ -118,6 +184,30 @@ class BuildScriptReachTest {
             Reach.NOT_REACHED,
             reach("app/build.gradle.kts", "val myallprojects = 1\nval sgradle = 2\nval parentheses = 3\nval childProjectsX = 4"),
         )
+    }
+
+    @Test
+    fun `the roots are asked once and only for a module script that may narrow`() {
+        var asked = 0
+        val lazy = TaskRoots("", "core") { asked++; listOf("core/build/classes") }
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", "allprojects { }", lazy))
+        assertEquals(Reach.NOT_A_MODULE_SCRIPT, reach("build.gradle.kts", "x = 1", lazy))
+        assertEquals(0, asked)
+        assertEquals(Reach.NOT_REACHED, reach("app/build.gradle.kts", "x = 1", lazy))
+        assertEquals(Reach.REACHED, reach("core/build.gradle.kts", "x = 1", lazy))
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `unresolved roots keep the script wide`() {
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", "x = 1", TaskRoots("", "core") { null }))
+    }
+
+    @Test
+    fun `a parent module directory among the roots reaches a child that lies elsewhere`() {
+        val child = TaskRoots("", "relocated/child", listOf("relocated/child/src/test/java", "modules/parent"))
+        assertEquals(Reach.REACHED, reach("modules/parent/build.gradle.kts", "extra[\"flag\"] = \"1\"", child))
+        assertEquals(Reach.REACHED, reach("modules/parent/gradle.properties", "flag=1", child))
     }
 
     @Test

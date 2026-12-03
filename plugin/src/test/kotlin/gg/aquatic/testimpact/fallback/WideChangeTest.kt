@@ -50,6 +50,18 @@ class WideChangeTest {
     }
 
     @Test
+    fun `a package or resource folder named src does not split its module`() {
+        fun source(path: String, className: String) =
+            ChangedFile(ChangeStatus.MODIFIED, null, FileSnapshot(path, FileKind.SOURCE, classes = listOf(className)))
+        fun resource(path: String, resourcePath: String) =
+            ChangedFile(ChangeStatus.MODIFIED, null, FileSnapshot(path, FileKind.RESOURCE, resourcePath = resourcePath))
+        assertEquals(1, WideChange.modules(listOf(source("a/src/main/kotlin/src/util/X.kt", "src.util.X"), source("a/src/main/kotlin/Y.kt", "Y"))))
+        assertEquals(1, WideChange.modules(listOf(source("a/src/main/java/src/A.java", "src.A"), source("a/src/test/java/a/B.java", "a.B"))))
+        assertEquals(1, WideChange.modules(listOf(resource("a/src/main/resources/src/x/r.txt", "src/x/r.txt"), source("a/src/main/java/A.java", "A"))))
+        assertEquals(2, WideChange.modules(listOf(source("a/src/main/kotlin/src/util/X.kt", "src.util.X"), source("b/src/main/kotlin/Y.kt", "Y"))))
+    }
+
+    @Test
     fun `a module nested under a src folder is its own module`() {
         fun source(path: String) = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot(path, FileKind.SOURCE), FileSnapshot(path, FileKind.SOURCE))
         assertEquals(2, WideChange.modules(listOf(source("a/src/main/java/A.java"), source("a/src/b/src/main/java/B.java"))))

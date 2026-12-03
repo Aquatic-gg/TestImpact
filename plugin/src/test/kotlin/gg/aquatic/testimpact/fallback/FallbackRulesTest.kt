@@ -260,6 +260,20 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `json in a module nested under src or in a multiplatform main set stays unknown`() {
+        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        for (path in listOf(
+            "src/gen/src/main/api.json", "m/src/gen/src/main/data/x.csv", "m/src/commonMain/graphql/schema.json",
+            "m/src/jvmMain/data/x.json", "m/src/main/x/src/test/y.json",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+        for (path in listOf("src/gen/src/test/api.json", "m/src/commonTest/data/x.json")) {
+            assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
+        }
+    }
+
+    @Test
     fun `without data narrowing a data file in a source tree is unknown`() {
         val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT, dataFiles = false)
         assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file("m/src/test/data/x.json", FileKind.OTHER))?.rule)

@@ -6,11 +6,17 @@ package gg.aquatic.testimpact.fallback
  *
  * @property rootDir the settings directory of the build; a script directly in it, or outside it, is never a module script.
  * @property projectDir the directory of the project that owns the task.
- * @property roots the source, resource and class-output roots of the task: the places a change can reach it from.
+ * @param roots the source, resource and class-output roots of the task and the directories of the projects it reads or
+ * inherits from: the places a change can reach it from. Asked once, on the first [reachedBy]; null when they could not
+ * be resolved.
  */
-internal class TaskRoots(val rootDir: String, val projectDir: String, val roots: List<String>) {
+internal class TaskRoots(val rootDir: String, val projectDir: String, roots: () -> List<String>?) {
 
-    /** Whether the task lives in, or reads from, something below [directory]. */
-    fun reachedBy(directory: String): Boolean =
-        (roots + projectDir).any { it == directory || it.startsWith("$directory/") }
+    constructor(rootDir: String, projectDir: String, roots: List<String>) : this(rootDir, projectDir, { roots })
+
+    private val known: List<String>? by lazy(roots)
+
+    /** Whether the task lives in, or reads from, something below [directory]; null when the roots are unknown. */
+    fun reachedBy(directory: String): Boolean? =
+        known?.let { roots -> (roots + projectDir).any { it == directory || it.startsWith("$directory/") } }
 }
