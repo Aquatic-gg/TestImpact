@@ -417,20 +417,24 @@ class RecallHarnessTest {
         private val leaky: Boolean = false,
         private val unbroken: Set<String> = emptySet(),
         private val note: String = "run r1 at 2026-01-01T00:00:00Z, 3 runs",
+        private val uncompiled: Set<String> = emptySet(),
     ) : BuildRuns {
         val trees = mutableListOf<Map<String, String>>()
         val trusts = mutableListOf<List<String>>()
         private var unmutated: Map<String, String>? = null
         private var primed: Map<String, String>? = null
 
-        private fun tree(): Map<String, String> = testOf.keys.associateWith { Files.readString(temp.resolve(it)) }
+        private fun tree(): Map<String, String> = testOf.keys.associateWith {
+            temp.resolve(it).let { file -> if (Files.exists(file)) Files.readString(file) else "" }
+        }
 
         private fun changed(reference: Map<String, String>): Set<String> =
             tree().filter { (path, text) -> text != reference[path] }.keys.mapNotNullTo(HashSet()) { testOf[it] }
 
         override fun full(): FullRun {
             val reference = unmutated ?: tree().also { unmutated = it }
-            return FullRun(true, mapOf("m:test" to TestResults(allTests, changed(reference) - unbroken)))
+            val compiled = tree().none { (path, text) -> path in uncompiled && text != reference[path] }
+            return FullRun(compiled, mapOf("m:test" to TestResults(allTests, changed(reference) - unbroken)))
         }
 
         override fun selecting(): SelectedRun = SelectedRun(
@@ -451,14 +455,14 @@ class RecallHarnessTest {
         }
     }
 
-    private fun cacheHarness(runs: BuildRuns): RecallHarness {
+    private fun cacheHarness(runs: BuildRuns, sources: Map<String, String> = cacheSources, budget: Duration? = null): RecallHarness {
         project()
-        for ((path, text) in cacheSources) {
+        for ((path, text) in sources) {
             val file = temp.resolve(path)
             Files.createDirectories(file.parent)
             Files.writeString(file, text)
         }
-        return RecallHarness(temp, runs, seed = 4, modes = listOf(GitDiffMode, ResultCacheMode))
+        return RecallHarness(temp, runs, seed = 4, budget = budget, modes = listOf(GitDiffMode, ResultCacheMode))
     }
 
     private fun assertSourcesRestored() {
@@ -534,6 +538,36 @@ class RecallHarnessTest {
             listOf("harness fault, no measured mutant of $constantRelative broke a class, so the clocked constant edit was never checked"),
             faults,
         )
+    }
+
+    @Test
+    fun `an edited file none of whose mutants compiles is a fault of its own`() {
+        val run = cacheHarness(CachedRuns(uncompiled = setOf(gateRelative, pickRelative))).run()
+        val faults = run.perMode.getValue("result-cache").faults
+        val inputs = HarnessModes.keyInputs(temp, cacheHarness(CachedRuns()).plan())
+        assertEquals(
+            listOf(KeyInputEdit.DURATION, KeyInputEdit.TRUSTED).map {
+                "harness fault, no mutant of ${inputs.getValue(it)} compiled and applied, so the ${it.label} edit was never checked"
+            },
+            faults,
+        )
+    }
+
+    @Test
+    fun `a key-input edit without a qualifying file is a fault and says why`() {
+        val sources = linkedMapOf(constantRelative to cacheSources.getValue(constantRelative))
+        val run = cacheHarness(CachedRuns(), sources).run()
+        val faults = run.perMode.getValue("result-cache").faults
+        assertEquals(2, faults.size, "$faults")
+        assertTrue(faults.all { "no file qualified for the" in it && "no service provider" in it }, "$faults")
+        assertTrue(faults.any { "duration-only class" in it } && faults.any { "trusted clock-reading class" in it }, "$faults")
+    }
+
+    @Test
+    fun `a run cut short by the budget does not report the edits it never reached`() {
+        val run = cacheHarness(CachedRuns(), budget = Duration.ZERO).run()
+        assertTrue(run.partial)
+        assertTrue(run.perMode.getValue("result-cache").faults.none { "never checked" in it })
     }
 
     @Test

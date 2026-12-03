@@ -90,7 +90,7 @@ internal class RecallHarness(
             if (track.mode.resultCache && track.ready.fault == null && measured && track.checked == 0) {
                 track.faults += "harness fault, no sampled mutant reused a class from the result cache, so the cache was never checked"
             }
-            if (track.ready.fault == null && measured) track.faults += track.ready.unchecked()
+            if (track.ready.fault == null && !partial) track.faults += track.ready.unchecked()
         }
         val score = RecallScore.of(observations, baselineFailures)
         val perMode = linkedMapOf(GitDiffMode.id to ModeRun(GitDiffMode.id, score, mismatches.toList(), planned.size, observations.size))

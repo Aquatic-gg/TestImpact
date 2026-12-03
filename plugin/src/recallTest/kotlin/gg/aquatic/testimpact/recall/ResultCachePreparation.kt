@@ -57,8 +57,19 @@ internal class ResultCachePreparation private constructor(
         )
     }
 
-    override fun unchecked(): List<String> = (measured - reached - faulted).map { input ->
-        "harness fault, no measured mutant of ${edits[input]} broke a class, so the ${input.label} edit was never checked"
+    override fun unchecked(): List<String> = KeyInputEdit.entries.filter { it !in reached && it !in faulted }.map { input ->
+        val file = edits[input]
+        when {
+            file == null -> "harness fault, no file qualified for the ${input.label} edit (${requirement(input)}), so it was never checked"
+            input in measured -> "harness fault, no measured mutant of $file broke a class, so the ${input.label} edit was never checked"
+            else -> "harness fault, no mutant of $file compiled and applied, so the ${input.label} edit was never checked"
+        }
+    }
+
+    private fun requirement(input: KeyInputEdit): String = when (input) {
+        KeyInputEdit.CONSTANT -> "a planned constant mutant in a Kotlin file that can take the clocked constant"
+        KeyInputEdit.DURATION, KeyInputEdit.TRUSTED ->
+            "a production Kotlin class that is no service provider and has a planned mutant above the inserted property"
     }
 
     override fun close() {}
