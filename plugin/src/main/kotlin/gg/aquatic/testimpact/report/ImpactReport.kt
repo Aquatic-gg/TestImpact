@@ -86,6 +86,8 @@ internal data class ImpactReport(
      * @property writtenAt when that snapshot was written.
      * @property changedSinceSnapshot changed files that differ from the snapshot, set when [state] is used.
      * @property gitDiffSelected test classes the full git diff alone selects, null when that selection did not run.
+     * @property baseline the baseline of the merge base that stood in for the snapshot, null when the snapshot was
+     * this checkout's own.
      */
     data class Incremental(
         val state: String,
@@ -94,6 +96,13 @@ internal data class ImpactReport(
         val writtenAt: String?,
         val changedSinceSnapshot: List<String>,
         val gitDiffSelected: Int?,
+        val baseline: Baseline? = null,
+    )
+
+    /** @property commit the merge base the baseline measured. @property writtenAt when the baseline was written. */
+    data class Baseline(
+        val commit: String,
+        val writtenAt: String,
     )
 
     /** @property location the class file or `archive!/entry`, scrubbed of absolute paths. */

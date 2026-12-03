@@ -9,6 +9,7 @@ import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import groovy.json.JsonSlurper
@@ -37,6 +38,7 @@ class ReportSchemaTest {
             ":c:test" to IncrementalOutcome(
                 IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
                 delta = listOf("a/src/main/java/a/Core.java"), gitDiffSelected = 3,
+                baseline = BaselineRef("0".repeat(40), "2026-01-01T00:00:00Z"),
             ),
             ":f:test" to IncrementalOutcome(
                 IncrementalOutcome.State.IGNORED, reason = "filter", snapshotId = "0123456789ab",
