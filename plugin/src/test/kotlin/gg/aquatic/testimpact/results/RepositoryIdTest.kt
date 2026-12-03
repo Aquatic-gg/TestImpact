@@ -26,7 +26,7 @@ class RepositoryIdTest {
     private fun repository(name: String): Path {
         val dir = tmp.resolve(name).createDirectories()
         run(dir, "init", "-q", "-b", "main")
-        commit(dir, "first")
+        commit(dir, "first in $name")
         return dir
     }
 
