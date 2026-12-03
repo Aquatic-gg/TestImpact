@@ -55,6 +55,34 @@ class SelectionSettingsTest {
     }
 
     @Test
+    fun `broad rules default to none and are carried`() {
+        assertEquals(emptySet(), settings().broadRules)
+        val value = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic", "wide-change"))
+        assertEquals(setOf("build-logic", "wide-change"), value.broadRules)
+        assertTrue(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.BUILD_LOGIC))
+        assertFalse(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.UNKNOWN_FILE_TYPE))
+    }
+
+    @Test
+    fun `an unknown broad rule is rejected and the valid ids are named`() {
+        val message = problem { SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("resource-change")) }
+        assertTrue(message.contains("broadRules"), message)
+        assertTrue(message.contains("resource-change"), message)
+        assertTrue(message.contains("build-logic, unknown-file-type, wide-change"), message)
+    }
+
+    @Test
+    fun `the fingerprint changes with the broad rules only when there are some`() {
+        val base = settings().settingsFingerprint()
+        assertEquals(base, SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, emptyList()).settingsFingerprint())
+        val broad = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic"))
+        assertNotEquals(base, broad.settingsFingerprint())
+        val reordered = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("wide-change", "build-logic"))
+        val sorted = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic", "wide-change"))
+        assertEquals(sorted.settingsFingerprint(), reordered.settingsFingerprint())
+    }
+
+    @Test
     fun `a normal ref is accepted and an empty one means absent`() {
         assertEquals("origin/main", settings(baseRef = "origin/main").baseRef)
         assertNull(settings(baseRef = "").baseRef)

@@ -67,4 +67,14 @@ public abstract class TestImpactExtension {
      * full for that reason. 0 to 1,000,000; defaults to 12.
      */
     public abstract val wideChangeMinClasses: Property<Int>
+
+    /**
+     * Full-run rules to keep in their broad form. A task still runs in full where the plugin cannot show the reach of
+     * a change, but three rules look at it more closely: `build-logic` judges a module's own build script per task,
+     * `unknown-file-type` lets a documentation or data file that no string of the task names pass, and `wide-change`
+     * counts only changes that span two modules. Listing an id restores that rule to the earlier behaviour: any build
+     * script, any file in a source tree the plugin cannot map, any wide selection. Valid ids are `build-logic`,
+     * `unknown-file-type` and `wide-change`; another id fails the build naming them. Defaults to empty.
+     */
+    public abstract val broadRules: SetProperty<String>
 }

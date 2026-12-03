@@ -89,6 +89,21 @@ internal class SeedGraph private constructor(
         return contentReadings.none { (readings, from) -> from.any { it != path } && naming.namedBy(readings) }
     }
 
+    /**
+     * Whether any string of the task may name the file at the repo-relative [path], or a directory that holds it, by
+     * the rule of [isAttributed] and without excepting its full path: a data file that is named can be read by a test,
+     * one that is not named by anything cannot. A class that spells a source root or a text resource whose content was
+     * not kept names everything.
+     */
+    fun namesFile(path: String): Boolean {
+        if (rootSpelled || opaqueText) return true
+        val naming = ResourceNaming(path)
+        return naming.namedByWord(words) ||
+            holderReadings.any { (_, readings) -> naming.namedBy(readings) } ||
+            mentionReadings.any { (_, readings) -> naming.namedBy(readings) } ||
+            contentReadings.any { (readings, _) -> naming.namedBy(readings) }
+    }
+
     private fun readingsOf(text: String): List<PathForm> = readingsCache.computeIfAbsent(text, PathForm::readings)
 
     /** What depends on [node], a class name or a resource node. */

@@ -11,6 +11,11 @@ import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedScanner
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
@@ -71,6 +76,33 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     /** The [ContentHash] of [path] below [top], read once per build: a later read is for the end-of-run check, not here. */
     fun contentHash(top: Path, path: String): String = contents.get(normal(top) to path)
+
+    /**
+     * The text of a build script at the merge base ([base]) or in the worktree, null when it is missing, over
+     * [MAX_SCRIPT_BYTES], not valid text or cannot be read; a caller that gets null must assume the worst.
+     */
+    fun scriptContent(top: Path, baseRef: String?, path: String, base: Boolean): String? {
+        val bytes = if (base) baseBytes(top, baseRef, path) else worktreeBytes(top, path)
+        if (bytes == null || bytes.size > MAX_SCRIPT_BYTES) return null
+        return try {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (_: CharacterCodingException) {
+            null
+        }
+    }
+
+    private fun baseBytes(top: Path, baseRef: String?, path: String): ByteArray? =
+        (gitReads.get(normal(top) to baseRef) as? GitRead.Ok)?.before?.get(path)
+
+    private fun worktreeBytes(top: Path, path: String): ByteArray? = try {
+        val root = normal(top)
+        val file = root.resolve(path).normalize()
+        if (file.startsWith(root) && Files.isRegularFile(file) && Files.size(file) <= MAX_SCRIPT_BYTES) Files.readAllBytes(file) else null
+    } catch (_: IOException) {
+        null
+    } catch (_: InvalidPathException) {
+        null
+    }
 
     /** Keeps the tree a selection measured for the run that writes [snapshotFile]; null drops an earlier one. */
     fun offerCandidate(snapshotFile: Path, candidate: SnapshotCandidate?) {
@@ -141,4 +173,8 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     private fun keys(roots: List<Path>): List<String> = roots.map { normal(it).toString() }.distinct().sorted()
 
     private fun normal(path: Path): Path = path.toAbsolutePath().normalize()
+
+    private companion object {
+        const val MAX_SCRIPT_BYTES = 512 * 1024
+    }
 }

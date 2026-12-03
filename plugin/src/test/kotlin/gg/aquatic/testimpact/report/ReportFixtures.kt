@@ -38,6 +38,20 @@ internal object ReportFixtures {
         ),
     )
 
+    fun changedTwoModules(): ChangeDetection.Known = ChangeDetection.Known(
+        baseRef = "main",
+        baseCommit = "0123456789abcdef",
+        mergeBase = "fedcba9876543210",
+        files = listOf("a", "b").map { module ->
+            val path = "$module/src/main/java/$module/Core.java"
+            ChangedFile(
+                ChangeStatus.MODIFIED,
+                FileSnapshot(path, FileKind.SOURCE, listOf("$module.Core")),
+                FileSnapshot(path, FileKind.SOURCE, listOf("$module.Core")),
+            )
+        },
+    )
+
     fun reachedTest(): SelectedTest = SelectedTest(
         className = "c.ServiceTest",
         path = ReachPath(

@@ -64,20 +64,27 @@ class ReportRulesFunctionalTest {
 
     @Test
     fun `a wide change is a full run in the report and in the selection`() {
-        ImpactFixture.singleModule(projectDir, extra = "testImpact {\n    wideChangePercent.set(1)\n    wideChangeMinClasses.set(0)\n}")
+        ImpactFixture.singleModule(
+            projectDir,
+            extra = "testImpact {\n    wideChangePercent.set(1)\n    wideChangeMinClasses.set(0)\n}\n" +
+                "sourceSets.main { java.srcDir(\"extra/src/main/java\") }",
+        )
+        ImpactFixture.file(projectDir, "extra/src/main/java/app/Extra.java", "package app;\n\npublic class Extra {\n    public int v() { return 1; }\n}\n")
         GitFixture.init(projectDir)
         FallbackFixture.primeHistory(projectDir)
         ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        ImpactFixture.file(projectDir, "extra/src/main/java/app/Extra.java", "package app;\n\npublic class Extra {\n    public int v() { return 2; }\n}\n")
 
         val result = report("testImpactReport", "testImpactSelectTest")
 
+        val detail = "1 of 2 test classes are affected, above 1%, changes in 2 modules"
         val task = task(json(), ":test")
         assertEquals("full", task["result"])
         @Suppress("UNCHECKED_CAST")
         val rule = task["rule"] as Map<String, Any?>
         assertEquals("WIDE_CHANGE", rule["reason"])
-        assertEquals("1 of 2 test classes are affected, above 1%", rule["detail"])
-        assertTrue("full: wide-change: 1 of 2 test classes are affected, above 1%" in result.output, result.output)
+        assertEquals(detail, rule["detail"])
+        assertTrue("full: wide-change: $detail" in result.output, result.output)
     }
 
     @Test

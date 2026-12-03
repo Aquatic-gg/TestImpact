@@ -1,6 +1,11 @@
 package gg.aquatic.testimpact.fallback
 
+import gg.aquatic.testimpact.change.ChangeStatus
+import gg.aquatic.testimpact.change.ChangedFile
+import gg.aquatic.testimpact.change.FileKind
+import gg.aquatic.testimpact.change.FileSnapshot
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -25,6 +30,30 @@ class WideChangeTest {
     @Test
     fun `no candidates are not wide even with a zero minimum`() {
         assertFalse(WideChange.exceeds(selected = 0, candidates = 0, percent = 0, minClasses = 0))
+    }
+
+    @Test
+    fun `a change in one module is never wide`() {
+        assertFalse(WideChange.exceeds(selected = 20, candidates = 20, percent = 60, minClasses = 12, changedModules = 1))
+        assertFalse(WideChange.exceeds(selected = 20, candidates = 20, percent = 60, minClasses = 12, changedModules = 0))
+        assertTrue(WideChange.exceeds(selected = 20, candidates = 20, percent = 60, minClasses = 12, changedModules = 2))
+    }
+
+    @Test
+    fun `modules are counted by the path before src or the directory outside one`() {
+        fun source(path: String) = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot(path, FileKind.SOURCE), FileSnapshot(path, FileKind.SOURCE))
+        assertEquals(1, WideChange.modules(listOf(source("a/src/main/java/A.java"), source("a/src/test/java/B.java"))))
+        assertEquals(2, WideChange.modules(listOf(source("a/src/main/java/A.java"), source("b/src/main/java/B.java"))))
+        assertEquals(2, WideChange.modules(listOf(source("a/X.java"), source("b/Y.java"))))
+        assertEquals(1, WideChange.modules(listOf(source("a/X.java"), source("a/Y.java"))))
+        assertEquals(0, WideChange.modules(emptyList()))
+    }
+
+    @Test
+    fun `build logic and other files do not count as modules`() {
+        val logic = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot("b/build.gradle", FileKind.BUILD_LOGIC), FileSnapshot("b/build.gradle", FileKind.BUILD_LOGIC))
+        val source = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot("a/src/main/java/A.java", FileKind.SOURCE), null)
+        assertEquals(1, WideChange.modules(listOf(logic, source)))
     }
 
     @Test

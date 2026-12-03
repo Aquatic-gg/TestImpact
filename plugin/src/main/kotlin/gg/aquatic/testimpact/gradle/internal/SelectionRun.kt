@@ -3,10 +3,16 @@ package gg.aquatic.testimpact.gradle.internal
 import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.DetectionInput
+import gg.aquatic.testimpact.change.internal.NestedBuilds
+import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedStateFile
+import gg.aquatic.testimpact.fallback.BuildScriptReach
 import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackRules
+import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.fallback.TaskReach
+import gg.aquatic.testimpact.fallback.TaskRoots
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TaskSelection
@@ -118,7 +124,8 @@ internal class SelectionRun private constructor(
         val candidate = (detection as? ChangeDetection.Known)
             ?.takeIf { SelectionMode.INCREMENTAL in SelectionMode.of(mode, settings.incremental) }
             ?.let { candidate(it, settings, filterFingerprint, input.testRoots + input.otherRoots, inputs) }
-        FallbackRules.beforeSelection(detection, fallback.facts())?.let { verdict ->
+        val reach = reachOf(settings, inputs, input.testRoots + input.otherRoots, resources)
+        FallbackRules.beforeSelection(detection, fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return SelectionOutcome(
                 decision,
@@ -128,7 +135,7 @@ internal class SelectionRun private constructor(
                 candidate = candidate,
             )
         }
-        val seeds = Seeds.from(detection)
+        val seeds = Seeds.from(withoutUnreached(detection, reach))
         val select = { from: SeedSet ->
             TestSelector.select(
                 input,
@@ -154,7 +161,7 @@ internal class SelectionRun private constructor(
             SnapshotFile.readWithId(snapshotFile.toPath()),
             RedStateFile.read(stateFile.toPath()),
             { delta ->
-                val narrowSeeds = Seeds.from(detection.copy(files = delta))
+                val narrowSeeds = Seeds.from(withoutUnreached(detection.copy(files = delta), reach))
                 narrowSeeds to select(narrowSeeds)
             },
             decide,
@@ -193,6 +200,42 @@ internal class SelectionRun private constructor(
         return snapshot?.let { SnapshotCandidate(it, top) }
     }
 
+    /**
+     * What the change rules may narrow for this task: a module build script judged per task, and the documentation and
+     * data files of a source tree, each unless the setting keeps its rule broad. A script outside the repository, or
+     * one that the build reads as a nested build, never narrows.
+     */
+    private fun reachOf(
+        settings: SelectionSettings,
+        inputs: SelectionInputsService,
+        classRoots: List<Path>,
+        resources: List<Path>,
+    ): TaskReach {
+        val dataFiles = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
+        if (settings.isBroad(FullRunRule.BUILD_LOGIC)) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        val top = inputs.topLevel(projectDir.toPath())
+        val paths = RepoPaths(top)
+        val rootDir = paths.relativize(settingsDir.toPath())
+        val projectRel = paths.relativize(projectDir.toPath())
+        if (rootDir == null || projectRel == null) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        val roots = (sourceRoots.files.map(File::toPath) + resources + classRoots).mapNotNull(paths::relativize)
+        val task = TaskRoots(rootDir, projectRel, roots)
+        return TaskReach(dataFiles) { path, base ->
+            if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
+                BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT
+            } else {
+                BuildScriptReach.reaches(path, inputs.scriptContent(top, settings.baseRef, path, base), task)
+            }
+        }
+    }
+
+    private fun withoutUnreached(detection: ChangeDetection, reach: TaskReach): ChangeDetection =
+        if (detection is ChangeDetection.Known) {
+            detection.copy(files = detection.files.filterNot { FallbackRules.unreached(it, reach) })
+        } else {
+            detection
+        }
+
     private fun millisSince(started: Long): Long = (System.nanoTime() - started) / NANOS_PER_MILLI
 
     companion object {
@@ -212,8 +255,11 @@ internal class SelectionRun private constructor(
             dynamicPackages: Collection<String>,
             alwaysRun: Collection<String>,
             incremental: Boolean = false,
+            broadRules: Collection<String> = emptyList(),
         ): SelectionSettings = try {
-            SelectionSettings.of(baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun, incremental)
+            SelectionSettings.of(
+                baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun, incremental, broadRules,
+            )
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
         }

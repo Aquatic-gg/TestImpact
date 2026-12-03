@@ -41,6 +41,7 @@ internal object ReportTasks {
             task.alwaysRun.set(extension.alwaysRun)
             task.wideChangePercent.set(extension.wideChangePercent)
             task.wideChangeMinClasses.set(extension.wideChangeMinClasses)
+            task.broadRules.set(extension.broadRules)
         }
         project.afterEvaluate {
             report.configure { task ->
