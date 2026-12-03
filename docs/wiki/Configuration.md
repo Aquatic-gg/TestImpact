@@ -9,13 +9,15 @@ testImpact {
     wideChangeMinClasses = 12
     dynamicPackages.add("com.example.plugins")
     alwaysRun.add("*IntegrationTest")
+    broadRules.add("build-logic")
 }
 ```
 
 - `mode`: see [Mode](Modes-and-red-runs.md#mode).
 - `baseRef`: the git ref the changes are measured against. Default: not set, the first of `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master` that exists; none of them, or no git repository, runs the full task. An empty value counts as not set. At most 255 characters, no whitespace or control characters, no leading `-`, and no `..` at either end. The Gradle property `-PtestImpact.baseRef=<ref>` takes precedence over the block, so one run can measure against another base without editing the build; a commit of the branch works too, which suits a repository whose `master` holds only the skeleton. A ref that does not exist runs the whole task (`no-base`) and the message names it. The report names the base it used.
 - `incremental`: default `false`. When `true`, a `Test` task in mode `auto` measures against the tree of its own last green run instead of the whole git diff, see [Incremental runs](Modes-and-red-runs.md#incremental-runs). The first of the Gradle property `-PtestImpact.incremental=<true|false>`, the environment variable `TEST_IMPACT_INCREMENTAL` and the block that is set wins; a value that is not `true` or `false` fails the build naming its source.
-- `wideChangePercent`, `wideChangeMinClasses`: when the selection holds more than `wideChangePercent` percent (1 to 100, default 60) of at least `wideChangeMinClasses` test classes (0 to 1,000,000, default 12), the whole task runs instead, with the reason `wide-change`.
+- `wideChangePercent`, `wideChangeMinClasses`: when the selection holds more than `wideChangePercent` percent (1 to 100, default 60) of at least `wideChangeMinClasses` test classes (0 to 1,000,000, default 12), the whole task runs instead, with the reason `wide-change`, but only when the change lies in at least two modules; see [Wide change](Full-run-rules.md#wide-change).
+- `broadRules`: ids of full-run rules that keep their first, wider form: `build-logic` (every changed build script runs every task of the build), `unknown-file-type` (every changed file of a source tree that is not Java, Kotlin or a resource runs every task) and `wide-change` (also one module can trip it). Default: empty. An unknown id fails the build naming it. Set it in the project of the task it should apply to. See [Narrowed rules](Full-run-rules.md#narrowed-rules).
 - `dynamicPackages`: packages whose classes are loaded or called by name in ways bytecode cannot show. A class counts as reflecting when it calls `Class.forName` or another `Class` or `ClassLoader` lookup by name, `ServiceLoader`, `MethodHandles.Lookup`, `java.lang.reflect` (except `Array`), `kotlin.reflect.full` / `kotlin.reflect.jvm`, or `call` / `callBy` on any `kotlin.reflect` type. Such a class is assumed to reach its own package and the packages below it. A change in a listed package, or below it, reaches every class that uses reflection, wherever it lives.
 - `alwaysRun`: test classes that run whatever changed. A pattern is made of letters, digits, `_`, `$`, `.` and `*`, where `*` matches any sequence including dots. A pattern without a dot matches the simple class name.
 

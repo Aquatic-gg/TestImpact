@@ -12,6 +12,10 @@ Mutant kinds:
 - `change_constant`: changes a constant.
 - `change_inherited`: changes the body of an overriding member (a class that implements or extends a base), so tests of the base and of its other subclasses have to be selected.
 - `change_resource`: changes a resource file.
+- `change_build_script`: changes a marked line (`recall-mutant`) of a module build script. It runs in full by `build-logic` for the tasks that read the module and is measured by the git-diff mode only.
+- `change_data_file`: changes a documentation or data file (`md`, `adoc`, `rst`, `txt`, `json`, `csv`) in a source tree. It selects the tests that name the file, or runs in full by `unknown-file-type` when a string names it.
+
+The three kinds `change_resource`, `change_build_script` and `change_data_file` are decided by a change rule, not by the class graph, so a run in full by that rule counts as caught and the incremental modes skip the build-script kind.
 
 Outcomes of a mutant:
 
@@ -45,7 +49,7 @@ Every way the plugin can skip tests has a harness mode, and a run measures all o
 
 The snapshots come from a real green incremental build of the tree with the prior edit, run without run history and without the build cache: every task then runs its whole suite and records a snapshot. With a history a task the prior edit selects nothing for is skipped and records none, and a task restored from the cache or found up to date runs no recording step either, so the prime would leave only some tasks a snapshot. A prime that still leaves none is a harness fault that carries the outcome of the test tasks and the plugin's reason (`no snapshot recorded (...)`).
 
-The incremental modes measure the first 8 planned mutants (the kinds take turns, so every kind is in it) and up to 2 more in the file of the prior edit. The state a task reports on its console line has to be the one the mode promises; any other state, or no incremental line at all, is a harness fault. A task a change rule ran in full (build logic, resource, unknown file type) never reaches the snapshot and promises nothing, except `wide-change`. So that this exemption cannot hide a broken harness, a mode in which no sampled mutant had a task that promises a state is a fault too, and a mode cannot pass without having checked a state.
+The incremental modes measure the first 8 planned mutants without the build-script kind (a build script runs in full by a change rule in every mode; the git-diff mode measures it) (the kinds take turns, so every other kind is in it) and up to 2 more in the file of the prior edit. The state a task reports on its console line has to be the one the mode promises; any other state, or no incremental line at all, is a harness fault. A task a change rule ran in full (build logic, resource, unknown file type) never reaches the snapshot and promises nothing, except `wide-change`. So that this exemption cannot hide a broken harness, a mode in which no sampled mutant had a task that promises a state is a fault too, and a mode cannot pass without having checked a state.
 
 The rule is zero escapes: `:plugin:recallTest` fails when any mode has an escaped or flaky mutant, a harness fault or a partial run, or when a mode killed no mutant. The self-test replays the real narrowed run of the first mutant as a stale selection: it must run without harness faults and be caught with escapes that name the missed classes, otherwise the incremental measurement would prove nothing.
 

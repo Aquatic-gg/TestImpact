@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Behavioral: three full-run rules are narrower. `build-logic` runs a task in full for a changed module `build.gradle(.kts)` or `gradle.properties` only when the task lives in or reads that module (the root script, settings, `buildSrc`, `build-logic`, `gradle/` and scripts naming other projects still run every task); `unknown-file-type` no longer runs everything for a documentation or data file in a source tree unless a string of the task names it; `wide-change` needs a change in at least two modules. Rule ids in the console and `report.json` are unchanged. The new `broadRules` setting (`build-logic`, `unknown-file-type`, `wide-change`) restores the old behaviour per rule. See [Full-run rules](https://github.com/Aquatic-gg/TestImpact/wiki/Full-run-rules).
+
 ### Added
 
 - The Gradle property `-PtestImpact.baseRef=<ref>` sets the git ref the changes are measured against for one run and takes precedence over `baseRef` in the `testImpact` block; `--base` of `testImpactReport` still wins. A commit of the branch works as a base. See [Configuration](https://github.com/Aquatic-gg/TestImpact/wiki/Configuration).
