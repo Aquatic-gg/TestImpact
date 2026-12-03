@@ -17,7 +17,10 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
     /** There is no snapshot. */
     ABSENT("absent", null, "A"),
 
-    /** The snapshot was recorded in another worktree of the same project (on a branch of its own); the plugin uses it, as it keys nothing on the path. */
+    /**
+     * The snapshot was recorded in another worktree of the same project (on a branch of its own); the plugin uses it, as it keys nothing on the path.
+     * Its prior edit differs from the tree's, so it is used like a stale snapshot.
+     */
     OTHER_WORKTREE("other-worktree", "W", "A"),
 
     /** The snapshot names another base commit, so it must be refused. */
@@ -34,7 +37,7 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
             FRESH -> if (mutantInPrior) usedWith(line, 1) else usedWithin(line, 1..2)
             STALE -> usedWith(line, files)
             ABSENT -> if (line.state == State.NONE) null else "$id: expected no snapshot, saw ${describe(line)}"
-            OTHER_WORKTREE -> if (mutantInPrior) usedWith(line, 1) else usedWithin(line, 1..2)
+            OTHER_WORKTREE -> usedWith(line, files)
             OTHER_BASE ->
                 if (line.state == State.IGNORED && line.reason == BASE_REASON) null else "$id: expected a snapshot refused for its base, saw ${describe(line)}"
         }

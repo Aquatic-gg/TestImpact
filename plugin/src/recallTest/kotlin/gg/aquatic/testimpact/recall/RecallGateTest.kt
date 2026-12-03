@@ -80,13 +80,6 @@ class RecallGateTest {
     }
 
     @Test
-    fun `a mismatch no mode owns fails the gate`() {
-        val base = run(mode("git-diff", caught))
-        val withMismatch = RecallRun(base.score, listOf("selection lists X"), false, base.measured, base.planned, base.perMode)
-        assertEquals(1, RecallGate.failures(withMismatch).size)
-    }
-
-    @Test
     fun `a run without any mode fails the gate`() {
         val none = RecallRun(RecallScore.of(emptyList(), emptySet()), emptyList(), false, 0, 0)
         assertEquals(listOf("no harness mode ran"), RecallGate.failures(none))

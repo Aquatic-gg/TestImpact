@@ -76,6 +76,7 @@ class HarnessModeRegistryTest {
         assertNotNull(IncrementalScenario.ABSENT.expect(used(1), false))
         assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = "toolchain"), false))
         assertNull(IncrementalScenario.OTHER_WORKTREE.expect(used(2), false))
+        assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(used(1), false))
         assertNull(IncrementalScenario.OTHER_WORKTREE.expect(used(1), true))
         assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(used(2), true))
         assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.NONE), false))

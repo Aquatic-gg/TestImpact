@@ -40,7 +40,7 @@ Every way the plugin can skip tests has a harness mode, and a run measures all o
 | `incremental-fresh` | `incremental` on, the snapshot was recorded from this tree: the mutant differs from it, plus at most the one file that consumes it (1 or 2 changed files). |
 | `incremental-stale` | The snapshot is older than the tree: the prior edit and the mutant both count as changed. |
 | `incremental-absent` | `incremental` on without a snapshot. |
-| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project (on a branch of its own, as a detached HEAD has no base and runs everything); the plugin keys nothing on the path, so the snapshot is used like a fresh one (1 or 2 changed files). |
+| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project (on a branch of its own, as a detached HEAD has no base and runs everything); the plugin keys nothing on the path, so the snapshot is used like a stale one (2 changed files, 1 when the mutant lies in the prior-edit file). |
 | `incremental-other-base` | The snapshot names another base commit and has to be refused. |
 
 The snapshots come from a real green incremental build of the tree with the prior edit, run without run history and without the build cache: every task then runs its whole suite and records a snapshot. With a history a task the prior edit selects nothing for is skipped and records none, and a task restored from the cache or found up to date runs no recording step either, so the prime would leave only some tasks a snapshot. A prime that still leaves none is a harness fault that carries the outcome of the test tasks and the plugin's reason (`no snapshot recorded (...)`).

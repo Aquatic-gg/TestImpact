@@ -317,7 +317,7 @@ internal class BuildDriver(
         private const val SELECTION = "testimpact/selection"
         private const val ESCALATION = "testimpact/escalation"
         private const val HISTORY = "testimpact/history"
-        private const val SNAPSHOTS ="testimpact/incremental"
+        private const val SNAPSHOTS = "testimpact/incremental"
         private const val SNAPSHOT_SUFFIX = ".snapshot"
         private const val NANOS_PER_MINUTE = 60_000_000_000L
         private const val MAX_REASON = 200
