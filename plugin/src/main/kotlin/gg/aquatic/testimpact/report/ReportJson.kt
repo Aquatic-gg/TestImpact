@@ -74,6 +74,43 @@ internal object ReportJson {
             "red" to task.redMemory.red,
         ),
         "incremental" to task.incremental?.let(::incremental),
+        "durations" to linkedMapOf(
+            "state" to task.durations.state.name.lowercase(),
+            "ordering" to task.durations.ordering,
+            "order" to task.durations.order,
+            "slowest" to task.durations.slowest.map {
+                linkedMapOf("className" to it.className, "durationMs" to it.durationMs, "result" to it.result)
+            },
+            "longPole" to task.durations.longPole?.let {
+                linkedMapOf(
+                    "className" to it.className,
+                    "durationMs" to it.durationMs,
+                    "totalMs" to it.totalMs,
+                    "sharePercent" to it.sharePercent,
+                )
+            },
+            "alwaysRun" to task.durations.alwaysRun?.let { cost ->
+                linkedMapOf(
+                    "totalMsPerRun" to cost.totalMsPerRun,
+                    "entries" to cost.entries.map {
+                        linkedMapOf("className" to it.className, "durationMs" to it.durationMs, "runs" to it.runs)
+                    },
+                )
+            },
+            "spread" to task.durations.spread.map {
+                linkedMapOf("className" to it.className, "minMs" to it.minMs, "maxMs" to it.maxMs, "runs" to it.runs)
+            },
+            "forks" to task.durations.forks?.let {
+                linkedMapOf(
+                    "enabled" to it.enabled,
+                    "own" to it.own,
+                    "computed" to it.computed,
+                    "reason" to it.reason,
+                    "cores" to it.cores,
+                )
+            },
+            "notForkSafe" to task.durations.notForkSafe,
+        ),
     )
 
     private fun incremental(incremental: ImpactReport.Incremental) = linkedMapOf(

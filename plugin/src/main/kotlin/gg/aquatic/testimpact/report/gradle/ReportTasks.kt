@@ -49,15 +49,19 @@ internal object ReportTasks {
                 val incremental = TestTaskWiring.incremental(project, extension) && mode == TestImpactMode.AUTO
                 task.mode.set(mode.name)
                 task.userTests.set(TestTaskWiring.userTests(project))
+                task.ordering.set(TestTaskWiring.order(project, extension))
+                task.autoForks.set(TestTaskWiring.autoForks(project, extension))
                 if (incremental) task.incremental.set(true)
                 for (test in project.tasks.withType(Test::class.java).toList()) {
                     if (EscalationWiring.isQuick(test)) continue
                     val run = SelectionRun.of(project, test)
                     task.runs.add(run)
+                    task.ownForks.put(run.taskPath, test.maxParallelForks)
                     if (incremental) {
                         task.filterFingerprints.put(run.taskPath, project.providers.provider { FilterFingerprint.of(test) })
                     }
                     task.states.put(run.taskPath, EscalationWiring.stateFile(project, test.name))
+                    task.durationFiles.put(run.taskPath, TestTaskWiring.durationsFile(project, test.name))
                     task.runtimeFiles.from(test.testClassesDirs, test.classpath)
                 }
             }

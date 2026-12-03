@@ -67,6 +67,8 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val selected: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    private val warned: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     private val candidates = ConcurrentHashMap<Path, SnapshotCandidate>()
 
     private val watches = ConcurrentHashMap<Path, GreenRunListener>()
@@ -129,6 +131,9 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     /** False when the selection task of a Test task did not run in this build, for example under `-x`. */
     fun hasSelected(taskPath: String): Boolean = taskPath in selected
 
+    /** True the first time [key] is asked in this build, false after: a warning that must appear once per build. */
+    fun warnOnce(key: String): Boolean = warned.add(key)
+
     internal val memoizedDetections: Int get() = detections.size
 
     internal val memoizedScans: Int get() = scans.size
@@ -164,6 +169,7 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         scans.clear()
         rootScans.clear()
         selected.clear()
+        warned.clear()
         contents.clear()
         hashers.clear()
         candidates.clear()

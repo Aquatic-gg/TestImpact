@@ -6,6 +6,10 @@ import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.durations.AlwaysRunCost
+import gg.aquatic.testimpact.durations.AlwaysRunEntry
+import gg.aquatic.testimpact.durations.LongPole
+import gg.aquatic.testimpact.durations.Spread
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
@@ -36,8 +40,10 @@ class ReportTextTest {
               c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- c.Service <-REFERENCE- c.ServiceTest${'$'}Inner
               c.OtherTest <- a/src/main/java/a/Core.java: a.Core <-SUPERTYPE- c.Ext (a reached class registers a global extension: c.Ext; not recognised as a test class)
               red memory: none
+              durations: none
             :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
               red memory: none
+              durations: none
             analysis 15 ms (detection 3 ms, selection 12 ms)
         """.trimIndent() + "\n"
         assertEquals(expected, ReportText.render(report))
@@ -52,6 +58,7 @@ class ReportTextTest {
             "changes unknown: DETACHED_HEAD: HEAD is detached\n" +
                 ":c:test full run: the analysis failed (ANALYSIS_ERROR): HEAD is detached\n" +
                 "  red memory: none\n" +
+                "  durations: none\n" +
                 "analysis 15 ms (detection 3 ms, selection 12 ms)\n",
             ReportText.render(report),
         )
@@ -91,6 +98,81 @@ class ReportTextTest {
         verdict: Boolean = false,
         red: List<String> = emptyList(),
     ) = RedMemory(state, fullRunRequired, unknownFailure, phase, result, verdict, red)
+
+    @Test
+    fun `duration lines of every form`() {
+        assertEquals(listOf("durations: none"), ReportText.durationLines(ImpactReport.RunDurations.NONE))
+        assertEquals(
+            listOf("durations: damaged, ignored"),
+            ReportText.durationLines(ImpactReport.RunDurations(ImpactReport.DurationState.DAMAGED, true, emptyList(), emptyList())),
+        )
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            true,
+            listOf("a.Fast", "b.Slow"),
+            listOf(ImpactReport.Slowest("b.Slow", 5123, "green"), ImpactReport.Slowest("a.Fast", 7, "green")),
+        )
+        assertEquals(
+            listOf("run order: a.Fast, b.Slow", "slowest: b.Slow 5123 ms, a.Fast 7 ms"),
+            ReportText.durationLines(known),
+        )
+        assertEquals(
+            listOf("slowest: b.Slow 5123 ms, a.Fast 7 ms"),
+            ReportText.durationLines(known.copy(ordering = false, order = emptyList())),
+        )
+    }
+
+    @Test
+    fun `long pole, always run cost and spread lines of a dominant class`() {
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            false,
+            emptyList(),
+            listOf(ImpactReport.Slowest("c.Slow", 7100, "green")),
+            longPole = LongPole("c.Slow", 7100, 10000, 71),
+            alwaysRun = AlwaysRunCost(150, listOf(AlwaysRunEntry("c.A", 100, 3), AlwaysRunEntry("c.B", 50, 1))),
+            spread = listOf(Spread("c.Slow", 2000, 7100, 3)),
+        )
+
+        assertEquals(
+            listOf(
+                "slowest: c.Slow 7100 ms",
+                "long pole: c.Slow 7100 ms = 71% of 10000 ms",
+                "alwaysRun: 150 ms per run (c.A 100 ms, 3 runs, c.B 50 ms, 1 runs)",
+                "spread: c.Slow 2000..7100 ms over 3 runs",
+            ),
+            ReportText.durationLines(known),
+        )
+        assertEquals(listOf("durations: none"), ReportText.durationLines(ImpactReport.RunDurations.NONE))
+    }
+
+    @Test
+    fun `the fork line shows only when the setting is on and the not fork safe classes are named`() {
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            false,
+            emptyList(),
+            emptyList(),
+            forks = ImpactReport.Forks(true, 1, 3, "computed", 8),
+            notForkSafe = listOf("c.A", "c.B"),
+        )
+
+        assertEquals(listOf("forks: 3 of 8 cores (computed)", "not fork-safe: c.A, c.B"), ReportText.durationLines(known))
+        assertEquals(
+            listOf("not fork-safe: c.A, c.B"),
+            ReportText.durationLines(known.copy(forks = known.forks?.copy(enabled = false))),
+        )
+    }
+
+    @Test
+    fun `the run order is cut at fifty classes`() {
+        val order = (1..53).map { "c.T$it" }
+        val line = ReportText.durationLines(
+            ImpactReport.RunDurations(ImpactReport.DurationState.KNOWN, true, order, emptyList()),
+        ).single()
+
+        assertTrue(line.endsWith("c.T50 and 3 more"), line)
+    }
 
     @Test
     fun `red memory lines of every form`() {
