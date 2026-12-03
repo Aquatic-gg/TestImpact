@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.SelectedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.TaskSelection
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -49,6 +51,37 @@ class SelectionFileTest {
     @Test
     fun `a full selection reads as every class and drops a discarded partial list`() {
         assertNull(roundTrip(selection(TaskOutcome.FULL, "a.A")))
+    }
+
+    private fun reused(name: String) = CachedEntry(name, "run-1", Instant.parse("2026-03-04T05:06:07Z"), 3)
+
+    @Test
+    fun `a full run that leaves out reused classes is an include list of the rest`() {
+        val full = selection(TaskOutcome.FULL).copy(cached = listOf(reused("a.A")), runClasses = listOf("c.C", "b.B"))
+
+        assertEquals(listOf("b.B", "c.C"), roundTrip(full))
+    }
+
+    @Test
+    fun `a full run with reused classes and unusable remaining names stays full`() {
+        val full = selection(TaskOutcome.FULL).copy(cached = listOf(reused("a.A")), runClasses = listOf("b.B\nc.C"))
+
+        assertNull(roundTrip(full))
+    }
+
+    @Test
+    fun `reused classes of a selection do not change its list`() {
+        val chosen = selection(TaskOutcome.SELECTED, "b.B").copy(cached = listOf(reused("a.A")))
+
+        assertEquals(listOf("b.B"), roundTrip(chosen))
+        assertEquals(SelectionFile.render(selection(TaskOutcome.SELECTED, "b.B")), SelectionFile.render(chosen))
+    }
+
+    @Test
+    fun `everything reused reads as no class`() {
+        val none = selection(TaskOutcome.EMPTY).copy(cached = listOf(reused("a.A")))
+
+        assertEquals(emptyList(), roundTrip(none))
     }
 
     @Test

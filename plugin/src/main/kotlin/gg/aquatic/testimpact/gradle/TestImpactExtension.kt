@@ -57,6 +57,17 @@ public abstract class TestImpactExtension {
     public abstract val incremental: Property<Boolean>
 
     /**
+     * Whether a test class that passed in earlier builds of the same repository, with the same code below it, the
+     * same libraries and the same run settings, is left out of a run. A class is reused only after it passed in three
+     * builds, never when it failed in the last 14 days, and never when its code reaches the clock, a random source,
+     * the network or reflection. Entries live in the Gradle user home and are shared by all worktrees of the
+     * repository. Only applies in mode `auto`. Defaults to `false`. The Gradle property
+     * `-PtestImpact.resultCache=true` and the environment variable `TEST_IMPACT_RESULT_CACHE` take precedence over
+     * this value; an invalid value there fails the build with a message naming where it came from.
+     */
+    public abstract val resultCache: Property<Boolean>
+
+    /**
      * Largest share of the test classes, in percent, that a partial selection may hold. A selection above it
      * runs the full task because a change that wide is not worth analysing. 1 to 100; defaults to 60.
      */

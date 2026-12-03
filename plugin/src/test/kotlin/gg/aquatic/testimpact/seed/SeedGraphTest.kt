@@ -851,4 +851,16 @@ class SeedGraphTest {
         val inputs = SeedGraph.of(SeedInputs(classes, resources), rules)
         assertEquals(parts.dependents("t.Target"), inputs.dependents("t.Target"))
     }
+
+    @Test
+    fun `a class is nondeterministic when any of its duplicates reads the clock`() {
+        val steady = cls("p.Steady")
+        val clock = SeedFacts("p.Clock", emptyList(), false, false, emptyList(), nondeterministic = true)
+        val graph = graph(listOf(steady, clock, cls("p.Clock"), cls("p.Plain"), cls("p.Plain")))
+
+        assertTrue(graph.isNondeterministic("p.Clock"))
+        assertFalse(graph.isNondeterministic("p.Steady"))
+        assertFalse(graph.isNondeterministic("p.Plain"))
+        assertFalse(graph.isNondeterministic("p.Unknown"))
+    }
 }

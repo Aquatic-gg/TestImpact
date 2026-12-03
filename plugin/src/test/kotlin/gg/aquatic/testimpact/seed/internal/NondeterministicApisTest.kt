@@ -17,6 +17,15 @@ class NondeterministicApisTest {
     }
 
     @Test
+    fun `a date built from the clock is nondeterministic but one built from a value is not`() {
+        assertTrue(NondeterministicApis.matches("java.util.Date", "<init>", "()V"))
+        assertFalse(NondeterministicApis.matches("java.util.Date", "<init>", "(J)V"))
+        assertFalse(NondeterministicApis.matches("java.util.Date", "getTime", "()J"))
+        assertFalse(NondeterministicApis.matches("java.util.ArrayList", "<init>", "()V"))
+        assertTrue(NondeterministicApis.matches("java.lang.System", "nanoTime", "()J"))
+    }
+
+    @Test
     fun `pure java time and system calls are not`() {
         assertFalse(NondeterministicApis.matches("java.lang.System", "lineSeparator"))
         assertFalse(NondeterministicApis.matches("java.time.Instant", "ofEpochSecond"))

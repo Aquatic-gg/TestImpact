@@ -81,10 +81,10 @@ class KeyInputsTest {
 
     @Test
     fun `an inherited environment entry is not part of the key and an added or changed one is`() {
-        val inherited = mapOf("PATH" to "/bin", "HOME" to "/home/a")
-        val task = inherited + mapOf("FEATURE" to "on", "HOME" to "/home/b")
+        val inherited = mapOf("PATH" to "/bin", "HOME" to "/srv/a")
+        val task = inherited + mapOf("FEATURE" to "on", "HOME" to "/srv/b")
 
-        assertEquals(mapOf("FEATURE" to "on", "HOME" to "/home/b"), KeyInputs.addedEnvironment(task, inherited))
+        assertEquals(mapOf("FEATURE" to "on", "HOME" to "/srv/b"), KeyInputs.addedEnvironment(task, inherited))
         assertEquals(emptyMap(), KeyInputs.addedEnvironment(inherited, inherited))
         assertEquals(
             inputs(environment = KeyInputs.addedEnvironment(inherited, inherited)).keyFor(closure),

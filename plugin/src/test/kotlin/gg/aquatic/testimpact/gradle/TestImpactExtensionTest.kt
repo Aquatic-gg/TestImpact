@@ -44,6 +44,18 @@ class TestImpactExtensionTest {
     }
 
     @Test
+    fun `resultCache is off by default and set by the block`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertFalse(TestTaskWiring.resultCache(project, extension))
+        extension.resultCache.set(true)
+
+        assertTrue(TestTaskWiring.resultCache(project, extension))
+    }
+
+    @Test
     fun `values set on the properties are read back`() {
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("gg.aquatic.testimpact")

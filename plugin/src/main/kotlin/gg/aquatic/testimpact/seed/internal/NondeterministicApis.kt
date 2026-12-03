@@ -28,6 +28,14 @@ internal object NondeterministicApis {
         "java.net.", "javax.net.", "okhttp3.", "io.ktor.client.", "org.apache.http", "org.testcontainers.",
     )
 
+    private const val DATE = "java.util.Date"
+    private const val CONSTRUCTOR = "<init>"
+    private const val NO_ARGUMENTS = "()V"
+
+    /** `new Date()` reads the clock; the constructors that take a value do not. */
+    fun matches(owner: String, name: String, descriptor: String): Boolean =
+        (owner == DATE && name == CONSTRUCTOR && descriptor == NO_ARGUMENTS) || matches(owner, name)
+
     fun matches(owner: String, name: String): Boolean = when {
         owner == SYSTEM -> name in systemClock
         owner in mathOwners -> name == "random"
