@@ -95,8 +95,9 @@ class FallbackRulesFunctionalTest {
         FallbackFixture.assertFull(projectDir, build("test"), "wide-change", both)
     }
 
-    private fun modules(broadIn: String? = null, platform: Boolean = false, relocatedChild: Boolean = false) {
+    private fun modules(broadIn: String? = null, platform: Boolean = false, relocatedChild: Boolean = false, scriptOfA: String = "") {
         ImpactFixture.multiModule(projectDir)
+        if (scriptOfA.isNotEmpty()) appendTo("a/build.gradle.kts", "\n$scriptOfA\n")
         val settings = projectDir.resolve("settings.gradle.kts")
         if (platform) {
             Files.writeString(settings, Files.readString(settings).replace("\"e\")", "\"e\", \"p\")"))
@@ -177,6 +178,32 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
+    fun `a module script reaches a task that depends on a task of the module`() {
+        modules(scriptOfA = "tasks.test { dependsOn(\":b:jar\") }")
+        appendTo("b/build.gradle.kts", "\ntasks.jar { manifest { attributes(\"Edited\" to \"1\") } }\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertTrue(ran("a", "a.CoreTest"), result.output)
+        assertTrue(ran("b", "b.UtilTest"), result.output)
+        assertFalse(ran("k", "k.CallerTest"), result.output)
+    }
+
+    @Test
+    fun `a module script reaches a task whose script reads the model of the module`() {
+        modules(scriptOfA = "tasks.test { systemProperty(\"v\", project(\":b\").version.toString()) }")
+        appendTo("b/build.gradle.kts", "\nversion = \"2\"\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertTrue(ran("a", "a.CoreTest"), result.output)
+        assertTrue(ran("b", "b.UtilTest"), result.output)
+        assertFalse(ran("k", "k.CallerTest"), result.output)
+    }
+
+    @Test
     fun `a module script that names other projects runs every task`() {
         modules()
         appendTo("b/build.gradle.kts", "\nallprojects { }\n")
@@ -216,6 +243,17 @@ class FallbackRulesFunctionalTest {
         GitFixture.commitAll(projectDir, "reader")
         FallbackFixture.primeHistory(projectDir)
         ImpactFixture.file(projectDir, "src/main/docs/notes.md", "three\n")
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that the build script copies runs everything`() {
+        project(
+            extra = "tasks.processResources { from(\"src/main/templates\") }",
+            files = mapOf("src/main/templates/greeting.txt" to "one\n"),
+        )
+        ImpactFixture.file(projectDir, "src/main/templates/greeting.txt", "two\n")
 
         FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
     }

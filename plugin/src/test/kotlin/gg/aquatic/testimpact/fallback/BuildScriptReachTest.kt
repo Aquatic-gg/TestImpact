@@ -219,4 +219,57 @@ class BuildScriptReachTest {
     fun `backslash paths are read like slash paths`() {
         assertEquals(Reach.REACHED, reach("core\\build.gradle.kts", "x = 1"))
     }
+
+    @Test
+    fun `the Groovy getter of the gradle object is a cross project access`() {
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle", "getGradle().taskGraph.whenReady { }"))
+    }
+
+    @Test
+    fun `a Groovy project call without parentheses is a cross project access`() {
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle", "project ':x', {\n    version = '2'\n}"))
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle", "project \":x\" { }"))
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle", "dependencies { implementation project ':x' }"))
+    }
+
+    @Test
+    fun `the word project inside a string is not a project call`() {
+        assertEquals(Reach.NOT_REACHED, reach("app/build.gradle.kts", "description = \"A project\"\nval s = \"it's a project\""))
+        assertEquals(Reach.NOT_REACHED, reach("app/build.gradle", "description = 'A sample project'"))
+    }
+
+    @Test
+    fun `a script that reads the model of another project reads every module`() {
+        val reads = listOf(
+            "tasks.test { systemProperty(\"v\", project(\":b\").version) }", "val b = findProject(\":b\")",
+            "tasks.getByPath(\":b:jar\")", "tasks.findByPath(\":b:jar\")", "rootProject.childProjects[\"b\"]",
+            "getChildProjects()", "evaluationDependsOn(\":b\")", "evaluationDependsOnChildren()",
+            "rootProject.subprojects.forEach { }", "allprojects.map { it.version }", "getSubprojects().each { }",
+            "test { systemProperty 'v', project(':b').version }", "def b = project ':b'",
+        )
+        for (script in reads) assertEquals(true, BuildScriptReach.readsOtherProjects(script), script)
+    }
+
+    @Test
+    fun `a plain dependency, a configuration block or a task dependency reads no other model`() {
+        val plain = listOf(
+            "dependencies { implementation(project(\":b\")) }", "subprojects { apply(plugin = \"java\") }",
+            "allprojects { group = \"x\" }", "tasks.test { dependsOn(\":b:jar\") }", "description = \"A project\"",
+        )
+        for (script in plain) assertEquals(false, BuildScriptReach.readsOtherProjects(script), script)
+    }
+
+    @Test
+    fun `a task whose own or parent script reads other projects is reached by every module script`() {
+        val reader = TaskRoots("", "core", { true }) { error("the roots are not needed") }
+        assertEquals(Reach.REACHED, reach("app/build.gradle.kts", "x = 1", reader))
+        assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", "allprojects { }", reader))
+    }
+
+    @Test
+    fun `a project whose task the test depends on is reached through the roots`() {
+        val depending = TaskRoots("", "a", listOf("a/src/test/java", "a", "b"))
+        assertEquals(Reach.REACHED, reach("b/build.gradle.kts", "tasks.jar { manifest { } }", depending))
+        assertEquals(Reach.NOT_REACHED, reach("k/build.gradle.kts", "x = 1", depending))
+    }
 }

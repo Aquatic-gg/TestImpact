@@ -252,6 +252,16 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `a data file a build script names keeps the full run for this task only`() {
+        val reach = TaskReach(true, { path -> path.startsWith("m/src/test/schema/") }) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        val verdict = verdictOf(reach, file("m/src/test/schema/x.json", FileKind.OTHER))
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdict?.rule)
+        assertEquals(false, verdict?.changeWide)
+        assertNull(verdictOf(reach, file("m/src/test/data/x.json", FileKind.OTHER)))
+        assertNull(verdictOf(reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT), file("m/src/test/schema/x.json", FileKind.OTHER)))
+    }
+
+    @Test
     fun `json and csv in the main source set may feed a code generator and stay unknown`() {
         val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
         for (path in listOf("m/src/main/openapi/schema.json", "m/src/main/graphql/data.csv", "m/src/main/x/Y.JSON")) {

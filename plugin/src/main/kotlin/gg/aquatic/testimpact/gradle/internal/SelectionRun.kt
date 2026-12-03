@@ -11,6 +11,7 @@ import gg.aquatic.testimpact.fallback.BuildScriptReach
 import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.fallback.TaskReach
 import gg.aquatic.testimpact.fallback.TaskRoots
 import gg.aquatic.testimpact.gradle.ClassGraphService
@@ -27,6 +28,7 @@ import gg.aquatic.testimpact.select.TestSelector
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
+import org.gradle.api.Task
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
@@ -36,6 +38,7 @@ import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Callable
 
@@ -63,6 +66,10 @@ internal class SelectionRun private constructor(
     private val moduleDirectories: Provider<List<SetProjects>>,
     /** The directories of the projects above the task's project, the root excluded. */
     private val ancestorDirectories: List<File>,
+    /** The build files of the task's project and of every project above it, the root included. */
+    private val scriptFiles: List<File>,
+    /** The directories of the projects whose tasks the Test task depends on, absent when they could not be resolved. */
+    private val dependedProjects: Provider<List<File>>,
     private val resourceRoots: FileCollection,
     private val fallback: FallbackCapture,
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
@@ -77,6 +84,9 @@ internal class SelectionRun private constructor(
      * from, absent when they could not be resolved. A configuration cache value: the provider is stored resolved.
      */
     internal class SetProjects(val classesDirs: Set<File>, val projectDirs: Provider<List<File>>)
+
+    /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
+    private class ScriptText(val content: String?, val exists: Boolean)
 
     /**
      * Never throws an [Exception]: a failure becomes an `analysis-error` decision that carries it in
@@ -214,7 +224,7 @@ internal class SelectionRun private constructor(
     /**
      * What the change rules may narrow for this task: a module build script judged per task, and the documentation and
      * data files of a source tree, each unless the setting keeps its rule broad. A script outside the repository, or
-     * one that the build reads as a nested build, never narrows.
+     * one that the build reads as a nested build, never narrows. Build scripts are read from the worktree, each once.
      */
     private fun reachOf(
         settings: SelectionSettings,
@@ -223,21 +233,53 @@ internal class SelectionRun private constructor(
         resources: List<Path>,
         onPath: Set<File>,
     ): TaskReach {
-        val dataFiles = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
-        if (settings.isBroad(FullRunRule.BUILD_LOGIC)) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
         val top = inputs.topLevel(projectDir.toPath())
         val paths = RepoPaths(top)
-        val rootDir = paths.relativize(settingsDir.toPath())
-        val projectRel = paths.relativize(projectDir.toPath())
-        if (rootDir == null || projectRel == null) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
-        // The class paths behind the project directories are resolved only once a module script asks for its reach.
-        val task = TaskRoots(rootDir, projectRel) {
-            modulesOnPath(moduleDirectories.get(), onPath)?.let { modules ->
-                (sourceRoots.files.map(File::toPath) + resources + classRoots + (ancestorDirectories + modules).map(File::toPath))
-                    .mapNotNull(paths::relativize)
+        val texts = HashMap<String, ScriptText>()
+        val ownScripts = scriptFiles.map { paths.relativize(it.toPath()) }
+        // Whether one of the scripts holds what [test] looks for; a script outside the repository, or one that exists
+        // but cannot be read, holds everything.
+        val anyScript = { scripts: List<String?>, test: (script: String, text: String) -> Boolean ->
+            scripts.any { script ->
+                if (script == null) return@any true
+                val text = texts.getOrPut(script) {
+                    if (Files.isRegularFile(top.resolve(script))) {
+                        ScriptText(inputs.scriptContent(top, settings.baseRef, script, false), exists = true)
+                    } else {
+                        ScriptText(null, exists = false)
+                    }
+                }
+                text.exists && (text.content == null || test(script, text.content))
             }
         }
-        return TaskReach(dataFiles) { path, base ->
+        val dataFiles = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
+        val dataNamed = { path: String ->
+            anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
+                ScriptNaming.names(path, script.substringBeforeLast('/', ""), text)
+            }
+        }
+        if (settings.isBroad(FullRunRule.BUILD_LOGIC)) {
+            return TaskReach(dataFiles, dataNamed) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        }
+        val rootDir = paths.relativize(settingsDir.toPath())
+        val projectRel = paths.relativize(projectDir.toPath())
+        if (rootDir == null || projectRel == null) {
+            return TaskReach(dataFiles, dataNamed) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        }
+        val readsEveryModule = { anyScript(ownScripts) { _, text -> BuildScriptReach.readsOtherProjects(text) } }
+        // The class paths and task dependencies behind the project directories are resolved only once a module script
+        // asks for its reach.
+        val task = TaskRoots(rootDir, projectRel, readsEveryModule) {
+            val modules = modulesOnPath(moduleDirectories.get(), onPath)
+            val depended = dependedProjects.orNull
+            if (modules == null || depended == null) {
+                null
+            } else {
+                val projects = (ancestorDirectories + modules + depended).map(File::toPath)
+                (sourceRoots.files.map(File::toPath) + resources + classRoots + projects).mapNotNull(paths::relativize)
+            }
+        }
+        return TaskReach(dataFiles, dataNamed) { path, base ->
             if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
                 BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT
             } else {
@@ -301,6 +343,10 @@ internal class SelectionRun private constructor(
                 own,
                 modules,
                 ancestorDirectories(project),
+                generateSequence(project) { it.parent }.map { it.buildFile }.toList(),
+                IsolatedProjects.active(project).let { isolated ->
+                    project.providers.provider { if (isolated) null else dependedProjects(project, test) }
+                },
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),
@@ -355,6 +401,35 @@ internal class SelectionRun private constructor(
                 return directories.toList()
             } catch (e: Exception) {
                 project.logger.info("testImpact: the runtime class path of ${project.path} could not be resolved, build scripts run in full", e)
+                return null
+            }
+        }
+
+        /**
+         * The directories of the projects of this build owning a task that [test] depends on, directly or through
+         * other tasks (`dependsOn(":b:distZip")`, the producer of an input): what such a task makes reaches the tests
+         * outside the class path. Only the task dependencies are walked, never a file collection, so no listing is
+         * read before the task that writes it ran. A task is placed by its path, never through `Task.project`; a path
+         * this build does not hold (an included build's task) adds nothing. Absent when the walk fails, and never
+         * walked under isolated projects, which forbid it: the caller then keeps the full run.
+         */
+        private fun dependedProjects(project: Project, test: Test): List<File>? {
+            try {
+                val seen = LinkedHashSet<Task>()
+                val pending = ArrayDeque<Task>()
+                pending.add(test)
+                while (pending.isNotEmpty()) {
+                    val task = pending.removeFirst()
+                    for (dependency in task.taskDependencies.getDependencies(task)) {
+                        if (seen.add(dependency)) pending.add(dependency)
+                    }
+                }
+                val root = project.rootProject
+                return seen.mapNotNullTo(LinkedHashSet()) { task ->
+                    root.findProject(task.path.substringBeforeLast(':').ifEmpty { ":" })?.projectDir
+                }.toList()
+            } catch (e: Exception) {
+                project.logger.info("testImpact: the task dependencies of ${test.path} could not be resolved, build scripts run in full", e)
                 return null
             }
         }
