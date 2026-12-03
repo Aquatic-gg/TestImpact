@@ -45,11 +45,19 @@ class ResultCacheTrustResolutionTest {
     }
 
     @Test
-    fun `a pattern made only of stars is rejected`() {
-        for (entry in listOf("*", "**")) {
+    fun `a pattern without a literal character is rejected`() {
+        for (entry in listOf("*", "**", "*.*", "**.*", "*.**")) {
             val error = assertFailsWith<IllegalArgumentException> { ResultCacheTrustResolution.resolve(entry, null, emptySet()) }
             assertTrue("name the classes instead" in error.message.orEmpty())
         }
+    }
+
+    @Test
+    fun `patterns with a literal character are accepted`() {
+        assertEquals(
+            listOf("com.acme.Clock", "gg.aquatic.*"),
+            ResultCacheTrustResolution.resolve("gg.aquatic.*,com.acme.Clock", null, emptySet())
+        )
     }
 
     @Test

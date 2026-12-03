@@ -10,7 +10,9 @@ import gg.aquatic.testimpact.seed.SeedRules
  * the others; a blank value counts as unset.
  *
  * An entry is the group `clock` or `random`, or a class name pattern with the syntax of `alwaysRun`. The groups
- * `duration`, `network` and `container` cannot be trusted as a whole; the message says to name the class instead.
+ * `duration`, `network` and `container` cannot be trusted as a whole, and neither can a pattern without a literal
+ * character (only `*` and `.`, such as `*` or `*.*`), which would match every class; the message says to name the class
+ * instead.
  */
 internal object ResultCacheTrustResolution {
     private const val GRADLE_SOURCE = "Gradle property 'testImpact.resultCacheTrust'"
@@ -43,7 +45,7 @@ internal object ResultCacheTrustResolution {
     private fun problem(entry: String): String? = when {
         entry.length > SeedRules.MAX_LENGTH -> "is longer than ${SeedRules.MAX_LENGTH} characters"
         entry.lowercase() in untrustable -> "cannot be trusted as a group, name the classes instead"
-        entry.all { it == '*' } -> "matches every class, name the classes instead"
+        entry.all { it == '*' || it == '.' } -> "matches every class, name the classes instead"
         entry == NondeterminismPolicy.TRUST_CLOCK || entry == NondeterminismPolicy.TRUST_RANDOM -> null
         !SeedRules.isPattern(entry) -> "is neither clock, random nor a class name pattern"
         else -> null
