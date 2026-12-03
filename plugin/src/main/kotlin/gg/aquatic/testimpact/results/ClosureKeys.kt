@@ -155,7 +155,7 @@ internal class ClosureKeys private constructor(
             }
             for ((from, name) in names.withIndex()) {
                 for (edge in graph.dependencies(name)) {
-                    index[edge.to]?.let { if (it != from) link(from, it, edge.kind < EdgeKind.CONSTANT) }
+                    index[edge.to]?.let { if (it != from) link(from, it, edge.kind.runsCode) }
                 }
                 for (member in graph.ownedBy(name)) index[member]?.let { if (it != from) link(from, it, runs = true) }
                 for (edge in seeds.dependents(name)) {

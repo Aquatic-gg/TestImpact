@@ -135,7 +135,7 @@ internal data class ImpactReport(
      * @property state none (no file), known or damaged (the file is ignored).
      * @property ordering whether the `order` setting is on.
      * @property order the selected test classes in the order they start, empty unless [ordering] is on, the run is
-     * selected and the history is known.
+     * selected and the history is known; it leaves out the classes the result cache reuses, as they do not start.
      * @property slowest the slowest recorded classes, slowest first, at most [SLOWEST_LIMIT].
      * @property longPole the slowest recorded class and its share of the summed times, null unless the history is known.
      * @property alwaysRun the recorded cost of the classes matching `alwaysRun`, null when none matches.
