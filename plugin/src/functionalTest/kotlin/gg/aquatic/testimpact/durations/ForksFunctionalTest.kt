@@ -227,6 +227,32 @@ class ForksFunctionalTest {
     }
 
     @Test
+    fun `a fresh JVM per class on one fork records one fork and no forked red`() {
+        fixture("PlainA", "PlainB", "PlainC")
+        ImpactFixture.file(
+            projectDir, "src/test/java/app/RedD.java",
+            "package app;\n\nimport org.junit.jupiter.api.Test;\n\nclass RedD {\n    @Test\n    void fails() {\n        throw new AssertionError(\"red\");\n    }\n}\n",
+        )
+        Files.writeString(
+            projectDir.resolve("build.gradle.kts"),
+            Files.readString(projectDir.resolve("build.gradle.kts")) + "tasks.test { forkEvery = 1; maxParallelForks = 1 }\n",
+        )
+        val args = arrayOf("cleanTest", "test", "-PtestImpact=full", "-PtestImpact.autoForks=true", "--max-workers=2", "--info")
+
+        runner(*args).buildAndFail()
+        runner(*args).buildAndFail()
+        val recorded = DurationFile.read(durations) as DurationRead.Known
+        val red = recorded.entries.getValue("app.RedD")
+
+        assertEquals(1, red.forks)
+        assertEquals(0, red.forkedRedRun)
+        assertTrue(ForkSafety.notForkSafe(recorded).isEmpty())
+        val third = runner(*args).buildAndFail()
+        assertFalse(third.output.contains("(recheck)"))
+        assertFalse(third.output.contains("(not-fork-safe)"))
+    }
+
+    @Test
     fun `the configuration cache is reused and the fork count still follows the history`() {
         needTwoCores()
         fixture("PlainA", "PlainB", "PlainC", "PlainD")
