@@ -5,6 +5,8 @@ import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.durations.DurationEntry
 import gg.aquatic.testimpact.durations.DurationRead
 import gg.aquatic.testimpact.durations.DurationSummary
+import gg.aquatic.testimpact.durations.ForkPlan
+import gg.aquatic.testimpact.durations.ForkSafety
 import gg.aquatic.testimpact.durations.RunOrder
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.gradle.TaskOutcome
@@ -35,13 +37,14 @@ internal object ReportBuilder {
         durations: Map<String, DurationRead> = emptyMap(),
         ordering: Boolean = false,
         rules: SeedRules = SeedRules.NONE,
+        forkSetting: ForkSetting = ForkSetting.OFF,
     ): ImpactReport {
         val sorted = outcomes.sortedBy { it.decision.taskPath }
         val tasks = sorted.map { outcome ->
             val shown = memory[outcome.decision.taskPath]?.let(RedMemory::of) ?: RedMemory.NONE
             val built = task(outcome, scrubber)
             val recorded = durations[outcome.decision.taskPath] ?: DurationRead.None
-            built.copy(redMemory = shown, durations = runDurations(built, recorded, ordering, rules))
+            built.copy(redMemory = shown, durations = runDurations(built, recorded, ordering, rules, forkSetting))
         }
         val known = tasks.filter { it.result == ImpactReport.Result.SELECTED }
         val first = sorted.firstOrNull { it.detection != null }
@@ -70,6 +73,7 @@ internal object ReportBuilder {
         read: DurationRead,
         ordering: Boolean,
         rules: SeedRules,
+        forkSetting: ForkSetting,
     ): ImpactReport.RunDurations {
         val known = (read as? DurationRead.Known)?.takeIf { it.entries.isNotEmpty() }
         val state = when {
@@ -94,7 +98,19 @@ internal object ReportBuilder {
             longPole = known?.let(DurationSummary::longPole),
             alwaysRun = known?.let { DurationSummary.alwaysRun(it, rules) },
             spread = known?.let(DurationSummary::spread).orEmpty(),
+            forks = known?.let { forks(task, it, forkSetting) },
+            notForkSafe = known?.let(ForkSafety::notForkSafe).orEmpty(),
         )
+    }
+
+    private fun forks(task: ImpactReport.Task, known: DurationRead.Known, setting: ForkSetting): ImpactReport.Forks {
+        val selected = if (task.result == ImpactReport.Result.SELECTED) task.tests.mapNotNull { known.entries[it.className] } else emptyList()
+        val running = selected.ifEmpty { known.entries.values.toList() }
+        val own = setting.own[task.path] ?: 1
+        val decision = ForkPlan.decide(
+            running, own, setting.cores, setting.cores, ForkSafety.notForkSafe(known), ForkSafety.lastRunForkedRed(known),
+        )
+        return ImpactReport.Forks(setting.enabled, own, decision.forks, decision.reason.label, setting.cores)
     }
 
     private fun changes(

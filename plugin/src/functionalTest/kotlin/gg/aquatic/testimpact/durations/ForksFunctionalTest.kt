@@ -4,7 +4,6 @@ import gg.aquatic.testimpact.gradle.GitFixture
 import gg.aquatic.testimpact.gradle.ImpactFixture
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
-import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -26,17 +25,28 @@ class ForksFunctionalTest {
 
     private val durations: Path get() = projectDir.resolve("build/testimpact/durations/test.txt")
 
-    private fun runner(vararg args: String): GradleRunner = GradleRunner.create()
-        .withProjectDir(projectDir.toFile())
-        .withPluginClasspath()
-        .withArguments(args.toList() + listOf("--configuration-cache", "--warning-mode=fail", "--no-watch-fs", "--stacktrace"))
-        .forwardOutput()
+    /** The idle cores are fixed, so the load of the machine running the suite cannot change the fork count. */
+    private val freeCores = "-D${ApplyForks.FREE_CORES_PROPERTY}=2"
+
+    private fun runner(vararg args: String): GradleRunner {
+        clearWorkers()
+        return GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath()
+            .withArguments(args.toList() + listOf(freeCores, "--configuration-cache", "--warning-mode=fail", "--no-watch-fs", "--stacktrace"))
+            .forwardOutput()
+    }
+
+    private fun clearWorkers() {
+        val dir = projectDir.resolve("build/workers")
+        if (Files.isDirectory(dir)) Files.list(dir).use { files -> files.toList().forEach(Files::delete) }
+    }
 
     private fun run(autoForks: Boolean, workers: Int = 2, vararg more: String): BuildResult = runner(
         "cleanTest", "test", "-PtestImpact=full", "-PtestImpact.autoForks=$autoForks", "--max-workers=$workers", "--info", *more,
     ).build()
 
-    private fun fixture(vararg classes: String, lock: Boolean = false) {
+    private fun fixture(vararg classes: String, pair: Boolean = false) {
         ImpactFixture.file(projectDir, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
         ImpactFixture.file(projectDir, ".gitignore", "build/\n.gradle/\n.kotlin/\n")
         ImpactFixture.file(
@@ -67,27 +77,22 @@ class ForksFunctionalTest {
                     Files.writeString(dir.resolve(name), System.getProperty("org.gradle.test.worker", "none"));
                 }
 
-                /** Held for 3 s by whoever creates the file first; a second JVM meeting it fails at once. */
-                static void exclusive(String name) throws Exception {
-                    Path lock = Path.of("build", "lock");
-                    Files.createDirectories(lock.getParent());
-                    try {
-                        Files.createFile(lock);
-                    } catch (java.nio.file.FileAlreadyExistsException e) {
-                        throw new AssertionError(name + " met the lock of another JVM");
+                /** Fails when the class `other` ran in another test JVM; waits at most 5 s for its record, never in a single JVM. */
+                static void sameJvmAs(String name, String other) throws Exception {
+                    record(name);
+                    Path file = Path.of("build", "workers", other);
+                    long end = System.nanoTime() + 5_000_000_000L;
+                    while (!Files.exists(file) && System.nanoTime() < end) Thread.sleep(50);
+                    if (Files.exists(file) && !Files.readString(file).equals(System.getProperty("org.gradle.test.worker", "none"))) {
+                        throw new AssertionError(name + " ran in another JVM than " + other);
                     }
-                    try {
-                        record(name);
-                        Thread.sleep(3000);
-                    } finally {
-                        Files.deleteIfExists(lock);
-                    }
+                    Thread.sleep(1500);
                 }
             }
             """.trimIndent() + "\n",
         )
         for (name in classes) {
-            val body = if (lock && name.startsWith("Lock")) "Workers.exclusive(\"$name\");" else "Workers.record(\"$name\"); Thread.sleep(1500);"
+            val body = if (pair && name == "PairB") "Workers.sameJvmAs(\"PairB\", \"PairA\");" else "Workers.record(\"$name\"); Thread.sleep(1500);"
             ImpactFixture.file(
                 projectDir, "src/test/java/app/$name.java",
                 "package app;\n\nimport org.junit.jupiter.api.Test;\n\nclass $name {\n    @Test\n    void runs() throws Exception {\n        $body\n    }\n}\n",
@@ -116,10 +121,6 @@ class ForksFunctionalTest {
 
     private fun needTwoCores() = assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "needs at least two cores")
 
-    /** The plugin leaves forks to the idle cores; a busy machine, such as one running the whole suite, proves nothing here. */
-    private fun needIdleCores(result: BuildResult) =
-        assumeFalse(result.output.contains("(no-free-cores)"), "the machine had no idle core to fork onto")
-
     @Test
     fun `with the setting on and a history the classes run in two forks`() {
         needTwoCores()
@@ -128,7 +129,6 @@ class ForksFunctionalTest {
 
         val result = run(autoForks = true)
 
-        needIdleCores(result)
         assertEquals(2, workerIds().size, result.output)
         assertContains(result.output, "(computed)")
     }
@@ -205,8 +205,8 @@ class ForksFunctionalTest {
     @Test
     fun `a class that fails only forked is rechecked alone and then keeps the own count`() {
         needTwoCores()
-        fixture("LockA", "LockB", "PlainC", "PlainD", lock = true)
-        history(2, "LockA" to 10_000L, "LockB" to 10_000L, "PlainC" to 10_000L, "PlainD" to 10_000L)
+        fixture("PairA", "PairB", "PlainC", "PlainD", pair = true)
+        history(2, "PairA" to 10_000L, "PairB" to 10_000L, "PlainC" to 10_000L, "PlainD" to 10_000L)
 
         val forked = runner(
             "cleanTest", "test", "-PtestImpact=full", "-PtestImpact.autoForks=true", "--max-workers=2", "--info",
@@ -219,8 +219,7 @@ class ForksFunctionalTest {
         assertContains(recheck.output, "(recheck)")
         val afterGreen = DurationFile.read(durations) as DurationRead.Known
         val named = ForkSafety.notForkSafe(afterGreen)
-        assertEquals(1, named.size, named.toString())
-        assertTrue(named.single().startsWith("app.Lock"))
+        assertEquals(listOf("app.PairB"), named)
 
         val later = run(autoForks = true)
         assertContains(later.output, "(not-fork-safe)")
@@ -239,7 +238,6 @@ class ForksFunctionalTest {
 
         assertContains(second.output, "Reusing configuration cache")
         assertFalse(second.output.contains("Calculating task graph"))
-        needIdleCores(second)
         assertEquals(2, workerIds().size)
     }
 }

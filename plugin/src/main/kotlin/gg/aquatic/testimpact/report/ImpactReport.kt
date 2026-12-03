@@ -94,6 +94,8 @@ internal data class ImpactReport(
      * @property longPole the slowest recorded class and its share of the summed times, null unless the history is known.
      * @property alwaysRun the recorded cost of the classes matching `alwaysRun`, null when none matches.
      * @property spread classes whose recorded times vary at least twice over two or more runs, sorted by name.
+     * @property forks what the fork count rules decide for the classes the task would run, null unless the history is known.
+     * @property notForkSafe classes recorded as failing only when forked, sorted by name.
      */
     data class RunDurations(
         val state: DurationState,
@@ -103,12 +105,31 @@ internal data class ImpactReport(
         val longPole: LongPole? = null,
         val alwaysRun: AlwaysRunCost? = null,
         val spread: List<Spread> = emptyList(),
+        val forks: Forks? = null,
+        val notForkSafe: List<String> = emptyList(),
     ) {
         companion object {
             const val SLOWEST_LIMIT = 10
             val NONE = RunDurations(DurationState.NONE, false, emptyList(), emptyList())
         }
     }
+
+    /**
+     * The fork rules applied at report time, with every core counted as idle: the run itself samples the cpu load.
+     *
+     * @property enabled whether `autoForks` is on; the numbers are shown either way, as what the setting would do.
+     * @property own the task's `maxParallelForks`.
+     * @property computed the fork count the rules give.
+     * @property reason the rule that chose it, as the log prints it.
+     * @property cores the processors of the machine.
+     */
+    data class Forks(
+        val enabled: Boolean,
+        val own: Int,
+        val computed: Int,
+        val reason: String,
+        val cores: Int,
+    )
 
     enum class DurationState { NONE, KNOWN, DAMAGED }
 

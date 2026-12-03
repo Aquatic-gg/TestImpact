@@ -137,14 +137,14 @@ internal object TestTaskWiring {
             )
             val durations = durationsFile(project, name)
             test.doFirst(RecordDurations(durations, selectionInputs, path))
-            if (order) {
+            if (order || autoForks) {
                 val orderFile = project.layout.buildDirectory.file("testimpact/order/${FallbackCapture.fileName(name)}.txt")
                 val jarDirectory = project.layout.buildDirectory.dir("testimpact/orderer")
                 // Gradle fingerprints the classpath once and does not read it again, so the jar has to be on it already;
                 // the file itself is written by OrderClasses. Its content is the same on every machine, so the cache key
                 // differs from a build without `order` only.
                 test.classpath += project.files(jarDirectory.map { OrdererJar.entries(it.asFile.toPath()) })
-                test.doFirst(OrderClasses(durations, orderFile, jarDirectory, selectionInputs))
+                test.doFirst(OrderClasses(durations, orderFile, jarDirectory, selectionInputs, order, autoForks))
             }
             if (autoForks) {
                 // Added last, so it runs first: the listener and the orderer read the fork count it sets.

@@ -147,6 +147,24 @@ class ReportTextTest {
     }
 
     @Test
+    fun `the fork line shows only when the setting is on and the not fork safe classes are named`() {
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            false,
+            emptyList(),
+            emptyList(),
+            forks = ImpactReport.Forks(true, 1, 3, "computed", 8),
+            notForkSafe = listOf("c.A", "c.B"),
+        )
+
+        assertEquals(listOf("forks: 3 of 8 cores (computed)", "not fork-safe: c.A, c.B"), ReportText.durationLines(known))
+        assertEquals(
+            listOf("not fork-safe: c.A, c.B"),
+            ReportText.durationLines(known.copy(forks = known.forks?.copy(enabled = false))),
+        )
+    }
+
+    @Test
     fun `the run order is cut at fifty classes`() {
         val order = (1..53).map { "c.T$it" }
         val line = ReportText.durationLines(

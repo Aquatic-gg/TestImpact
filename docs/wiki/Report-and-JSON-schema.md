@@ -39,6 +39,8 @@ base main 0123456 merge-base 0123456: 1 changed files
   long pole: c.ServiceTest 5123 ms = 99% of 5130 ms
   alwaysRun: 7 ms per run (c.FastTest 7 ms, 3 runs)
   spread: c.ServiceTest 2100..5123 ms over 3 runs
+  forks: 1 of 8 cores (long-pole-bound)
+  not fork-safe: c.LockTest
 :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
   red memory: none
   durations: none
@@ -141,6 +143,14 @@ tasks[].durations.spread[].className | string | binary class name
 tasks[].durations.spread[].minMs | number | the fastest recorded time
 tasks[].durations.spread[].maxMs | number | the slowest recorded time
 tasks[].durations.spread[].runs | number | how many runs measured the class
+tasks[].durations.forks | object? | the fork rules applied to the classes the task would run, every core counted as idle (the run samples the cpu load itself); `null` unless `known`. The text line `forks:` is printed only when `enabled`
+tasks[].durations.forks.enabled | boolean | the `autoForks` setting is on; when `false` the numbers show what it would do
+tasks[].durations.forks.own | number | the task's own `maxParallelForks`
+tasks[].durations.forks.computed | number | the fork count the rules give
+tasks[].durations.forks.reason | string | `computed`, `own-setting`, `no-history`, `long-pole-bound`, `too-short`, `no-free-cores`, `not-fork-safe` or `recheck`
+tasks[].durations.forks.cores | number | the processors of the machine that wrote the report
+tasks[].durations.notForkSafe | array | classes recorded as failing in a run with several forks and passing alone afterwards, sorted by name; empty unless `known`
+tasks[].durations.notForkSafe[] | string | binary class name
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks
 totals.fullRunTasks | number | tasks that run in full

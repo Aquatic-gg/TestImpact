@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.change.UnknownReason
 import gg.aquatic.testimpact.durations.AlwaysRunCost
 import gg.aquatic.testimpact.durations.AlwaysRunEntry
 import gg.aquatic.testimpact.durations.DurationEntry
+import gg.aquatic.testimpact.durations.DurationFile
 import gg.aquatic.testimpact.durations.LongPole
 import gg.aquatic.testimpact.durations.Spread
 import gg.aquatic.testimpact.seed.SeedRules
@@ -385,6 +386,62 @@ class ReportBuilderTest {
             assertEquals(null, shown.alwaysRun)
             assertEquals(emptyList(), shown.spread)
         }
+    }
+
+    @Test
+    fun `a one class history is a long pole of one hundred percent`() {
+        val read = history(DurationEntry("c.Only", 4200, DurationResult.GREEN, 3))
+
+        val durations = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList())),
+            durations = mapOf(":c:test" to read),
+        ).tasks.single().durations
+
+        assertEquals(LongPole("c.Only", 4200, 4200, 100), durations.longPole)
+        assertEquals(emptyList(), durations.spread)
+    }
+
+    @Test
+    fun `a version one entry has no spread and raises no warning state`() {
+        val read = DurationFile.parse("testimpact-durations 1\nrun=2\nc.Old\t3000\tgreen\t2\nc.Fast\t500\tgreen\t2\n")
+
+        val durations = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList())),
+            durations = mapOf(":c:test" to read),
+        ).tasks.single().durations
+
+        assertEquals(ImpactReport.DurationState.KNOWN, durations.state)
+        assertEquals(LongPole("c.Old", 3000, 3500, 85), durations.longPole)
+        assertEquals(emptyList(), durations.spread)
+        assertEquals(emptyList(), durations.notForkSafe)
+    }
+
+    @Test
+    fun `the fork rules are shown with the own count and the not fork safe classes are named`() {
+        val read = history(
+            DurationEntry("c.A", 10_000, DurationResult.GREEN, 4),
+            DurationEntry("c.B", 10_000, DurationResult.GREEN, 4),
+            DurationEntry("c.C", 10_000, DurationResult.GREEN, 4),
+            DurationEntry("c.D", 10_000, DurationResult.GREEN, 4, forkedRedRun = 2, singleGreenRun = 3),
+        )
+        val clean = history(
+            DurationEntry("c.A", 10_000, DurationResult.GREEN, 4),
+            DurationEntry("c.B", 10_000, DurationResult.GREEN, 4),
+            DurationEntry("c.C", 10_000, DurationResult.GREEN, 4),
+            DurationEntry("c.D", 10_000, DurationResult.GREEN, 4),
+        )
+        val selections = listOf(ReportFixtures.known(":c:test", emptyList()), ReportFixtures.known(":c:other", emptyList()))
+
+        val report = ReportFixtures.report(
+            selections,
+            durations = mapOf(":c:test" to read, ":c:other" to clean),
+            forkSetting = ForkSetting(true, mapOf(":c:test" to 1), 8),
+        )
+
+        val named = report.tasks.single { it.path == ":c:test" }.durations
+        assertEquals(listOf("c.D"), named.notForkSafe)
+        assertEquals(ImpactReport.Forks(true, 1, 1, "not-fork-safe", 8), named.forks)
+        assertEquals(ImpactReport.Forks(true, 1, 4, "computed", 8), report.tasks.single { it.path == ":c:other" }.durations.forks)
     }
 
     @Test

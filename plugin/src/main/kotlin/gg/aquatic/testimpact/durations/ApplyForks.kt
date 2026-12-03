@@ -63,8 +63,17 @@ internal class ApplyForks(
     }
 
     private fun freeCores(cores: Int): Int {
+        System.getProperty(FREE_CORES_PROPERTY)?.trim()?.toIntOrNull()?.let { return it.coerceIn(1, cores) }
         val load = (ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean)?.cpuLoad ?: return cores
         if (load.isNaN() || load < 0.0) return cores
         return ceil(cores * (1.0 - load.coerceAtMost(1.0))).toInt().coerceIn(1, cores)
+    }
+
+    internal companion object {
+        /**
+         * Test hook, not a setting: a whole number fixes the idle cores instead of the cpu load sample, clamped to
+         * 1..cores; anything else is ignored. The functional tests set it so a busy machine cannot change the count.
+         */
+        const val FREE_CORES_PROPERTY = "testimpact.internal.freeCores"
     }
 }

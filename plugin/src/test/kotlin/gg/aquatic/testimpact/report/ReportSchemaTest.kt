@@ -60,6 +60,7 @@ class ReportSchemaTest {
                     mapOf(
                         "c.ServiceTest" to DurationEntry(
                             "c.ServiceTest", 4000, DurationResult.GREEN, 2, forks = 1, runs = 2, minMs = 1500, maxMs = 4000,
+                            forkedRedRun = 1, singleGreenRun = 2,
                         ),
                     ),
                 ),
@@ -67,6 +68,7 @@ class ReportSchemaTest {
             ),
             ordering = true,
             durationRules = SeedRules.of(emptyList(), listOf("c.*Test")),
+            forkSetting = ForkSetting(true, mapOf(":c:test" to 1), 4),
         )
     }
 

@@ -100,6 +100,16 @@ internal object ReportJson {
             "spread" to task.durations.spread.map {
                 linkedMapOf("className" to it.className, "minMs" to it.minMs, "maxMs" to it.maxMs, "runs" to it.runs)
             },
+            "forks" to task.durations.forks?.let {
+                linkedMapOf(
+                    "enabled" to it.enabled,
+                    "own" to it.own,
+                    "computed" to it.computed,
+                    "reason" to it.reason,
+                    "cores" to it.cores,
+                )
+            },
+            "notForkSafe" to task.durations.notForkSafe,
         ),
     )
 

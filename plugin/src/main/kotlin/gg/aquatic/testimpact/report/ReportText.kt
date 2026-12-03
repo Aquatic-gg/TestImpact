@@ -115,6 +115,12 @@ internal object ReportText {
                 },
             )
         }
+        durations.forks?.takeIf { it.enabled }?.let {
+            lines.add("forks: ${it.computed} of ${it.cores} cores (${it.reason})")
+        }
+        if (durations.notForkSafe.isNotEmpty()) {
+            lines.add("not fork-safe: " + durations.notForkSafe.joinToString(", ") { oneLine(it) })
+        }
         return lines
     }
 

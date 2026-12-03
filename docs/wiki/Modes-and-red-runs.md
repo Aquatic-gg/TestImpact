@@ -70,6 +70,20 @@ With `order` on (see [Configuration](Configuration.md)) the task starts the clas
 - **A damaged or foreign-version file** is ignored with one warning per build and overwritten by the next run; the report shows `durations: damaged, ignored`. Without history the order is the previous one.
 - **`clean`** deletes the file with the rest of the build directory. A file of one machine is not shared with another.
 
+## Fork count from durations
+
+With `autoForks` on (see [Configuration](Configuration.md)) a `Test` task that keeps the default `maxParallelForks` of 1 gets a fork count computed from the recorded durations of the classes it is about to run: the selected ones, or every recorded class when the whole task runs. Without a usable duration file, or with the setting off, the task keeps its own count. A task that sets `maxParallelForks` above 1 itself keeps it (`own-setting`). The count is set after the task's inputs were fingerprinted, so it never changes the cache key, and Gradle still caps the forks at `--max-workers`. Which classes run never changes.
+
+The rules, in this order:
+
+1. A class that holds at least 50% of the summed times bounds the run, more forks cannot shorten it: the task keeps its own count (`long-pole-bound`).
+2. Otherwise forks = the smallest of `ceil(total / longest)`, `total / 5000 ms` (a fork must have at least 5 seconds of recorded work), the number of classes, the cores of the machine and the idle cores (`ceil(cores * (1 - cpu load))`, at least 1). A result that does not exceed the own count keeps it (`too-short`, or `no-free-cores` when only the idle cores held it back).
+3. With more than one fork the classes start longest first, after the red classes of the last run. An orderer of your own still wins, see above.
+
+The task logs one info line with the count and the reason: `computed`, `own-setting`, `no-history`, `long-pole-bound`, `too-short`, `no-free-cores`, `not-fork-safe` or `recheck`. The report shows the same rules with every core counted as idle (`forks:` line, `durations.forks` in the JSON).
+
+**Not fork-safe.** A class that failed in a run with more than one fork and passed in a later run with one fork is named `not fork-safe` in the report (`durations.notForkSafe`). After a forked run that left a class red, the next run uses the own count (`recheck`), which tells a real failure from a forking problem. While a class is named, the task keeps its own count (`not-fork-safe`). To clear the name run `clean` or delete `build/testimpact/durations/<task>.txt`; fix the class first, otherwise the next forked run names it again.
+
 ### File format
 
 The file is plain text and may be read by other tools, for example to balance shards of a test run. Lines are separated by `\n`:

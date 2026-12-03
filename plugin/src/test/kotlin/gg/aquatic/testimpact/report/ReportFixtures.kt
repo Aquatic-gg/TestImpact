@@ -90,6 +90,7 @@ internal object ReportFixtures {
         durations: Map<String, DurationRead> = emptyMap(),
         ordering: Boolean = false,
         durationRules: SeedRules = settings.rules,
+        forkSetting: ForkSetting = ForkSetting.OFF,
     ): ImpactReport {
         val first = selections.minOfOrNull { it.taskPath }
         val outcomes = selections.map { selection ->
@@ -104,6 +105,6 @@ internal object ReportFixtures {
                 SelectionOutcome(decision, detection, seeds, selection, detected, incremental = outcome)
             }
         }
-        return ReportBuilder.build(project, outcomes, scrubber, memory, durations, ordering, durationRules)
+        return ReportBuilder.build(project, outcomes, scrubber, memory, durations, ordering, durationRules, forkSetting)
     }
 }
