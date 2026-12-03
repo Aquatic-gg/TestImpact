@@ -86,6 +86,10 @@ class BaselineFunctionalTest {
         val published = baselines().single()
         assertTrue(published.readText().contains("commit=${mergeBase()}"))
 
+        // A first-run decides before any class is read, so the full run left no facts to share; a selection does.
+        IncrementalFixture.calc(a, 3)
+        report(a, "-PtestImpact.incremental=true")
+
         val b = checkoutB("feature")
         IncrementalFixture.calc(b, 2)
 
