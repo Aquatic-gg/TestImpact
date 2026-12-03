@@ -13,9 +13,28 @@ internal data class RedState(
     val unknownFailure: Boolean,
     val lastPhase: RunPhase?,
     val lastResult: RunResult?,
+    val quickNotRun: Int? = null,
 ) {
     /** The state while a run of [phase] is in progress: what was owed stays owed. */
-    fun started(phase: RunPhase): RedState = copy(lastPhase = phase, lastResult = RunResult.RUNNING)
+    fun started(phase: RunPhase): RedState = copy(lastPhase = phase, lastResult = RunResult.RUNNING, quickNotRun = null)
+
+    /**
+     * The state after a quick or full run that stopped at its first failure. A red class that never finished stays
+     * red: only a class in [finishedGreen] leaves the memory. A quick run also counts the red classes that had no
+     * result in [quickNotRun]; a full run leaves it null.
+     */
+    fun quickStopped(
+        failures: Set<String>,
+        unknown: Boolean,
+        finishedGreen: Set<String>,
+        phase: RunPhase = RunPhase.QUICK,
+    ): RedState {
+        val (merged, leftOut) = RedStateFile.fit(failures + (red - finishedGreen))
+        return RedState(
+            true, sorted(merged), unknownFailure || unknown || leftOut, phase, RunResult.RED,
+            if (phase == RunPhase.QUICK) (merged - failures).size else null,
+        )
+    }
 
     /** The state after a run of [phase] ended with [failures] (outer class names) and maybe a failure without a class. */
     fun finished(phase: RunPhase, failures: Set<String>, unknown: Boolean): RedState {
@@ -32,7 +51,7 @@ internal data class RedState(
                 if (isRed) {
                     val (merged, leftOut) = RedStateFile.fit(red + failures)
                     RedState(true, merged, unknownFailure || unknown || leftOut, phase, result)
-                } else copy(lastPhase = phase, lastResult = result)
+                } else copy(lastPhase = phase, lastResult = result, quickNotRun = null)
         }
     }
 

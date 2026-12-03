@@ -28,9 +28,14 @@ import java.util.concurrent.atomic.AtomicReference
  * Callbacks may arrive from several threads: the work per event is a set insert, and the file is touched only at the
  * start and the end of the run.
  *
+ * A [RunPhase.QUICK] or [RunPhase.FULL] run that [stops] at its first failure never reports the classes it did not
+ * reach, and Gradle may re-type the suites it cut short as skipped. So a red class leaves the memory only when its own
+ * class suite finished green before the stop; the failures and these green classes together decide what stays red.
+ *
  * @param phase decides what the run covers; asked once, when the run starts.
  * @param testPath the Test task the outcome belongs to, also for a quick run.
  * @param service receives the outcome of a [RunPhase.QUICK] run.
+ * @param stops whether the task stops at its first failure (`failFast`).
  */
 internal class RedListener(
     private val stateFile: Path,
@@ -38,8 +43,10 @@ internal class RedListener(
     private val testPath: String,
     private val service: EscalationService?,
     private val warn: (String) -> Unit,
+    private val stops: Boolean = false,
 ) : TestListener {
     private val failures: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val finishedGreen: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val unknownTest = AtomicBoolean(false)
     private val written = AtomicBoolean(false)
     private val started = AtomicReference<Start?>(null)
@@ -56,7 +63,11 @@ internal class RedListener(
 
     override fun afterSuite(suite: TestDescriptor, result: TestResult) {
         if (result.resultType != TestResult.ResultType.FAILURE) {
-            if (suite.parent == null) finish()
+            if (suite.parent == null) {
+                finish()
+            } else if (result.resultType == TestResult.ResultType.SUCCESS) {
+                suite.className?.let { if (it == outerClass(it) && suite.name == it) finishedGreen.add(it) }
+            }
             return
         }
         if (suite.parent == null) {
@@ -80,10 +91,13 @@ internal class RedListener(
         val start = started.get() ?: return
         val (recorded, leftOut) = RedStateFile.fit(failures)
         val unknown = unknownTest.get() || leftOut
+        val stopped = stops && start.phase != RunPhase.PARTIAL && (recorded.isNotEmpty() || unknown)
+        val next = if (stopped) start.before.quickStopped(recorded, unknown, finishedGreen.toSet(), start.phase)
+        else start.before.finished(start.phase, recorded, unknown)
         try {
-            write(start.before.finished(start.phase, recorded, unknown))
+            write(next)
         } finally {
-            if (start.phase == RunPhase.QUICK) service?.quickFinished(testPath, recorded, unknown)
+            if (start.phase == RunPhase.QUICK) service?.quickFinished(testPath, recorded, unknown, next.quickNotRun)
         }
     }
 

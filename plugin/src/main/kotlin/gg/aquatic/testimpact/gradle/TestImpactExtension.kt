@@ -91,4 +91,11 @@ public abstract class TestImpactExtension {
      * full for that reason. 0 to 1,000,000; defaults to 12.
      */
     public abstract val wideChangeMinClasses: Property<Int>
+
+    /**
+     * Whether the quick phase of a red run stops at its first failing test. The red classes it did not reach stay
+     * red and the full run is still required before a green verdict. `false` runs every quick class, as before.
+     * Defaults to `true`.
+     */
+    public abstract val quickFailFast: Property<Boolean>
 }

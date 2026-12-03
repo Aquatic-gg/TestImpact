@@ -120,7 +120,7 @@ internal object TestTaskWiring {
             task.resultFile.set(project.layout.buildDirectory.file("testimpact/selection/$name.txt"))
         }
         val selection = select.flatMap { it.selectionFile }
-        val escalation = EscalationWiring.wire(project, testTask, select, selection, mode, userTests)
+        val escalation = EscalationWiring.wire(project, testTask, select, selection, mode, userTests, extension.quickFailFast)
         testTask.configure { test ->
             test.usesService(selectionInputs)
             test.dependsOn(select)

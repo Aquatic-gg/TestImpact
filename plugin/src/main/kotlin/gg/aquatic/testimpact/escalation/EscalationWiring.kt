@@ -31,6 +31,7 @@ internal object EscalationWiring {
         selection: Provider<RegularFile>,
         mode: TestImpactMode,
         userTests: Boolean,
+        quickFailFast: Provider<Boolean>,
     ): Escalation? = try {
         val name = testTask.name
         val quickName = PREFIX + name.replaceFirstChar { it.uppercase() }
@@ -47,6 +48,7 @@ internal object EscalationWiring {
             task.description = "Runs the red and the selected classes of '$name' before the full run."
             task.extensions.extraProperties.set(MARKER, true)
             QuickTaskSettings.copy(user, task, own)
+            task.failFast = quickFailFast.getOrElse(true)
             task.usesService(service)
             task.dependsOn(select)
             task.onlyIf(QuickPhaseSpec.REASON, QuickPhaseSpec(state, selection, mode == TestImpactMode.AUTO, userTests || launched(project), baseline))
