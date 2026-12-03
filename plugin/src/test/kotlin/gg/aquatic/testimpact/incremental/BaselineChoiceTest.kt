@@ -34,15 +34,17 @@ class BaselineChoiceTest {
         ChangedFile(ChangeStatus.MODIFIED, FileSnapshot(it, FileKind.SOURCE), FileSnapshot(it, FileKind.SOURCE))
     }
 
-    private fun record(edit: (TreeSnapshot) -> TreeSnapshot = { it }, repoId: String = repo, commit: String = merge) =
-        BaselineRecord(repoId, commit, edit(tree()))
+    private val build = "9".repeat(64)
+
+    private fun record(edit: (TreeSnapshot) -> TreeSnapshot = { it }, repoId: String = repo, commit: String = merge, build: String = this.build) =
+        BaselineRecord(repoId, build, commit, edit(tree()))
 
     private fun choose(
         read: BaselineRead,
         repoId: String? = repo,
         red: RedState = RedState.NONE,
         at: Instant = now,
-    ): BaselineDecision = BaselineChoice.choose(read, candidate, repoId, files, red, at)
+    ): BaselineDecision = BaselineChoice.choose(read, candidate, repoId, build, files, red, at)
 
     private fun refusal(read: BaselineRead, repoId: String? = repo, red: RedState = RedState.NONE, at: Instant = now): String =
         assertIs<BaselineDecision.Refused>(choose(read, repoId, red, at)).reason
@@ -78,6 +80,11 @@ class BaselineChoiceTest {
         assertEquals(BaselineChoice.REPO, refusal(BaselineRead.Found(record(repoId = "f".repeat(64)))))
         assertEquals(BaselineChoice.COMMIT, refusal(BaselineRead.Found(record(commit = "e".repeat(40)))))
         assertEquals(BaselineChoice.BASE_REF, refusal(BaselineRead.Found(record({ it.copy(baseRef = "origin/other") }))))
+    }
+
+    @Test
+    fun `a baseline of another build of the same repository is refused`() {
+        assertEquals(BaselineChoice.BUILD, refusal(BaselineRead.Found(record(build = "8".repeat(64)))))
     }
 
     @Test

@@ -8,6 +8,7 @@ import kotlin.test.assertNull
 
 class BaselineFileTest {
     private val repo = "a".repeat(64)
+    private val build = "f".repeat(64)
     private val commit = "d".repeat(40)
 
     private fun snapshot(entries: List<SnapshotEntry> = emptyList(), mergeBase: String = commit) = TreeSnapshot(
@@ -16,7 +17,7 @@ class BaselineFileTest {
         filter = "b".repeat(64), selection = "e".repeat(64), entries = entries,
     )
 
-    private fun record(snapshot: TreeSnapshot = snapshot()) = BaselineRecord(repo, snapshot.mergeBase, snapshot)
+    private fun record(snapshot: TreeSnapshot = snapshot()) = BaselineRecord(repo, build, snapshot.mergeBase, snapshot)
 
     private fun text(record: BaselineRecord = record()): String = String(assertNotNull(BaselineFile.encode(record)))
 
@@ -57,7 +58,7 @@ class BaselineFileTest {
     @Test
     fun `a commit that is not full hex is no record`() {
         listOf("abc123", "D".repeat(40), "g".repeat(40), "../" + "a".repeat(37)).forEach { bad ->
-            assertNull(BaselineFile.encode(BaselineRecord(repo, bad, snapshot(mergeBase = bad))), bad)
+            assertNull(BaselineFile.encode(BaselineRecord(repo, build, bad, snapshot(mergeBase = bad))), bad)
             assertNull(decode(text().replace("commit=$commit", "commit=$bad")), bad)
         }
     }
@@ -69,8 +70,15 @@ class BaselineFileTest {
 
     @Test
     fun `a bad repository id is no record`() {
-        assertNull(BaselineFile.encode(BaselineRecord("short", commit, snapshot())))
+        assertNull(BaselineFile.encode(BaselineRecord("short", build, commit, snapshot())))
         assertNull(decode(text().replace("repo=$repo", "repo=${"A".repeat(64)}")))
+    }
+
+    @Test
+    fun `a bad or missing build id is no record`() {
+        assertNull(BaselineFile.encode(BaselineRecord(repo, "short", commit, snapshot())))
+        assertNull(decode(text().replace("build=$build", "build=${"F".repeat(64)}")))
+        assertNull(decode(text().replace("build=$build\n", "")))
     }
 
     @Test
@@ -91,6 +99,6 @@ class BaselineFileTest {
     @Test
     fun `a text without a snapshot is no record`() {
         assertNull(decode(""))
-        assertNull(decode("testimpact-baseline 1\nrepo=$repo\ncommit=$commit\n"))
+        assertNull(decode("testimpact-baseline 1\nrepo=$repo\nbuild=$build\ncommit=$commit\n"))
     }
 }

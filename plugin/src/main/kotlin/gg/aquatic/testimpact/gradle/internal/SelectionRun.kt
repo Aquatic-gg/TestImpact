@@ -18,8 +18,10 @@ import gg.aquatic.testimpact.incremental.BaselineChoice
 import gg.aquatic.testimpact.incremental.BaselineDecision
 import gg.aquatic.testimpact.incremental.BaselineFile
 import gg.aquatic.testimpact.incremental.BaselineRead
+import gg.aquatic.testimpact.incremental.BaselinePrecedence
 import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.incremental.BaselineStore
+import gg.aquatic.testimpact.incremental.BuildIdentity
 import gg.aquatic.testimpact.incremental.OutputFingerprint
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.incremental.SnapshotCandidates
@@ -71,6 +73,7 @@ internal class SelectionRun private constructor(
     private val stateFile: File,
     /** The store of baselines in the Gradle user home; read only when `incremental` is on and this checkout has no green run. */
     private val baselineDir: File,
+    private val buildTreePath: String,
 ) {
 
     val taskPath: String get() = capture.taskPath
@@ -210,27 +213,29 @@ internal class SelectionRun private constructor(
         val localUsable = local != null && local.first.let {
             it.baseRef == tree.baseRef && it.baseCommit == tree.baseCommit && it.mergeBase == tree.mergeBase
         }
-        if (own.history != null && localUsable) return null
+        val hasMarker = own.history != null
+        if (!BaselinePrecedence.consults(hasMarker, localUsable)) return null
         val repoId = inputs.repoId(settingsDir.toPath())
+        val build = BuildIdentity.of(candidate.top, settingsDir.toPath(), buildTreePath)
         val commit = tree.mergeBase
         val read = if (repoId == null || !BaselineFile.isCommit(commit)) {
             BaselineRead.Missing
         } else {
-            BaselineStore.read(baselineDir.toPath(), repoId, taskPath, commit)
+            BaselineStore.read(baselineDir.toPath(), repoId, build, taskPath, commit)
         }
-        return when (val decision = BaselineChoice.choose(read, candidate, repoId, files, red, Instant.now())) {
+        return when (val decision = BaselineChoice.choose(read, candidate, repoId, build, files, red, Instant.now())) {
             BaselineDecision.Absent -> null
             is BaselineDecision.Refused -> BaselineLookup(own.copy(baselineNote = BaselineChoice.note(commit, decision.reason)), null, null)
             is BaselineDecision.Accepted -> {
-                val facts = if (own.history == null) {
+                val facts = if (BaselinePrecedence.suppliesMarker(hasMarker, true)) {
                     own.copy(history = RunRecord(decision.snapshot.toolchain.takeIf { it.isNotEmpty() }))
                 } else {
                     own
                 }
-                if (localUsable) {
-                    BaselineLookup(facts, null, null)
-                } else {
+                if (BaselinePrecedence.suppliesSnapshot(localUsable, true)) {
                     BaselineLookup(facts, decision.snapshot to commit.take(SHORT_COMMIT), decision.ref)
+                } else {
+                    BaselineLookup(facts, null, null)
                 }
             }
         }
@@ -303,6 +308,7 @@ internal class SelectionRun private constructor(
                 snapshotFile(project, test.name),
                 EscalationWiring.stateFile(project, test.name).get().asFile,
                 baselineDirectory(project.gradle.gradleUserHomeDir),
+                project.buildTreePath,
             )
         }
 

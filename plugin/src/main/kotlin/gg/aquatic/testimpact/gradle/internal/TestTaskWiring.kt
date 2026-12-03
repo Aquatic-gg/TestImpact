@@ -134,6 +134,8 @@ internal object TestTaskWiring {
                         EscalationWiring.stateFile(project, name).get().asFile,
                         FullRunCheck(selection, selectionInputs, baseline),
                         SelectionRun.baselineDirectory(project.gradle.gradleUserHomeDir),
+                        project.layout.settingsDirectory.asFile,
+                        project.buildTreePath,
                     ),
                 )
             }

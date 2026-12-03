@@ -16,6 +16,7 @@ import java.nio.file.Path
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -42,13 +43,19 @@ class RecordSnapshotTest {
     private var full = true
     private val baselineDir: Path get() = temp.resolve("baselines")
     private val repoId = "a".repeat(64)
+    private val settings: Path get() = tree.resolve("app")
+    private val buildTreePath = ":app"
+    private val build: String get() = BuildIdentity.of(tree, settings, buildTreePath)
 
     private fun action(): RecordSnapshot {
         val selection = project.provider { project.layout.projectDirectory.file(selectionPath.toString()) }
         val check = object : FullRunCheck(selection, inputs, emptySet()) {
             override fun isFull(test: Test): Boolean = full
         }
-        return RecordSnapshot(selection, inputs, snapshotPath.toFile(), statePath.toFile(), check, baselineDir.toFile())
+        return RecordSnapshot(
+            selection, inputs, snapshotPath.toFile(), statePath.toFile(), check, baselineDir.toFile(),
+            settings.toFile(), buildTreePath,
+        )
     }
 
     private fun green(applied: Boolean = true, task: String = ":test"): GreenRunListener {
@@ -196,7 +203,7 @@ class RecordSnapshotTest {
         inputs.get().cleanHeadOf = { head }
     }
 
-    private fun published(): BaselineRead = BaselineStore.read(baselineDir, repoId, ":test", mergeBase)
+    private fun published(): BaselineRead = BaselineStore.read(baselineDir, repoId, build, ":test", mergeBase)
 
     @kotlin.test.Test
     fun `a full run of an unchanged tree at the merge base publishes its baseline`() {
@@ -207,6 +214,9 @@ class RecordSnapshotTest {
 
         val record = assertNotNull((published() as? BaselineRead.Found)?.record)
         assertEquals(repoId, record.repoId)
+        assertEquals(build, record.build)
+        assertNotEquals(build, BuildIdentity.of(tree, tree.resolve("other"), buildTreePath))
+        assertNotEquals(build, BuildIdentity.of(tree, settings, ":included:app"))
         assertEquals(mergeBase, record.commit)
         assertEquals(emptyList(), record.snapshot.entries)
         assertEquals("2026-12-02T10:00:00Z", record.snapshot.writtenAt)

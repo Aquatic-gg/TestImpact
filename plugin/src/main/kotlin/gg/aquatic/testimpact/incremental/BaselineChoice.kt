@@ -12,6 +12,7 @@ import java.time.format.DateTimeParseException
  */
 internal object BaselineChoice {
     const val REPO: String = "baseline-repo"
+    const val BUILD: String = "baseline-build"
     const val COMMIT: String = "baseline-commit"
     const val BASE_REF: String = "baseline-base-ref"
     const val ENTRIES: String = "baseline-entries"
@@ -24,6 +25,7 @@ internal object BaselineChoice {
      * @param read what the store holds for the merge base of [candidate].
      * @param candidate the tree of this run.
      * @param repoId the repository of this build, null when it has none.
+     * @param build the [BuildIdentity] of this build.
      * @param files the changed files of the full diff, in the order of the entries of [candidate].
      * @param red the red memory of the task.
      */
@@ -31,6 +33,7 @@ internal object BaselineChoice {
         read: BaselineRead,
         candidate: SnapshotCandidate,
         repoId: String?,
+        build: String,
         files: List<ChangedFile>,
         red: RedState,
         now: Instant,
@@ -43,7 +46,7 @@ internal object BaselineChoice {
         }
         val snapshot = record.snapshot
         val tree = candidate.snapshot
-        refusal(record, tree, repoId, now)?.let { return BaselineDecision.Refused(it) }
+        refusal(record, tree, repoId, build, now)?.let { return BaselineDecision.Refused(it) }
         // The merge base is the same commit, so a base tip that moved since is no reason to refuse.
         val normalized = snapshot.copy(baseCommit = tree.baseCommit)
         return when (val comparison = SnapshotDelta.compare(normalized, tree, files, red)) {
@@ -55,7 +58,7 @@ internal object BaselineChoice {
     /** The text of the `first-run` detail that names why the baseline of [commit] was not used. */
     fun note(commit: String, reason: String): String = "baseline ${commit.take(SHORT_COMMIT)} refused: $reason"
 
-    private fun refusal(record: BaselineRecord, tree: TreeSnapshot, repoId: String, now: Instant): String? {
+    private fun refusal(record: BaselineRecord, tree: TreeSnapshot, repoId: String, build: String, now: Instant): String? {
         val snapshot = record.snapshot
         val written = try {
             Instant.parse(snapshot.writtenAt)
@@ -64,6 +67,7 @@ internal object BaselineChoice {
         }
         return when {
             record.repoId != repoId -> REPO
+            record.build != build -> BUILD
             record.commit != tree.mergeBase -> COMMIT
             snapshot.baseRef != tree.baseRef -> BASE_REF
             snapshot.entries.isNotEmpty() -> ENTRIES

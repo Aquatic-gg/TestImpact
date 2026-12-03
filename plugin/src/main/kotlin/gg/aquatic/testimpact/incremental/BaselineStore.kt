@@ -12,7 +12,7 @@ import java.util.concurrent.locks.LockSupport
 
 /**
  * The baselines of every repository on this machine, below one directory in the Gradle user home. A file is
- * `v1/<repo id>/<task hash>-<commit>.baseline`; every part of the name is a hash or validated hex, so no task name or
+ * `v1/<repo id>/<hash of build and task>-<commit>.baseline`; every part of the name is a hash or validated hex, so no task name or
  * input can leave the directory. Nothing here throws: a store that cannot be read or written is an empty store.
  */
 internal object BaselineStore {
@@ -29,15 +29,16 @@ internal object BaselineStore {
     private const val RETRY_PAUSE_NANOS = 20_000_000L
     private val logger = Logging.getLogger(BaselineStore::class.java)
 
-    /** @throws IllegalArgumentException when [repoId] or [commit] is not validated hex */
-    fun path(dir: Path, repoId: String, task: String, commit: String): Path {
+    /** @throws IllegalArgumentException when [repoId], [build] or [commit] is not validated hex */
+    fun path(dir: Path, repoId: String, build: String, task: String, commit: String): Path {
         require(BaselineFile.isRepoId(repoId)) { "not a repository id" }
+        require(BaselineFile.isBuildId(build)) { "not a build id" }
         require(BaselineFile.isCommit(commit)) { "not a commit id" }
-        return dir.resolve(VERSION).resolve(repoId).resolve("${taskHash(task)}-$commit$SUFFIX")
+        return dir.resolve(VERSION).resolve(repoId).resolve("${taskHash(build, task)}-$commit$SUFFIX")
     }
 
-    fun read(dir: Path, repoId: String, task: String, commit: String): BaselineRead = try {
-        val file = path(dir, repoId, task, commit)
+    fun read(dir: Path, repoId: String, build: String, task: String, commit: String): BaselineRead = try {
+        val file = path(dir, repoId, build, task, commit)
         val bytes = Files.newInputStream(file).use { it.readNBytes(BaselineFile.MAX_BYTES + 1) }
         BaselineFile.decode(bytes)?.let(BaselineRead::Found) ?: BaselineRead.Corrupt
     } catch (_: NoSuchFileException) {
@@ -58,7 +59,7 @@ internal object BaselineStore {
                 logger.info("TestImpact {}: the baseline is not storable", record.snapshot.task)
                 false
             } else {
-                replace(path(dir, record.repoId, record.snapshot.task, record.commit), bytes)
+                replace(path(dir, record.repoId, record.build, record.snapshot.task, record.commit), bytes)
                 true
             }
         } catch (e: IOException) {
@@ -149,5 +150,5 @@ internal object BaselineStore {
         }
     }
 
-    private fun taskHash(task: String): String = ContentHash.sha256(task).take(TASK_HASH_LENGTH)
+    private fun taskHash(build: String, task: String): String = ContentHash.sha256("$build\n$task").take(TASK_HASH_LENGTH)
 }

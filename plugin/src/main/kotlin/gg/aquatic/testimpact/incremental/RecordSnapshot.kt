@@ -33,6 +33,8 @@ internal class RecordSnapshot(
     private val stateFile: File,
     private val fullRun: FullRunCheck,
     private val baselineDir: File,
+    private val settingsDir: File,
+    private val buildTreePath: String,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
@@ -80,7 +82,8 @@ internal class RecordSnapshot(
         val repoId = service.repoId(candidate.top) ?: return "the project is in no git repository"
         val head = service.cleanHeadOf(candidate.top) ?: return "the work tree has a change"
         if (head != tree.mergeBase) return "HEAD is not the merge base"
-        val record = BaselineRecord(repoId, tree.mergeBase, tree.copy(writtenAt = now.toString()))
+        val build = BuildIdentity.of(candidate.top, settingsDir.toPath(), buildTreePath)
+        val record = BaselineRecord(repoId, build, tree.mergeBase, tree.copy(writtenAt = now.toString()))
         return if (BaselineStore.write(baselineDir.toPath(), record, now)) null else "the baseline could not be written"
     }
 
