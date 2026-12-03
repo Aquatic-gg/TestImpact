@@ -101,7 +101,7 @@ tasks[].incremental | object? | how the snapshot of the last green run was used;
 tasks[].incremental.state | string | `used`, `none` (no readable snapshot) or `ignored`
 tasks[].incremental.reason | string? | why an ignored snapshot was not used, see [Incremental runs](Modes-and-red-runs.md#incremental-runs)
 tasks[].incremental.snapshot | object? | the snapshot that was read; `null` for `none`
-tasks[].incremental.snapshot.id | string | first 12 hex digits of the SHA-256 of the snapshot file
+tasks[].incremental.snapshot.id | string | first 12 hex digits of the SHA-256 of the snapshot file; for a baseline, the first 12 hex digits of its commit
 tasks[].incremental.snapshot.writtenAt | string | when the snapshot was written, an ISO instant in UTC
 tasks[].incremental.baseline | object? | the baseline of the merge base that stood in for this checkout's snapshot; `null` when the snapshot was this checkout's own
 tasks[].incremental.baseline.commit | string | the merge base the baseline measured, a full commit id
