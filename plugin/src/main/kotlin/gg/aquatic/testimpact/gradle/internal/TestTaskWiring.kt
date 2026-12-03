@@ -107,12 +107,7 @@ internal object TestTaskWiring {
                 val providers = project.providers
                 val projectDir = project.projectDir.toPath()
                 task.jvmArgs.set(providers.provider { testTask.get().allJvmArgs })
-                task.environment.set(
-                    providers.provider { testTask.get().environment }
-                        .zip(providers.environmentVariablesPrefixedBy("")) { own, inherited ->
-                            KeyInputs.addedEnvironment(own.mapValues { it.value.toString() }, inherited)
-                        },
-                )
+                task.environment.set(providers.provider { addedEnvironment(testTask.get()) })
                 task.workingDir.set(
                     providers.provider { KeyInputs.relativeWorkingDir(projectDir, testTask.get().workingDir.toPath()) },
                 )
@@ -223,17 +218,23 @@ internal object TestTaskWiring {
         val projectDir = project.projectDir.toPath()
         // The Test task is read inside a callable provider, which the configuration cache evaluates when it stores the
         // report task; a transform that captured the task could not be stored.
-        val own = providers.provider {
+        return providers.provider {
             ResultCacheRequest(
                 test.allJvmArgs.toList(),
-                test.environment.mapValues { it.value.toString() },
+                addedEnvironment(test),
                 KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
             )
         }
-        return own.zip(providers.environmentVariablesPrefixedBy("")) { request, inherited ->
-            request.copy(environment = KeyInputs.addedEnvironment(request.environment, inherited))
-        }
     }
+
+    /**
+     * The environment entries the build script put on [test]. The task's environment is a snapshot of the build
+     * process, and a configuration cache entry keeps that snapshot, so the process environment is read in the same
+     * evaluation, by a copy that Gradle does not track as a configuration input: a variable of the shell then neither
+     * invalidates the entry nor moves the result-cache keys.
+     */
+    private fun addedEnvironment(test: Test): Map<String, String> =
+        KeyInputs.addedEnvironment(test.environment.mapValues { it.value.toString() }, ProcessBuilder().environment())
 
     /**
      * The base ref of the build: the Gradle property `testImpact.baseRef` when it is not empty, otherwise the

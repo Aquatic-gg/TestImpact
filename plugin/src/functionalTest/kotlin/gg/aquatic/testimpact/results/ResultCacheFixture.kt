@@ -95,6 +95,12 @@ internal object ResultCacheFixture {
         return runner(root, listOf("cleanTest", "test") + args).build()
     }
 
+    /** [run] in a build whose process environment is this one plus [variable] set to [value]. */
+    fun runWithEnvironment(root: Path, variable: String, value: String, vararg args: String): BuildResult {
+        fresh(root)
+        return runner(root, listOf("cleanTest", "test") + args).withEnvironment(System.getenv() + (variable to value)).build()
+    }
+
     fun runAndFail(root: Path, vararg args: String): BuildResult {
         fresh(root)
         return runner(root, listOf("cleanTest", "test") + args).buildAndFail()

@@ -198,6 +198,27 @@ class ResultCacheFunctionalTest {
     }
 
     @Test
+    fun `an inherited environment variable is neither a configuration cache input nor part of the keys`() {
+        prepare()
+        val variable = "TESTIMPACT_FIXTURE_INHERITED"
+        ResultCacheFixture.runWithEnvironment(projectDir, variable, "a")
+        val keys = ResultCacheFixture.greenEntries(projectDir).map { it.fileName.toString() }
+        assertEquals(2, keys.size)
+
+        val second = ResultCacheFixture.runWithEnvironment(projectDir, variable, "b")
+        val third = ResultCacheFixture.runWithEnvironment(projectDir, variable, "c")
+
+        assertTrue("Reusing configuration cache" in second.output, second.output)
+        assertTrue("Reusing configuration cache" in third.output, third.output)
+        assertEquals(keys, ResultCacheFixture.greenEntries(projectDir).map { it.fileName.toString() })
+
+        val fourth = ResultCacheFixture.runWithEnvironment(projectDir, variable, "d")
+
+        assertTrue("Reusing configuration cache" in fourth.output, fourth.output)
+        assertEquals(emptySet(), ResultCacheFixture.ran(projectDir), fourth.output)
+    }
+
+    @Test
     fun `a run that reused a class writes no history marker and no snapshot`() {
         prepare(clock = true, incremental = true)
         val everything = ResultCacheFixture.all + "app.ClockTest"
