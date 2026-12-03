@@ -53,7 +53,6 @@ The `baseline` mode needs a Gradle user home of its own, so the baseline it publ
 
 The rule is zero escapes: `:plugin:recallTest` fails when any mode has an escaped or flaky mutant, a harness fault or a partial run, or when a mode killed no mutant. The self-test replays the real narrowed run of the first mutant as a stale selection: it must run without harness faults and be caught with escapes that name the missed classes, otherwise the incremental measurement would prove nothing.
 
-Planned, not yet measured: the result cache (`RESULT_CACHE`, TIA-35). Its mutants are changes inside and outside the cached test inputs (a cache entry of another tree, a hit that must not skip a test). When it becomes a selection mode of the plugin without a harness mode, the registry test of the recall tests fails the build.
 The `result-cache` mode measures `resultCache` on. Its builds run as first runs (no run history, no build cache), the one way the cache applies to a whole suite. Before the first mutant three green builds of the tree prime the cache, so every class has the three distinct passing builds the cache asks for; each mutant build then reuses the classes whose closure key did not move and has to run every class the oracle failed. A mode in which no sampled mutant had a reused class is a fault, so a cache that never reuses cannot pass as safe. A reused class that fails in the full run is an escape, and its note names the run that recorded it.
 
 The mode also measures three key-input mutants. Before priming the harness adds one property to each of three production classes, which changes what the cache sees of the class but not what it does:
@@ -66,7 +65,7 @@ A class qualifies for the last two when it is the only top-level declaration of 
 
 After the three priming builds one more build of the edited, unmutated tree records which classes the cache reuses. A mutant of an edited file proves something only when a class it broke was reused there: otherwise that class ran anyway and its key was never put to the test. So each such mutant whose broken classes were all run on the primed tree is a harness fault, and so is an edited file none of whose measured mutants broke a class. A user of a constant that kept its key would be reused although its test fails, an escape. The corpus itself stays as it is, so its figures above hold.
 
-Planned, not yet measured: the baseline (`BASELINE`, TIA-36). Its mutants are changes the baseline snapshot depends on (a file it covers, one it does not, a stale baseline, a baseline of another base). When it becomes a selection mode of the plugin without a harness mode, the registry test of the recall tests fails the build. Not in the harness yet: key-input mutants for a JVM argument, a library version, a test filter and a clock-reading test class; the plugin's functional tests cover those.
+Not in the harness yet: key-input mutants for a JVM argument, a library version, a test filter and a clock-reading test class; the plugin's functional tests cover those.
 
 The report has a `modes` section (text and JSON) with planned and measured mutants, counts and recall for each mode; the full form adds the faults and escapes of each mode, the aggregate form only the counts.
 
