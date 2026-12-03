@@ -6,13 +6,15 @@ import java.nio.file.Path
 
 /**
  * What a [HarnessMode] may use to prepare itself: the unmutated [project], its builds and snapshots recorded under a
- * [PriorEdit] tag. [priorFile] is the file every prior edit changes, null when no planned mutant lies in code. Each snapshot set is
+ * [PriorEdit] tag. [priorFile] is the file every prior edit changes, null when no planned mutant lies in code. [constantFile] is
+ * the Kotlin file that defines a constant a planned mutant changes, null when there is none. Each snapshot set is
  * recorded once and shared by the modes that start from it. The second work tree is created on first use and removed by [close].
  */
 internal class ModeEnvironment(
     val project: Path,
     val runs: BuildRuns,
     val priorFile: String?,
+    val constantFile: String? = null,
 ) : AutoCloseable {
     private val inProject = HashMap<String, Map<String, ByteArray>>()
     private val inWorktree = HashMap<String, Map<String, ByteArray>>()

@@ -70,11 +70,33 @@ internal class BuildDriver(
 
     override fun selecting(incremental: Boolean): SelectedRun = selecting(incremental, buildCache = true)
 
-    private fun selecting(incremental: Boolean, buildCache: Boolean): SelectedRun {
+    override fun cached(): SelectedRun = withoutHistory { selecting(incremental = false, buildCache = false, resultCache = true) }
+
+    /** Runs [block] with the run history of every build directory moved aside, and puts it back: a first run must not cost the next build its history. */
+    private fun <T> withoutHistory(block: () -> T): T {
+        val moved = buildDirectories().mapNotNull { build ->
+            val history = build.resolve(HISTORY)
+            if (Files.isDirectory(history)) history to history.resolveSibling(HISTORY_ASIDE) else null
+        }
+        for ((history, aside) in moved) {
+            Workspace.deleteTree(aside)
+            Files.move(history, aside)
+        }
+        try {
+            return block()
+        } finally {
+            for ((history, aside) in moved) {
+                Workspace.deleteTree(history)
+                Files.move(aside, history)
+            }
+        }
+    }
+
+    private fun selecting(incremental: Boolean, buildCache: Boolean, resultCache: Boolean = false): SelectedRun {
         clear(RESULTS)
         clear(SELECTION)
         clear(ESCALATION)
-        val execution = execute("auto", buildCache = buildCache, incremental = incremental)
+        val execution = execute("auto", buildCache = buildCache, incremental = incremental, resultCache = resultCache)
         lastNotes = execution.notes
         val results = readResults()
         val problems = mutableListOf<String>()
@@ -135,12 +157,13 @@ internal class BuildDriver(
         val notes: List<String> = emptyList(),
     )
 
-    private fun execute(mode: String, buildCache: Boolean = true, incremental: Boolean = false): Execution {
+    private fun execute(mode: String, buildCache: Boolean = true, incremental: Boolean = false, resultCache: Boolean = false): Execution {
         val arguments = buildList {
             addAll(listOf("test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain"))
             if (incremental) add("--info")
             add("-PtestImpact=$mode")
             if (incremental) add("-PtestImpact.incremental=true")
+            if (resultCache) add("-PtestImpact.resultCache=true")
             addAll(listOf("--init-script", initScript.toString()))
         }
         val runner = GradleRunner.create()
@@ -258,6 +281,9 @@ internal class BuildDriver(
             candidates = detail?.candidateCount,
             fullDetail = detail?.fullDetail,
             affected = detail?.selected?.map { it.className.substringBefore('$') }?.toSet(),
+            reused = detail?.cached.orEmpty().associate {
+                it.className.substringBefore('$') to "run ${it.runId} at ${it.at}, ${it.runs} runs"
+            },
         )
     }
 
@@ -317,6 +343,7 @@ internal class BuildDriver(
         private const val SELECTION = "testimpact/selection"
         private const val ESCALATION = "testimpact/escalation"
         private const val HISTORY = "testimpact/history"
+        private const val HISTORY_ASIDE = "history.aside"
         private const val SNAPSHOTS = "testimpact/incremental"
         private const val SNAPSHOT_SUFFIX = ".snapshot"
         private const val NANOS_PER_MINUTE = 60_000_000_000L

@@ -46,12 +46,12 @@ internal class RecallHarness(
         val baseline = runs.prime()
         requireGreen(baseline)
         val baselineFailures = baseline.failing
-        val environment = ModeEnvironment(project, runs, HarnessModes.priorFile(planned))
+        val environment = ModeEnvironment(project, runs, HarnessModes.priorFile(planned), HarnessModes.constantFile(project, planned))
         val tracks = mutableListOf<ModeTrack>()
         try {
             for (mode in modes.filter { it !== GitDiffMode }) {
                 val ready = mode.prepare(environment)
-                val track = ModeTrack(mode, ready, mode.sample(planned).mapTo(linkedSetOf()) { it.id })
+                val track = ModeTrack(mode, ready, mode.sample(planned, environment).mapTo(linkedSetOf()) { it.id })
                 ready.fault?.let { track.faults += "harness fault, $it" }
                 tracks += track
             }
@@ -87,6 +87,9 @@ internal class RecallHarness(
             if (track.mode.incremental && track.ready.fault == null && measured && track.checked == 0) {
                 track.faults += "harness fault, no sampled mutant had a task that promises a snapshot state, so the state was never checked"
             }
+            if (track.mode.resultCache && track.ready.fault == null && measured && track.checked == 0) {
+                track.faults += "harness fault, no sampled mutant reused a class from the result cache, so the cache was never checked"
+            }
         }
         val score = RecallScore.of(observations, baselineFailures)
         val perMode = linkedMapOf(GitDiffMode.id to ModeRun(GitDiffMode.id, score, mismatches.toList(), planned.size, observations.size))
@@ -104,7 +107,7 @@ internal class RecallHarness(
         val observations = mutableListOf<MutantObservation>()
         val faults = mutableListOf<String>()
 
-        /** The mutants whose build had a task that promises a snapshot state, so the state was really checked. */
+        /** The mutants whose build had a task that promises a snapshot state, or reused a class from the result cache, so the state was really checked. */
         var checked = 0
     }
 
@@ -118,9 +121,9 @@ internal class RecallHarness(
         try {
             track.ready.enter()
             val observation = withMutant(mutant) {
-                val selected = runs.selecting(track.mode.incremental)
+                val selected = if (track.mode.resultCache) runs.cached() else runs.selecting(track.mode.incremental)
                 track.faults += stateFaults(track, mutant, selected)
-                observe(mutant, full, selected, baselineFailures, track.faults)
+                observe(mutant, full, selected, baselineFailures, track.faults, fromScratch = track.mode.resultCache)
             }
             if (observation != null) track.observations += observation
         } finally {
@@ -133,6 +136,7 @@ internal class RecallHarness(
      * nothing. A task a change rule ran in full never reached the snapshot, so it promises nothing (`wide-change` still does).
      */
     private fun stateFaults(track: ModeTrack, mutant: Mutant, selected: SelectedRun): List<String> {
+        if (track.mode.resultCache && selected.records.values.any { it.reused.isNotEmpty() }) track.checked++
         if (!track.mode.incremental) return emptyList()
         val narrowable = selected.records.filterValues { it.fullRule == null || it.fullRule == WIDE_CHANGE }
         val lines = narrowable.mapNotNull { (task, record) -> record.incremental?.let { task to it } }
@@ -194,10 +198,13 @@ internal class RecallHarness(
         selected: SelectedRun,
         baselineFailures: Set<String>,
         mismatches: MutableList<String>,
+        fromScratch: Boolean = false,
     ): MutantObservation {
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
-        selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
-            mismatches += "${mutant.id}: harness fault, $it ran on the first-run fallback because the baseline recorded no run history"
+        if (!fromScratch) {
+            selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
+                mismatches += "${mutant.id}: harness fault, $it ran on the first-run fallback because the baseline recorded no run history"
+            }
         }
         val broken = full.failing - baselineFailures
         val missed = broken - selected.executed
@@ -232,8 +239,16 @@ internal class RecallHarness(
             wideChange = wideChange,
             detail = if (missed.isEmpty()) "" else holders.joinToString("; ") { task ->
                 "task $task: ${selected.records[task]?.describe() ?: "no selection record"}"
-            },
+            } + reusedNote(missed, selected),
         )
+    }
+
+    /** The missed classes the result cache left out, each with the run that recorded it, so an escape names what to look at. */
+    private fun reusedNote(missed: Set<String>, selected: SelectedRun): String {
+        val notes = missed.sorted().mapNotNull { name ->
+            selected.records.values.firstNotNullOfOrNull { it.reused[name.substringBefore('$')] }?.let { "$name reused from $it" }
+        }
+        return if (notes.isEmpty()) "" else "; " + notes.joinToString("; ")
     }
 
     private companion object {

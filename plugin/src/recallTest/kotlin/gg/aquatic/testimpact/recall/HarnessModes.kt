@@ -1,19 +1,16 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.SelectionMode
+import java.nio.file.Path
 
 /** Every harness mode and the plugin selection modes still waiting for one. */
 internal object HarnessModes {
-    val runnable: List<HarnessMode> = listOf(GitDiffMode) + IncrementalScenario.entries.map(::IncrementalMode)
+    val runnable: List<HarnessMode> = listOf(GitDiffMode) + IncrementalScenario.entries.map(::IncrementalMode) + ResultCacheMode
 
     val planned: List<PlannedMode> = listOf(
         PlannedMode(
             "BASELINE", "TIA-36",
             "changes the baseline snapshot depends on: a file it covers, a file it does not, a stale baseline, a baseline of another base",
-        ),
-        PlannedMode(
-            "RESULT_CACHE", "TIA-35",
-            "a change inside and outside the cached test inputs, a cache entry of another tree, a hit that must not skip a test",
         ),
     )
 
@@ -23,4 +20,9 @@ internal object HarnessModes {
 
     /** The file the scenarios' prior edit changes: that of the first planned mutant in code, null when there is none. */
     fun priorFile(planned: List<Mutant>): String? = planned.firstOrNull { PriorEdit.supports(it.path) }?.path
+
+    /** The file of the first planned constant mutant in a Kotlin file of [project] that has a constant for [ClockedConstant]; null when none has. */
+    fun constantFile(project: Path, planned: List<Mutant>): String? = planned.firstOrNull {
+        it.kind == MutantKind.CHANGE_CONSTANT && it.path.endsWith(".kt") && ClockedConstant.insertionLine(project.resolve(it.path)) != null
+    }?.path
 }

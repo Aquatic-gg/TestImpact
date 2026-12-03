@@ -392,6 +392,90 @@ class RecallHarnessTest {
         }
     }
 
+    /** Builds of the result cache: [executed] ran, [reused] were left out, on a first run as the cache mode always starts one. */
+    private inner class CachedRuns(
+        private val inner: FakeRuns,
+        private val executed: Set<String> = setOf("ATest"),
+        private val reused: Map<String, String> = mapOf("BTest" to "run r1 at 2026-01-01T00:00:00Z, 3 runs"),
+        private val failing: Set<String> = emptySet(),
+    ) : BuildRuns by inner {
+        val trees = mutableListOf<String?>()
+
+        override fun cached(): SelectedRun {
+            val constants = temp.resolve(constantRelative)
+            trees += if (Files.exists(constants)) Files.readString(constants) else null
+            return SelectedRun(
+                mapOf("m:test" to TestResults(executed, failing)),
+                mapOf("m:test" to SelectionRecord(executed, "FULL", "first-run", 1, executed.size, 2, reused = reused)),
+            )
+        }
+    }
+
+    private val constantRelative = "m/src/main/kotlin/Defaults.kt"
+
+    private fun cacheHarness(runs: BuildRuns): RecallHarness {
+        project()
+        val constants = temp.resolve(constantRelative)
+        Files.createDirectories(constants.parent)
+        Files.writeString(constants, "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n")
+        return RecallHarness(temp, runs, seed = 4, modes = listOf(GitDiffMode, ResultCacheMode))
+    }
+
+    @Test
+    fun `the result cache mode primes three green builds, builds on a first run and catches what the selection runs`() {
+        val runs = CachedRuns(FakeRuns(setOf("ATest")))
+        val run = cacheHarness(runs).run()
+        val mode = run.perMode.getValue("result-cache")
+        assertEquals(emptyList(), mode.faults)
+        assertEquals(emptyList(), run.mismatches)
+        assertEquals(emptyList(), RecallGate.failures(run))
+        assertTrue(mode.measured > 0 && mode.measured == mode.planned)
+        assertEquals(ResultCachePreparation.PRIMES + mode.measured, runs.trees.size)
+        assertTrue(runs.trees.all { it != null && "val ${ClockedConstant.PROPERTY}: Long" in it }, "${runs.trees}")
+        assertContentEquals(
+            "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n".toByteArray(),
+            Files.readAllBytes(temp.resolve(constantRelative)),
+        )
+    }
+
+    @Test
+    fun `an escape of the result cache names the run that recorded the class it left out`() {
+        val runs = CachedRuns(FakeRuns(setOf("ATest")), executed = setOf("BTest"), reused = mapOf("ATest" to "run r7 at 2026-01-01T00:00:00Z, 4 runs"))
+        val run = cacheHarness(runs).run()
+        val escaped = run.perMode.getValue("result-cache").score.escaped
+        assertTrue(escaped.isNotEmpty())
+        assertTrue(escaped.all { "ATest reused from run r7 at 2026-01-01T00:00:00Z, 4 runs" in it.observation.detail }, escaped.first().observation.detail)
+        assertTrue(RecallGate.failures(run).any { it.startsWith("result-cache: escaped ") })
+    }
+
+    @Test
+    fun `a result cache mode that never reused a class measured nothing and fails the gate`() {
+        val run = cacheHarness(CachedRuns(FakeRuns(setOf("ATest")), reused = emptyMap())).run()
+        assertTrue(run.perMode.getValue("result-cache").faults.any { "never checked" in it }, "${run.perMode.getValue("result-cache").faults}")
+        assertTrue(RecallGate.failures(run).isNotEmpty())
+    }
+
+    @Test
+    fun `a priming build that is not green is a fault and no mutant is measured on it`() {
+        val run = cacheHarness(CachedRuns(FakeRuns(setOf("ATest")), failing = setOf("ATest"))).run()
+        val mode = run.perMode.getValue("result-cache")
+        assertEquals(0, mode.measured)
+        assertTrue(mode.faults.single().contains("priming build 1 of 3"), mode.faults.toString())
+    }
+
+    @Test
+    fun `the tree is put back when a build of the result cache throws`() {
+        val failing = object : BuildRuns by FakeRuns(setOf("ATest")) {
+            override fun cached(): SelectedRun = error("build crashed")
+        }
+        val failure = kotlin.runCatching { cacheHarness(failing).run() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.message == "build crashed", failure.toString())
+        assertContentEquals(
+            "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n".toByteArray(),
+            Files.readAllBytes(temp.resolve(constantRelative)),
+        )
+    }
+
     @Test
     fun `rebasing a snapshot rewrites only its base commit and merge base`() {
         val text = "testimpact-incremental 1\nbase-ref=main\nbase-commit=${"a".repeat(40)}\nmerge-base=${"b".repeat(40)}\nentry=x\n"

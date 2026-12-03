@@ -2,6 +2,8 @@ package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome.State
 import gg.aquatic.testimpact.gradle.internal.SelectionMode
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -17,7 +19,8 @@ class HarnessModeRegistryTest {
 
     @Test
     fun `a selection mode no harness mode measures is reported`() {
-        assertEquals(setOf(SelectionMode.INCREMENTAL), HarnessModes.uncovered(listOf(GitDiffMode)))
+        assertEquals(setOf(SelectionMode.INCREMENTAL, SelectionMode.RESULT_CACHE), HarnessModes.uncovered(listOf(GitDiffMode)))
+        assertEquals(setOf(SelectionMode.RESULT_CACHE), HarnessModes.uncovered(HarnessModes.runnable - ResultCacheMode))
         assertEquals(SelectionMode.entries.toSet(), HarnessModes.uncovered(emptyList()))
     }
 
@@ -25,7 +28,7 @@ class HarnessModeRegistryTest {
     fun `a planned mode is not yet a selection mode and its entry goes when the mode arrives`() {
         val modes = SelectionMode.entries.map { it.name }.toSet()
         assertTrue(HarnessModes.planned.none { it.name in modes }, "${HarnessModes.planned} already exist as selection modes")
-        assertEquals(listOf("BASELINE", "RESULT_CACHE"), HarnessModes.planned.map { it.name })
+        assertEquals(listOf("BASELINE"), HarnessModes.planned.map { it.name })
         assertTrue(HarnessModes.planned.all { it.task.isNotBlank() && it.mutants.isNotBlank() })
     }
 
@@ -33,7 +36,49 @@ class HarnessModeRegistryTest {
     fun `the mode ids are unique and every scenario has one`() {
         val ids = HarnessModes.runnable.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
-        assertEquals(1 + IncrementalScenario.entries.size, ids.size)
+        assertEquals(2 + IncrementalScenario.entries.size, ids.size)
+    }
+
+    @Test
+    fun `the result cache sample is the first eight plus up to four constants of the clocked file, none behind the inserted line`() {
+        val directory = Files.createTempDirectory("recall-registry")
+        try {
+            val file = directory.resolve("a/src/main/kotlin/Defaults.kt")
+            Files.createDirectories(file.parent)
+            Files.writeString(file, "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n\n    fun f() = 1\n}\n")
+            val kinds = MutantKind.entries
+            val others = (1..10).map { Mutant(kinds[it % kinds.size], "b/src/main/kotlin/Q$it.kt", it) }
+            val constants = (1..8).map { Mutant(MutantKind.CHANGE_CONSTANT, "a/src/main/kotlin/Defaults.kt", it) }
+            val planned = others + constants
+            val constantFile = HarnessModes.constantFile(directory, planned)
+            assertEquals("a/src/main/kotlin/Defaults.kt", constantFile)
+            val environment = ModeEnvironment(directory, object : BuildRuns {
+                override fun full(): FullRun = error("not built")
+                override fun selecting(): SelectedRun = error("not built")
+            }, null, constantFile)
+
+            val sample = ResultCacheMode.sample(planned, environment)
+
+            assertEquals(planned.take(8), sample.take(8).filter { it in planned.take(8) })
+            assertTrue(sample.none { it.path == constantFile && it.line > 3 }, "$sample")
+            assertEquals(constants.take(3), sample.drop(8))
+            assertEquals(sample, ResultCacheMode.sample(planned, environment))
+            assertEquals(planned.take(8), ResultCacheMode.sample(planned))
+        } finally {
+            Workspace.deleteTree(directory)
+        }
+    }
+
+    @Test
+    fun `no constant file means no clocked edit and the plain sample`() {
+        val planned = mutants()
+        val environment = ModeEnvironment(Path.of("."), object : BuildRuns {
+            override fun full(): FullRun = error("not built")
+            override fun selecting(): SelectedRun = error("not built")
+        }, null)
+
+        assertEquals(planned.take(8), ResultCacheMode.sample(planned, environment))
+        assertNull(HarnessModes.constantFile(Path.of("."), planned))
     }
 
     private fun mutants(): List<Mutant> {
