@@ -44,6 +44,7 @@ internal class ClassGraphCache(
     private val now: () -> Instant = Instant::now,
     private val statPrefilter: Boolean = true,
     private val digests: () -> MessageDigest = { MessageDigest.getInstance("SHA-256") },
+    private val shared: SharedFacts? = null,
 ) {
     private val snapshots = ConcurrentHashMap<String, AtomicReference<RootEntries>>()
     private val housekept = AtomicBoolean(false)
@@ -58,7 +59,9 @@ internal class ClassGraphCache(
         val unknown = result is ClassGraphResult.Unknown
         for (root in roots.distinctBy(CachingReader::rootKey)) {
             try {
-                persist(root, reader.result(root), unknown)
+                val rootResult = reader.result(root)
+                persist(root, rootResult, unknown)
+                if (!unknown) share(root, rootResult)
             } catch (e: IOException) {
                 log("class cache for ${CachingReader.rootKey(root)} not updated: ${e.javaClass.simpleName}: ${e.message}")
             } catch (e: RuntimeException) {
@@ -92,6 +95,14 @@ internal class ClassGraphCache(
         snapshots.getOrPut(key) { AtomicReference(entries) }.set(entries)
     }
 
+    /** A scan that ended unknown saw only part of a root, so it never replaces a pack; one that parsed nothing leaves a present pack alone. */
+    private fun share(root: Path, result: CachingReader.RootResult) {
+        val shared = shared ?: return
+        val key = shared.key(root)
+        if (result.parsed == 0 && shared.exists(key)) return
+        shared.store(key, result.entries.entries)
+    }
+
     /** A scan that ended unknown saw only part of the root, so it adds to the file and never prunes it. */
     private fun merge(previous: RootEntries, scanned: RootEntries): RootEntries =
         RootEntries(scanned.rootKey, previous.entries + scanned.entries, previous.stats + scanned.stats)
@@ -99,8 +110,15 @@ internal class ClassGraphCache(
     private fun snapshot(root: Path): RootEntries {
         val key = CachingReader.rootKey(root)
         snapshots[key]?.let { return it.get() }
-        val loaded = load(key)
+        val loaded = load(key).let { local -> if (local.entries.isEmpty()) seeded(root, local) else local }
         return snapshots.getOrPut(key) { AtomicReference(loaded) }.get()
+    }
+
+    /** The shared pack of [root] as a snapshot without stats, [local] when there is none. */
+    private fun seeded(root: Path, local: RootEntries): RootEntries {
+        val facts = shared?.load(shared.key(root)) ?: return local
+        log("reused ${facts.size} shared entries for ${local.rootKey}")
+        return RootEntries(local.rootKey, facts, emptyMap())
     }
 
     private fun load(key: String): RootEntries {
