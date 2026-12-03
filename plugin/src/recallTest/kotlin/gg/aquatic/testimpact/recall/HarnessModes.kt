@@ -4,13 +4,9 @@ import gg.aquatic.testimpact.gradle.internal.SelectionMode
 
 /** Every harness mode and the plugin selection modes still waiting for one. */
 internal object HarnessModes {
-    val runnable: List<HarnessMode> = listOf(GitDiffMode) + IncrementalScenario.entries.map(::IncrementalMode)
+    val runnable: List<HarnessMode> = listOf(GitDiffMode) + IncrementalScenario.entries.map(::IncrementalMode) + BaselineMode
 
     val planned: List<PlannedMode> = listOf(
-        PlannedMode(
-            "BASELINE", "TIA-36",
-            "changes the baseline snapshot depends on: a file it covers, a file it does not, a stale baseline, a baseline of another base",
-        ),
         PlannedMode(
             "RESULT_CACHE", "TIA-35",
             "a change inside and outside the cached test inputs, a cache entry of another tree, a hit that must not skip a test",

@@ -25,7 +25,7 @@ class HarnessModeRegistryTest {
     fun `a planned mode is not yet a selection mode and its entry goes when the mode arrives`() {
         val modes = SelectionMode.entries.map { it.name }.toSet()
         assertTrue(HarnessModes.planned.none { it.name in modes }, "${HarnessModes.planned} already exist as selection modes")
-        assertEquals(listOf("BASELINE", "RESULT_CACHE"), HarnessModes.planned.map { it.name })
+        assertEquals(listOf("RESULT_CACHE"), HarnessModes.planned.map { it.name })
         assertTrue(HarnessModes.planned.all { it.task.isNotBlank() && it.mutants.isNotBlank() })
     }
 
@@ -33,7 +33,7 @@ class HarnessModeRegistryTest {
     fun `the mode ids are unique and every scenario has one`() {
         val ids = HarnessModes.runnable.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
-        assertEquals(1 + IncrementalScenario.entries.size, ids.size)
+        assertEquals(2 + IncrementalScenario.entries.size, ids.size)
     }
 
     private fun mutants(): List<Mutant> {

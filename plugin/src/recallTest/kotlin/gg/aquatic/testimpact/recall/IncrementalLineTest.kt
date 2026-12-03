@@ -34,6 +34,19 @@ class IncrementalLineTest {
     }
 
     @Test
+    fun `a used baseline keeps its commit`() {
+        val commit = "0123456789abcdef0123456789abcdef01234567"
+        assertEquals(
+            IncrementalLine(State.USED, delta = 1, baseline = commit),
+            IncrementalLine.parse("compared with baseline $commit of 2026-01-01T00:00:00Z: 1 of 1 changed files differ"),
+        )
+        assertEquals(
+            IncrementalLine(State.IGNORED, reason = "toolchain"),
+            IncrementalLine.parse("baseline $commit not used (toolchain), measured from the git base"),
+        )
+    }
+
+    @Test
     fun `text in no known form is not a line`() {
         assertNull(IncrementalLine.parse("something else"))
     }

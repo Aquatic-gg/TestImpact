@@ -1,5 +1,7 @@
 package gg.aquatic.testimpact.recall
 
+import java.nio.file.Path
+
 /**
  * A [HarnessMode] made ready for one harness run. [enter] puts the project in the state every selecting build of the mode starts
  * from, [exit] puts it back and runs even when the build threw, so a mode never leaves its edits or snapshots to the next one.
@@ -10,6 +12,15 @@ internal interface PreparedMode : AutoCloseable {
 
     /** Whether [mutant] lies in the file this mode's [enter] edits, so the edit and the mutant are one changed file. */
     fun touches(mutant: Mutant): Boolean
+
+    /** The checkout the mutant is applied in and the selecting builds run in, null for the project the harness measures. */
+    val root: Path? get() = null
+
+    /** The builds of [root], null for those of the harness. */
+    val builds: BuildRuns? get() = null
+
+    /** Why what a task printed breaks a promise only this prepared state can make (the commit of its baseline), or null. */
+    fun expect(line: IncrementalLine): String? = null
 
     fun enter()
 
