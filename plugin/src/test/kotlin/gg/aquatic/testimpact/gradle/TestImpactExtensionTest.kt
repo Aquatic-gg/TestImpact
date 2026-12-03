@@ -56,6 +56,19 @@ class TestImpactExtensionTest {
     }
 
     @Test
+    fun `autoForks is off by default and set by the block`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertEquals(false, extension.autoForks.orNull)
+        assertFalse(TestTaskWiring.autoForks(project, extension))
+        extension.autoForks.set(true)
+
+        assertTrue(TestTaskWiring.autoForks(project, extension))
+    }
+
+    @Test
     fun `order is off by default and set by the block`() {
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("gg.aquatic.testimpact")

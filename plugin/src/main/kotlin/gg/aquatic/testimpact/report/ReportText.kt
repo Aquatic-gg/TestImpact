@@ -104,6 +104,26 @@ internal object ReportText {
         if (durations.slowest.isNotEmpty()) {
             lines.add("slowest: " + durations.slowest.joinToString(", ") { "${oneLine(it.className)} ${it.durationMs} ms" })
         }
+        durations.longPole?.let {
+            lines.add("long pole: ${oneLine(it.className)} ${it.durationMs} ms = ${it.sharePercent}% of ${it.totalMs} ms")
+        }
+        durations.alwaysRun?.let { cost ->
+            val shown = cost.entries.joinToString(", ") { "${oneLine(it.className)} ${it.durationMs} ms, ${it.runs} runs" }
+            lines.add("alwaysRun: ${cost.totalMsPerRun} ms per run ($shown)")
+        }
+        if (durations.spread.isNotEmpty()) {
+            lines.add(
+                "spread: " + durations.spread.joinToString(", ") {
+                    "${oneLine(it.className)} ${it.minMs}..${it.maxMs} ms over ${it.runs} runs"
+                },
+            )
+        }
+        durations.forks?.takeIf { it.enabled }?.let {
+            lines.add("forks: ${it.computed} of ${it.cores} cores (${it.reason})")
+        }
+        if (durations.notForkSafe.isNotEmpty()) {
+            lines.add("not fork-safe: " + durations.notForkSafe.joinToString(", ") { oneLine(it) })
+        }
         return lines
     }
 

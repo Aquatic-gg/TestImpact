@@ -24,12 +24,12 @@ class DurationListenerTest {
 
     private fun listener() = DurationListener(file, ":test") { warnings.add(it) }
 
-    private fun descriptor(className: String?, parent: TestDescriptor?): TestDescriptor =
+    private fun descriptor(className: String?, parent: TestDescriptor?, name: String? = null): TestDescriptor =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(TestDescriptor::class.java)) { _, method, _ ->
             when (method.name) {
                 "getClassName" -> className
                 "getParent" -> parent
-                "getName", "getDisplayName" -> className ?: "root"
+                "getName", "getDisplayName" -> name ?: className ?: "root"
                 "toString" -> "descriptor"
                 else -> null
             }
@@ -80,6 +80,80 @@ class DurationListenerTest {
         assertEquals(setOf("app.CalcTest"), entries.keys)
         assertEquals(100, entries.getValue("app.CalcTest").millis)
         assertEquals(DurationResult.RED, entries.getValue("app.CalcTest").result)
+    }
+
+    @Test
+    fun `overlapping executors make the peak the fork count of the run`() {
+        val l = listener()
+        val first = descriptor(null, root, "Gradle Test Executor 1")
+        val second = descriptor(null, root, "Gradle Test Executor 2")
+        val third = descriptor(null, root, "Gradle Test Executor 3")
+        l.beforeSuite(first)
+        l.beforeSuite(second)
+        l.beforeSuite(third)
+        l.afterSuite(descriptor("app.RedTest", first), result(bad, 40))
+        l.afterSuite(first, result(bad, 40))
+        l.afterSuite(descriptor("app.OkTest", second), result(ok, 40))
+        l.afterSuite(second, result(ok, 40))
+        l.afterSuite(third, result(ok, 1))
+        l.afterSuite(root, result(bad, 80))
+        val entries = known().entries
+        assertEquals(3, entries.getValue("app.RedTest").forks)
+        assertEquals(1, entries.getValue("app.RedTest").forkedRedRun)
+        assertEquals(0, entries.getValue("app.OkTest").forkedRedRun)
+    }
+
+    @Test
+    fun `executors running one after another peak at one, so a red class is not forked red`() {
+        val l = listener()
+        for (n in 1..3) {
+            val executor = descriptor(null, root, "Gradle Test Executor $n")
+            l.beforeSuite(executor)
+            if (n == 1) l.afterSuite(descriptor("app.RedTest", executor), result(bad, 40))
+            l.afterSuite(executor, result(ok, 1))
+        }
+        l.afterSuite(root, result(bad, 80))
+        val entry = known().entries.getValue("app.RedTest")
+        assertEquals(1, entry.forks)
+        assertEquals(0, entry.forkedRedRun)
+    }
+
+    @Test
+    fun `a partial overlap peaks at two`() {
+        val l = listener()
+        val first = descriptor(null, root, "Gradle Test Executor 1")
+        val second = descriptor(null, root, "Gradle Test Executor 2")
+        val third = descriptor(null, root, "Gradle Test Executor 3")
+        l.beforeSuite(first)
+        l.beforeSuite(second)
+        l.afterSuite(first, result(ok, 1))
+        l.beforeSuite(third)
+        l.afterSuite(descriptor("app.RedTest", third), result(bad, 40))
+        l.afterSuite(second, result(ok, 1))
+        l.afterSuite(third, result(ok, 1))
+        l.afterSuite(root, result(bad, 80))
+        assertEquals(2, known().entries.getValue("app.RedTest").forks)
+    }
+
+    @Test
+    fun `one executor is one JVM however many forks are configured, so a red class is not forked red`() {
+        val l = listener()
+        val only = descriptor(null, root, "Gradle Test Executor 1")
+        l.afterSuite(descriptor("app.RedTest", only), result(bad, 40))
+        l.afterSuite(only, result(bad, 40))
+        l.afterSuite(root, result(bad, 40))
+        val entry = known().entries.getValue("app.RedTest")
+        assertEquals(1, entry.forks)
+        assertEquals(0, entry.forkedRedRun)
+        assertEquals(emptyList(), ForkSafety.notForkSafe(known()))
+    }
+
+    @Test
+    fun `a run that reported no executor records unknown forks`() {
+        val l = listener()
+        l.afterSuite(descriptor("app.RedTest", root), result(bad, 40))
+        l.afterSuite(root, result(bad, 40))
+        assertEquals(0, known().entries.getValue("app.RedTest").forks)
     }
 
     @Test
@@ -154,7 +228,7 @@ class DurationListenerTest {
     @Test
     fun `a foreign version is ignored with one warning`() {
         Files.createDirectories(file.parent)
-        Files.writeString(file, "testimpact-durations 2\nrun=4\na.A\t1\tgreen\t1\n")
+        Files.writeString(file, "testimpact-durations 3\nrun=4\na.A\t1\tgreen\t1\n")
         val l = listener()
         l.afterSuite(descriptor("app.ATest", root), result(ok, 5))
         l.afterSuite(root, result(ok, 5))
