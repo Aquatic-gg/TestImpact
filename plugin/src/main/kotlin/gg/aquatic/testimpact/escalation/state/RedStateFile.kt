@@ -16,7 +16,7 @@ import java.util.TreeSet
  * full-run-required=true
  * unknown-failure=false
  * last-phase=quick
- * last-result=green
+ * last-result=red
  * quick-not-run=1
  * red=app.CalcTest
  * ```

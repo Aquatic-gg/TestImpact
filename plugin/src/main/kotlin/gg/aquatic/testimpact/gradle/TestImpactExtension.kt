@@ -69,7 +69,7 @@ public abstract class TestImpactExtension {
     public abstract val wideChangeMinClasses: Property<Int>
 
     /**
-     * Whether the quick phase of a red run stops at its first failing class. The red classes it did not reach stay
+     * Whether the quick phase of a red run stops at its first failing test. The red classes it did not reach stay
      * red and the full run is still required before a green verdict. `false` runs every quick class, as before.
      * Defaults to `true`.
      */

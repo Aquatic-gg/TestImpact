@@ -270,6 +270,24 @@ class RedListenerTest {
     }
 
     @Test
+    fun `a stopped full run keeps the unrun red classes and records no quick count`() {
+        owe("app.A", "app.B", "app.C")
+        val listener = listener(RunPhase.FULL, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.C", root), passed)
+        val a = descriptor("app.A", root)
+        listener.afterTest(descriptor("app.A", a), failed)
+        listener.afterSuite(a, failed)
+        listener.afterSuite(descriptor("app.B", root), result(TestResult.ResultType.SKIPPED))
+        listener.afterSuite(root, result(TestResult.ResultType.SKIPPED))
+        val state = stateOf()
+        assertEquals(setOf("app.A", "app.B"), state.red)
+        assertEquals(RunPhase.FULL, state.lastPhase)
+        assertEquals(null, state.quickNotRun)
+        assertFalse("quick-not-run" in Files.readString(temp.resolve("t.state")))
+    }
+
+    @Test
     fun `a green nested suite does not clear its outer class`() {
         owe("app.A", "app.B")
         val listener = listener(RunPhase.QUICK, stops = true)

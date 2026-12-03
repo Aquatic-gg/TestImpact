@@ -93,7 +93,8 @@ class RedStateTest {
     fun `a stopped full run keeps its phase and the unfinished red classes`() {
         val before = RedState(true, setOf("a.A", "b.B", "c.C"), false, RunPhase.FULL, RunResult.RED)
         val state = before.quickStopped(setOf("a.A"), false, setOf("c.C"), RunPhase.FULL)
-        assertEquals(RedState(true, setOf("a.A", "b.B"), false, RunPhase.FULL, RunResult.RED, 1), state)
+        assertEquals(RedState(true, setOf("a.A", "b.B"), false, RunPhase.FULL, RunResult.RED, null), state)
+        assertEquals(null, state.quickNotRun)
         assertFalse(state.isVerdict())
     }
 
