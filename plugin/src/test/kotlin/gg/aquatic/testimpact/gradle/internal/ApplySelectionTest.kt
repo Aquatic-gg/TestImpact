@@ -109,6 +109,24 @@ class ApplySelectionTest {
     }
 
     @kotlin.test.Test
+    fun `a selection run of another build with the same task path leaves the task alone`() {
+        val ownTask = testTask()
+        val otherProject = ProjectBuilder.builder().withProjectDir(temp.resolve("other").also(Files::createDirectories).toFile()).build()
+        val otherTask = otherProject.tasks.register("test", Test::class.java).get()
+        assertEquals(ownTask.path, otherTask.path)
+        val selection = file("testimpact-selection 1\nselected\na.A\n")
+        val empty = temp.resolve("empty").also { Files.writeString(it, "testimpact-selection 1\nempty\n") }
+
+        inputs.get().markSelected(ownTask.path)
+        val otherFile = otherProject.provider { otherProject.layout.projectDirectory.file(selection.toString()) }
+        ApplySelection(otherFile, inputs, baseline(otherTask)).execute(otherTask)
+        val otherEmpty = otherProject.provider { otherProject.layout.projectDirectory.file(empty.toString()) }
+
+        assertTrue((otherTask.filter as DefaultTestFilter).commandLineIncludePatterns.isEmpty())
+        assertTrue(SelectionNotEmpty(otherEmpty, inputs, baseline(otherTask)).isSatisfiedBy(otherTask))
+    }
+
+    @kotlin.test.Test
     fun `a class name with spaces and parentheses becomes an include pattern`() {
         val task = testTask()
         val name = "a.Result\$ok() keeps (its) value\$1"
