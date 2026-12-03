@@ -13,7 +13,9 @@ import gg.aquatic.testimpact.seed.internal.ResourceNaming
  * match only costs the full run of the file's kind. Pure.
  */
 internal object ScriptNaming {
-    private val LITERAL = Regex(""""((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\\\r\n]|\\.)*)'""")
+    // Possessive: a greedy repeated group recurses once per character in java.util.regex and overflows the stack on a
+    // long literal. The two branches never start with the same character, so nothing is lost by not backtracking.
+    private val LITERAL = Regex(""""((?:[^"\\\r\n]|\\.)*+)"|'((?:[^'\\\r\n]|\\.)*+)'""")
     private val SCRIPTS = listOf("build.gradle.kts", "build.gradle")
     private const val SRC = "src"
 

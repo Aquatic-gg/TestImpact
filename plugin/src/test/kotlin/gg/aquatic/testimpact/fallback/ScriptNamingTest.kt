@@ -44,6 +44,16 @@ class ScriptNamingTest {
     }
 
     @Test
+    fun `a literal of 100,000 characters is read without overflowing the stack`() {
+        val plain = "a".repeat(100_000)
+        val escaped = "\\\"".repeat(50_000)
+        assertFalse(names("core/src/test/data/x.json", "val s = \"$plain\""))
+        assertFalse(names("core/src/test/data/x.json", "val s = '$plain'"))
+        assertFalse(names("core/src/test/data/x.json", "val s = \"$escaped\""))
+        assertTrue(names("core/src/test/data/x.json", "val s = \"$plain\"\nfrom(\"src/test/data\")"))
+    }
+
+    @Test
     fun `the scripts above a file run from its directory to the top level`() {
         val scripts = ScriptNaming.scriptsAbove("core/src/test/x.json")
         assertContains(scripts, "core/src/test/build.gradle.kts")
