@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `autoForks` (opt-in, off by default; also `-PtestImpact.autoForks` and `TEST_IMPACT_AUTO_FORKS`): a Test task with the default `maxParallelForks` gets a fork count computed from the recorded class durations, never above the cores, the idle cores or `--max-workers`, and, with several forks, orders the classes red first, then longest first inside each fork (Gradle deals the classes to the forks round-robin, so this does not shorten a fork). A module bound by one long class keeps its count (`long-pole-bound`). See [Fork count from durations](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#fork-count-from-durations).
 - The report names classes that fail only when forked (`not fork-safe`) and shows the fork decision (per-task `durations` keys `forks` and `notForkSafe`, additive, schema version unchanged). See [Report and JSON schema](https://github.com/Aquatic-gg/TestImpact/wiki/Report-and-JSON-schema).
 
+### Changed
+
+- The quick phase stops at the first failing test, and the red classes that did not run stay red; a full run stopped by `failFast` likewise keeps the red classes it did not finish. The state file gets the optional key `quick-not-run`, `report.json` the key `redMemory.quickNotRun` (schema version unchanged), and the message names how many classes did not run. `quickFailFast = false` in the `testImpact` block restores the old behaviour. See [Modes and red runs](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#red-runs).
+
 - The recall harness measures the `incremental` narrowing in five snapshot states (fresh, stale, absent, another worktree, another base) next to the git-diff selection, fails on any escape or on a state it did not reach, and reports counts and recall per mode. See [Recall and validation](https://github.com/Aquatic-gg/TestImpact/wiki/Recall-and-validation).
 
 ## [0.1.0] - 2026-12-02

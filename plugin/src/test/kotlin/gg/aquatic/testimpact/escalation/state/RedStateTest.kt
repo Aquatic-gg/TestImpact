@@ -82,6 +82,45 @@ class RedStateTest {
     }
 
     @Test
+    fun `a stopped quick run keeps the red classes that never finished`() {
+        val before = RedState(true, setOf("a.A", "b.B", "c.C"), false, RunPhase.FULL, RunResult.RED)
+        val state = before.quickStopped(setOf("a.A"), false, setOf("c.C"))
+        assertEquals(RedState(true, setOf("a.A", "b.B"), false, RunPhase.QUICK, RunResult.RED, 1), state)
+        assertFalse(state.isVerdict())
+    }
+
+    @Test
+    fun `a stopped full run keeps its phase and the unfinished red classes`() {
+        val before = RedState(true, setOf("a.A", "b.B", "c.C"), false, RunPhase.FULL, RunResult.RED)
+        val state = before.quickStopped(setOf("a.A"), false, setOf("c.C"), RunPhase.FULL)
+        assertEquals(RedState(true, setOf("a.A", "b.B"), false, RunPhase.FULL, RunResult.RED, null), state)
+        assertEquals(null, state.quickNotRun)
+        assertFalse(state.isVerdict())
+    }
+
+    @Test
+    fun `a stopped quick run failing in the last red class leaves none unrun`() {
+        val before = RedState(true, setOf("a.A", "b.B"), false, RunPhase.FULL, RunResult.RED)
+        assertEquals(0, before.quickStopped(setOf("b.B"), false, setOf("a.A")).quickNotRun)
+    }
+
+    @Test
+    fun `a stopped quick run adds a new failure and keeps the unknown flag`() {
+        val before = RedState(true, setOf("a.A"), true, RunPhase.FULL, RunResult.RED)
+        val state = before.quickStopped(setOf("n.New"), false, emptySet())
+        assertEquals(setOf("a.A", "n.New"), state.red)
+        assertTrue(state.unknownFailure)
+        assertEquals(1, state.quickNotRun)
+    }
+
+    @Test
+    fun `started and a partial green forget an earlier stop`() {
+        val stopped = owed.quickStopped(setOf("x.X"), false, emptySet())
+        assertEquals(null, stopped.started(RunPhase.QUICK).quickNotRun)
+        assertEquals(null, stopped.finished(RunPhase.PARTIAL, emptySet(), false).quickNotRun)
+    }
+
+    @Test
     fun `none and corrupt`() {
         assertFalse(RedState.NONE.fullRunRequired)
         assertFalse(RedState.NONE.isVerdict())

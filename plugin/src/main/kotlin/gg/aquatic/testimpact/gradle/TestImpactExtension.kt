@@ -101,4 +101,11 @@ public abstract class TestImpactExtension {
      * `unknown-file-type` and `wide-change`; another id fails the build naming them. Defaults to empty.
      */
     public abstract val broadRules: SetProperty<String>
+
+    /**
+     * Whether the quick phase of a red run stops at its first failing test. The red classes it did not reach stay
+     * red and the full run is still required before a green verdict. `false` runs every quick class, as before.
+     * Defaults to `true`.
+     */
+    public abstract val quickFailFast: Property<Boolean>
 }

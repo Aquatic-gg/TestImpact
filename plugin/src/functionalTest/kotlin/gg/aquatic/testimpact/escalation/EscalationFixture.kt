@@ -92,6 +92,58 @@ internal object EscalationFixture {
         ImpactFixture.file(root, "src/main/java/app/Calc.java", ImpactFixture.calc(constant))
     }
 
+    /**
+     * `CalcTest` and `SumTest` both fail while `Calc` has a bug, and each failing test appends its name to `build/ran.txt`.
+     * The classes run in name order in one fork, so `CalcTest` always comes first. Gradle hears of a failure and cancels the
+     * run asynchronously, so `SumTest` waits before it starts: a stop reaches it in that time, a run without one does not.
+     */
+    fun twoRedClasses(root: Path, extra: String = "") {
+        singleModule(root, extra = extra)
+        ImpactFixture.file(
+            root, "src/test/resources/junit-platform.properties",
+            "junit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer\$ClassName\n",
+        )
+        ImpactFixture.file(root, "src/test/java/app/CalcTest.java", recordingTest("CalcTest", "assertEquals(3, new Calc().add(1, 2))", 0))
+        ImpactFixture.file(root, "src/test/java/app/SumTest.java", recordingTest("SumTest", "assertEquals(4, new Calc().add(2, 2))", 3000))
+        GitFixture.init(root)
+    }
+
+    fun ran(root: Path): List<String> {
+        val file = root.resolve("build/ran.txt")
+        return if (Files.exists(file)) Files.readAllLines(file) else emptyList()
+    }
+
+    private fun recordingTest(name: String, check: String, startDelayMillis: Int): String =
+        """
+        package app;
+
+        import static org.junit.jupiter.api.Assertions.assertEquals;
+
+        import java.nio.file.Files;
+        import java.nio.file.Path;
+        import java.nio.file.StandardOpenOption;
+        import org.junit.jupiter.api.BeforeAll;
+        import org.junit.jupiter.api.Test;
+
+        class $name {
+            @BeforeAll
+            static void settle() throws Exception {
+                Thread.sleep($startDelayMillis);
+            }
+
+            @Test
+            void runs() throws Exception {
+                try {
+                    $check;
+                } catch (AssertionError e) {
+                    Files.createDirectories(Path.of("build"));
+                    Files.writeString(Path.of("build/ran.txt"), "$name\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    throw e;
+                }
+            }
+        }
+        """.trimIndent() + "\n"
+
     /** A test that kills its JVM, so the executor dies without a class to blame. */
     fun crashTest(root: Path) {
         ImpactFixture.file(root, "src/test/java/app/CrashTest.java", ImpactFixture.test("CrashTest", "System.exit(1);"))

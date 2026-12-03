@@ -46,6 +46,17 @@ class RedMemoryTest {
     }
 
     @Test
+    fun `the not-run count of a stopped quick run is copied and absent otherwise`() {
+        val stopped = RedState(true, setOf("a.A"), false, RunPhase.QUICK, RunResult.RED, quickNotRun = 2)
+        val plain = RedState(true, setOf("a.A"), false, RunPhase.QUICK, RunResult.RED)
+
+        assertEquals(2, RedMemory.of(stopped).quickNotRun)
+        assertEquals(null, RedMemory.of(plain).quickNotRun)
+        assertEquals(null, RedMemory.NONE.quickNotRun)
+        assertEquals(null, RedMemory.of(RedState.CORRUPT).quickNotRun)
+    }
+
+    @Test
     fun `only a green full run with nothing owed is a verdict`() {
         assertTrue(RedMemory.of(RedState(false, emptySet(), false, RunPhase.FULL, RunResult.GREEN)).verdict)
         assertFalse(RedMemory.of(RedState(false, emptySet(), false, RunPhase.FULL, RunResult.RUNNING)).verdict)

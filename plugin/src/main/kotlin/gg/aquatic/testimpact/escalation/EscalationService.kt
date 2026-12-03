@@ -13,8 +13,8 @@ internal abstract class EscalationService : BuildService<BuildServiceParameters.
     private val outcomes = ConcurrentHashMap<String, QuickOutcome>()
 
     /** Records how the quick phase of the Test task at [testPath] ended. */
-    fun quickFinished(testPath: String, failures: Set<String>, unknown: Boolean) {
-        outcomes[testPath] = QuickOutcome(failures.toSortedSet(), unknown)
+    fun quickFinished(testPath: String, failures: Set<String>, unknown: Boolean, notRun: Int? = null) {
+        outcomes[testPath] = QuickOutcome(failures.toSortedSet(), unknown, notRun)
     }
 
     /** The outcome of the quick phase of [testPath], or null when it did not run to its end in this build. */

@@ -36,7 +36,7 @@ class ReportSchemaTest {
             Selection.Unknown(":f:test", SelectionUnknownReason.UNKNOWN_ENGINE, "f.FakeEngine"),
             Selection.Unknown(":g:test", SelectionUnknownReason.UNKNOWN_ENGINE, "g.FakeEngine"),
         )
-        val red = RedState(true, setOf("c.ServiceTest"), false, RunPhase.QUICK, RunResult.RED)
+        val red = RedState(true, setOf("c.ServiceTest"), false, RunPhase.QUICK, RunResult.RED, quickNotRun = 1)
         val incremental = mapOf(
             ":c:test" to IncrementalOutcome(
                 IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
