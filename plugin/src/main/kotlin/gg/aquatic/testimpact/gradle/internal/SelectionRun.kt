@@ -292,6 +292,8 @@ internal class SelectionRun private constructor(
             val scripts = places?.scriptsBelow(directory, relativize) ?: listOf(null)
             scripts.map { script -> script?.let(textOf)?.let { if (it.exists) it.content else "" } }
         }
+        // Only a file in the directory of a project of this build is a module script; without the places none is.
+        val projectDirs by lazy { places?.modules(relativize)?.toSet() }
         // The class paths behind the project directories are resolved only once a module script asks for its reach.
         val task = TaskRoots(rootDir, projectRel, reachesBeyond) {
             val projects = projectRoots(places?.above(projectPath), modulesOnPath(moduleDirectories.get(), onPath), dependedProjects.orNull)
@@ -301,7 +303,7 @@ internal class SelectionRun private constructor(
             if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
                 BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT
             } else {
-                BuildScriptReach.reaches(path, inputs.scriptContent(top, settings.baseRef, path, base), task, below)
+                BuildScriptReach.reaches(path, inputs.scriptContent(top, settings.baseRef, path, base), task, projectDirs, below)
             }
         }
     }

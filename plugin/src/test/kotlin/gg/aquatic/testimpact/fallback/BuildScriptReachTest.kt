@@ -8,8 +8,14 @@ class BuildScriptReachTest {
 
     private val core = TaskRoots("", "core", listOf("core/src/main/kotlin", "core/build/classes", "api/build/classes"))
 
-    private fun reach(path: String, content: String?, task: TaskRoots = core, below: Map<String, List<String?>> = emptyMap()): Reach =
-        BuildScriptReach.reaches(path, content, task) { below[it] ?: emptyList() }
+    /** By default the changed file lies in the directory of a project; [projects] lists them otherwise. */
+    private fun reach(
+        path: String,
+        content: String?,
+        task: TaskRoots = core,
+        below: Map<String, List<String?>> = emptyMap(),
+        projects: Set<String>? = setOf(path.replace('\\', '/').substringBeforeLast('/', "")),
+    ): Reach = BuildScriptReach.reaches(path, content, task, projects) { below[it] ?: emptyList() }
 
     @Test
     fun `a module script that stays in its module reaches its own task`() {
@@ -304,7 +310,32 @@ class BuildScriptReachTest {
     @Test
     fun `the scripts below are asked for only once the changed side stays in its module`() {
         val unasked: (String) -> List<String?> = { error("the scripts below are not needed") }
-        assertEquals(Reach.CROSS_PROJECT, BuildScriptReach.reaches("app/build.gradle.kts", "rootProject.name", core, unasked))
-        assertEquals(Reach.NOT_A_MODULE_SCRIPT, BuildScriptReach.reaches("build.gradle.kts", "x = 1", core, unasked))
+        assertEquals(Reach.CROSS_PROJECT, BuildScriptReach.reaches("app/build.gradle.kts", "rootProject.name", core, setOf("app"), unasked))
+        assertEquals(Reach.NOT_A_MODULE_SCRIPT, BuildScriptReach.reaches("build.gradle.kts", "x = 1", core, setOf("app"), unasked))
+        assertEquals(Reach.CROSS_PROJECT, BuildScriptReach.reaches("app/src/test/resources/x/build.gradle.kts", "x = 1", core, setOf("app"), unasked))
+    }
+
+    @Test
+    fun `a script or property file in no project directory runs in full`() {
+        val layout = setOf("core", "app", "api", "relocated/child")
+        val outside = listOf(
+            "core/src/functionalTest/resources/projects/foo/build.gradle.kts", "core/src/test/resources/fixture/gradle.properties",
+            "app/src/main/resources/build.gradle", "sub/gradle.properties", "fixtures/foo/build.gradle.kts", "child/build.gradle.kts",
+            "core/docs/build.gradle.kts",
+        )
+        for (path in outside) {
+            assertEquals(Reach.CROSS_PROJECT, reach(path, "x = 1", projects = layout), path)
+            assertEquals(Reach.CROSS_PROJECT, reach(path, null, projects = layout), path)
+        }
+        assertEquals(Reach.NOT_REACHED, reach("app/build.gradle.kts", "x = 1", projects = layout))
+        assertEquals(Reach.REACHED, reach("core/gradle.properties", "x=1", projects = layout))
+        val child = TaskRoots("", "relocated/child", listOf("relocated/child/src/test/java"))
+        assertEquals(Reach.REACHED, reach("relocated/child/build.gradle.kts", "x = 1", child, projects = layout))
+    }
+
+    @Test
+    fun `an unknown project layout keeps every module script wide`() {
+        assertEquals(Reach.CROSS_PROJECT, reach("core/build.gradle.kts", "x = 1", projects = null))
+        assertEquals(Reach.NOT_A_MODULE_SCRIPT, reach("build.gradle.kts", "x = 1", projects = null))
     }
 }

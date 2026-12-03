@@ -289,6 +289,18 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
+    fun `a build script of a test fixture in no project directory runs every task`() {
+        val fixture = "b/src/test/resources/projects/foo/build.gradle.kts"
+        modules(files = mapOf(fixture to "plugins {\n    java\n}\n"))
+        appendTo(fixture, "\nversion = \"2\"\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertEveryTaskRan(result.output)
+    }
+
+    @Test
     fun `a module script runs every task with isolated projects on`() {
         modules()
         appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")

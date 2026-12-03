@@ -50,7 +50,7 @@ class SelectionRunTest {
             SelectionRun.projectRoots(above, null, depended),
             SelectionRun.projectRoots(above, modules, null),
         )
-        val reach = { path: String, task: TaskRoots -> BuildScriptReach.reaches(path, "x = 1", task) { emptyList() } }
+        val reach = { path: String, task: TaskRoots -> BuildScriptReach.reaches(path, "x = 1", task, setOf("d", "modules/b")) { emptyList() } }
         for (roots in unknown) {
             assertNull(roots)
             val task = TaskRoots("", "a", roots = { roots?.map(File::invariantSeparatorsPath) })
