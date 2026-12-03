@@ -17,10 +17,15 @@ internal object SelectionFile {
 
     fun render(selection: TaskSelection): String {
         val names = selection.selected.map { it.className }.distinct().sorted()
+        val remaining = selection.runClasses.distinct().sorted()
         val usable = names.none { name -> name.any(Char::isISOControl) }
+        val remainingUsable = remaining.isNotEmpty() && remaining.none { name -> name.any(Char::isISOControl) }
         val (status, listed) = when {
             selection.outcome == TaskOutcome.EMPTY -> EMPTY to emptyList()
             selection.outcome == TaskOutcome.SELECTED && usable -> SELECTED to names
+            // A full run that leaves out reused classes is the same include list a selection sends.
+            selection.outcome == TaskOutcome.FULL && selection.cached.isNotEmpty() && remainingUsable ->
+                SELECTED to remaining
             else -> FULL to emptyList()
         }
         return buildString {

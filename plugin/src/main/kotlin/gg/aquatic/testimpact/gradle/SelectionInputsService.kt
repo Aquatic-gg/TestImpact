@@ -7,11 +7,19 @@ import gg.aquatic.testimpact.change.internal.GitRead
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.incremental.GreenRunListener
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
+import gg.aquatic.testimpact.results.ClassOutcomeListener
+import gg.aquatic.testimpact.results.LibraryDigest
+import gg.aquatic.testimpact.results.RepositoryId
+import gg.aquatic.testimpact.results.ResultOffer
+import gg.aquatic.testimpact.results.ResultStore
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedScanner
+import org.gradle.api.logging.Logging
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import java.nio.file.Path
+import java.util.Optional
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -67,6 +75,50 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     private val candidates = ConcurrentHashMap<Path, SnapshotCandidate>()
 
     private val watches = ConcurrentHashMap<Path, GreenRunListener>()
+
+    /** Names this build in the result store: one count per build however many tasks record. */
+    private val runId: String = UUID.randomUUID().toString()
+
+    private val repositoryIds = OncePerKey<Path, Optional<String>> { top -> Optional.ofNullable(RepositoryId.of(top)) }
+
+    private val resultStores = ConcurrentHashMap<Pair<Path, String>, ResultStore>()
+
+    private val resultOffers = ConcurrentHashMap<String, ResultOffer>()
+
+    private val resultWatches = ConcurrentHashMap<String, ClassOutcomeListener>()
+
+    /** Keeps the keys the selection of the Test task [taskPath] offers to its run; null drops an earlier offer. */
+    fun offerResults(taskPath: String, offer: ResultOffer?) {
+        if (offer == null) resultOffers.remove(taskPath) else resultOffers[taskPath] = offer
+    }
+
+    /** The offer of this build for [taskPath], null when the selection made none. */
+    fun resultOffer(taskPath: String): ResultOffer? = resultOffers[taskPath]
+
+    /** Keeps the listener that watches the run of [taskPath]. */
+    fun watchResults(taskPath: String, listener: ClassOutcomeListener) {
+        resultWatches[taskPath] = listener
+    }
+
+    /** The listener of the run of [taskPath] in this build, null when none started. */
+    fun watchedResults(taskPath: String): ClassOutcomeListener? = resultWatches[taskPath]
+
+    /** Remembers library digests across the tasks of the build. */
+    internal val libraryDigests = LibraryDigest()
+
+    /**
+     * The result store of the repository around [projectDir] under [gradleUserHome], shared by every task of the build;
+     * null when the repository has no stable id (a shallow clone, no commit). Its problems are logged once per build.
+     */
+    fun resultStore(gradleUserHome: Path, projectDir: Path): ResultStore? {
+        val repoId = repositoryIds.get(topLevel(projectDir)).orElse(null) ?: return null
+        val root = normal(gradleUserHome).resolve(RESULT_STORE_DIRECTORY)
+        return resultStores.computeIfAbsent(root to repoId) {
+            val logger = Logging.getLogger(SelectionInputsService::class.java)
+            ResultStore(root, repoId, runId, warn = { logger.lifecycle("TestImpact: result cache: {}", it) })
+                .also(ResultStore::housekeep)
+        }
+    }
 
     /** The top level of the repository around [dir], or [dir] itself when there is none. */
     fun topLevel(dir: Path): Path = topLevels.get(normal(dir))
@@ -142,9 +194,17 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         hashers.clear()
         candidates.clear()
         watches.clear()
+        repositoryIds.clear()
+        resultStores.clear()
+        resultOffers.clear()
+        resultWatches.clear()
     }
 
     private fun keys(roots: List<Path>): List<String> = roots.map { normal(it).toString() }.distinct().sorted()
 
     private fun normal(path: Path): Path = path.toAbsolutePath().normalize()
+
+    private companion object {
+        const val RESULT_STORE_DIRECTORY = "caches/testimpact/results/v1"
+    }
 }

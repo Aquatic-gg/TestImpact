@@ -3,6 +3,7 @@ package gg.aquatic.testimpact.seed.internal
 import gg.aquatic.testimpact.graph.internal.classfile.ByteCursor
 import gg.aquatic.testimpact.graph.internal.classfile.ConstantPool
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
+import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
 import java.util.TreeMap
@@ -26,15 +27,17 @@ internal object SeedFactsReader {
         val name = pool.className(cursor.u2()) ?: throw MalformedClassException("this_class is not a class")
 
         val provides = if (access and ACC_MODULE != 0) readModule(cursor, bytes, pool) else emptyList()
-        val flags = callFlags(pool)
+        val calls = callFlags(pool)
         return SeedFacts(
             name = name,
             literals = literals(pool),
-            dynamic = flags and SeedApis.DYNAMIC != 0,
-            loadsResources = flags and SeedApis.LOADER != 0,
+            dynamic = calls.flags and SeedApis.DYNAMIC != 0,
+            loadsResources = calls.flags and SeedApis.LOADER != 0,
             provides = provides,
             words = words(pool),
             mentions = mentions(pool),
+            nondeterministic = calls.groups,
+            nondeterministicCalls = calls.first,
         )
     }
 
@@ -169,17 +172,37 @@ internal object SeedFactsReader {
         return name
     }
 
-    private fun callFlags(pool: ConstantPool): Int {
+    /** The reflection and resource flags of the calls, and what they read outside the class's inputs. */
+    private class Calls(val flags: Int, val groups: Int, val first: List<NondeterministicCall>)
+
+    private fun callFlags(pool: ConstantPool): Calls {
         var flags = 0
+        var groups = 0
+        var seeded = false
+        val first = TreeMap<Int, String>()
         val visit = { index: Int ->
             val owner = pool.className(pool.memberClassIndex(index))
             if (owner != null) {
-                flags = flags or SeedApis.classify(owner, pool.nameAndTypeName(pool.memberNameAndTypeIndex(index)))
+                val nameAndType = pool.memberNameAndTypeIndex(index)
+                val name = pool.nameAndTypeName(nameAndType)
+                flags = flags or SeedApis.classify(owner, name)
+                val bits = NondeterministicApis.classify(owner, name, pool.nameAndTypeDescriptor(nameAndType))
+                if (bits and NondeterministicApis.SEEDED != 0) seeded = true
+                val found = bits and NondeterministicApis.GROUPS
+                if (found != 0) {
+                    groups = groups or found
+                    for (group in GROUP_BITS) if (found and group != 0) first.putIfAbsent(group, "$owner.$name")
+                }
             }
         }
         pool.forEachOfTag(ConstantPool.METHOD_REF, visit)
         pool.forEachOfTag(ConstantPool.INTERFACE_METHOD_REF, visit)
-        return flags
+        val timeBits = NondeterministicApis.DURATION or NondeterministicApis.CLOCK
+        if (seeded && groups and timeBits != 0 && groups and NondeterministicApis.RANDOM == 0) {
+            groups = groups or NondeterministicApis.RANDOM
+            first[NondeterministicApis.RANDOM] = "seeded random source built from the time"
+        }
+        return Calls(flags, groups, first.map { NondeterministicCall(it.key, it.value) })
     }
 
     private fun readModule(cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool): List<ServiceProvision> {
@@ -236,6 +259,10 @@ internal object SeedFactsReader {
 
     private const val MAGIC = 0xCAFEBABEL
     private const val MIN_MAJOR = 45
+    private val GROUP_BITS = intArrayOf(
+        NondeterministicApis.DURATION, NondeterministicApis.CLOCK, NondeterministicApis.RANDOM,
+        NondeterministicApis.NETWORK, NondeterministicApis.CONTAINER,
+    )
     private const val ACC_MODULE = 0x8000
     private const val REQUIRES_SIZE = 6
     private const val MIN_LITERAL = 2

@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.seed
 
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.seed.internal.SeedFactsReader
 import kotlin.test.Test
@@ -850,5 +851,37 @@ class SeedGraphTest {
         val parts = SeedGraph.of(classes, resources, rules)
         val inputs = SeedGraph.of(SeedInputs(classes, resources), rules)
         assertEquals(parts.dependents("t.Target"), inputs.dependents("t.Target"))
+    }
+
+    @Test
+    fun `a class carries the groups of all its duplicates and the first call of each`() {
+        val steady = cls("p.Steady")
+        val clock = SeedFacts(
+            "p.Clock", emptyList(), false, false, emptyList(),
+            nondeterministic = NondeterministicApis.CLOCK,
+            nondeterministicCalls = listOf(NondeterministicCall(NondeterministicApis.CLOCK, "b.Clock.now")),
+        )
+        val other = SeedFacts(
+            "p.Clock", emptyList(), false, false, emptyList(),
+            nondeterministic = NondeterministicApis.CLOCK or NondeterministicApis.NETWORK,
+            nondeterministicCalls = listOf(
+                NondeterministicCall(NondeterministicApis.CLOCK, "a.Clock.now"),
+                NondeterministicCall(NondeterministicApis.NETWORK, "java.net.Socket.connect"),
+            ),
+        )
+        val graph = graph(listOf(steady, clock, other, cls("p.Plain"), cls("p.Plain")))
+
+        assertEquals(NondeterministicApis.CLOCK or NondeterministicApis.NETWORK, graph.nondeterministicGroups("p.Clock"))
+        assertEquals(
+            listOf(
+                NondeterministicCall(NondeterministicApis.CLOCK, "a.Clock.now"),
+                NondeterministicCall(NondeterministicApis.NETWORK, "java.net.Socket.connect"),
+            ),
+            graph.nondeterministicCalls("p.Clock"),
+        )
+        assertEquals(0, graph.nondeterministicGroups("p.Steady"))
+        assertEquals(0, graph.nondeterministicGroups("p.Plain"))
+        assertEquals(0, graph.nondeterministicGroups("p.Unknown"))
+        assertTrue(graph.nondeterministicCalls("p.Unknown").isEmpty())
     }
 }

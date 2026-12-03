@@ -46,21 +46,26 @@ internal object ClassGraphScanner {
         val facts = ArrayList<ClassFacts>()
         val problems = ArrayList<ClassProblem>()
         val unreadable = ArrayList<UnreadableClass>()
+        val keys = ContentKeys()
         for (root in roots) {
             val budget = ScanBudget(maxRootBytes)
             when {
                 Files.notExists(root) -> Unit
                 Files.isDirectory(root) ->
-                    scanDirectory(root, maxClassBytes, reading, budget, facts, unreadable, problems)
+                    scanDirectory(root, maxClassBytes, reading, budget, facts, unreadable, problems, keys)
 
-                else -> scanJar(root, maxClassBytes, reading, budget, facts, unreadable, problems)
+                else -> scanJar(root, maxClassBytes, reading, budget, facts, unreadable, problems, keys)
             }
             budget.problem(root)?.let(problems::add)
         }
         if (problems.isNotEmpty()) {
             return ClassGraphResult.Unknown(problems.sortedWith(compareBy({ it.location }, { it.message })))
         }
-        return ClassGraphResult.Known(DependencyGraph.of(facts), unreadable.sortedWith(UnreadableClass.ORDER))
+        return ClassGraphResult.Known(
+            DependencyGraph.of(facts),
+            unreadable.sortedWith(UnreadableClass.ORDER),
+            keys.result(),
+        )
     }
 
     private fun scanDirectory(
@@ -71,6 +76,7 @@ internal object ClassGraphScanner {
         facts: MutableList<ClassFacts>,
         unreadable: MutableList<UnreadableClass>,
         problems: MutableList<ClassProblem>,
+        keys: ContentKeys,
     ) {
         val files = ArrayList<WalkedFile>()
         try {
@@ -111,7 +117,7 @@ internal object ClassGraphScanner {
             if (budget.exceeded) break
             val path = walked.path
             val stat = if (reading.wantsStat) EntryStat.ofFile(walked.name, path, walked.attrs) else null
-            readClass(root, walked.name, path.toString(), cap, reading, budget, facts, unreadable, problems, stat) {
+            readClass(root, walked.name, path.toString(), cap, reading, budget, facts, unreadable, problems, keys, stat) {
                 Files.newInputStream(path)
             }
         }
@@ -125,6 +131,7 @@ internal object ClassGraphScanner {
         facts: MutableList<ClassFacts>,
         unreadable: MutableList<UnreadableClass>,
         problems: MutableList<ClassProblem>,
+        keys: ContentKeys,
     ) {
         val jarStat = if (reading.wantsStat) EntryStat.ofJar(root) else null
         try {
@@ -138,7 +145,7 @@ internal object ClassGraphScanner {
                     if (budget.exceeded) break
                     val stat = if (entry.name in duplicated) null else jarStat?.forJarEntry(entry)
                     val location = "$root!/${entry.name}"
-                    readClass(root, entry.name, location, cap, reading, budget, facts, unreadable, problems, stat) {
+                    readClass(root, entry.name, location, cap, reading, budget, facts, unreadable, problems, keys, stat) {
                         zip.getInputStream(entry)
                     }
                 }
@@ -162,6 +169,7 @@ internal object ClassGraphScanner {
         facts: MutableList<ClassFacts>,
         unreadable: MutableList<UnreadableClass>,
         problems: MutableList<ClassProblem>,
+        keys: ContentKeys,
         stat: EntryStat?,
         open: () -> InputStream,
     ) {
@@ -175,7 +183,10 @@ internal object ClassGraphScanner {
                 val hit = reading.cached(root, stat, cap)
                 if (hit != null) {
                     budget.charge(stat.size.toInt())
-                    if (!budget.exceeded) facts.add(hit)
+                    if (!budget.exceeded) {
+                        facts.add(hit)
+                        reading.contentKey()?.let { keys.record(hit.name, it) }
+                    }
                     return
                 }
             }
@@ -186,7 +197,9 @@ internal object ClassGraphScanner {
                 fail("class file larger than $cap bytes")
                 return
             }
-            facts.add(reading.read(root, bytes, stat))
+            val read = reading.read(root, bytes, stat)
+            facts.add(read)
+            keys.record(read.name, reading.contentKey() ?: keys.digestOf(bytes))
         } catch (e: MalformedClassException) {
             fail("malformed class: ${describe(e)}")
         } catch (e: IOException) {

@@ -10,8 +10,14 @@ internal interface HarnessMode {
     /** Whether the selecting build runs with the incremental narrowing on. */
     val incremental: Boolean
 
+    /** Whether the selecting build runs with the result cache on, as a first run; see [BuildRuns.cached]. */
+    val resultCache: Boolean get() = false
+
     /** The mutants this mode measures out of the [planned] ones, in order. */
     fun sample(planned: List<Mutant>): List<Mutant>
+
+    /** Like [sample], for a mode whose mutants depend on what the project holds. */
+    fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> = sample(planned)
 
     /** Makes the mode ready once the unmutated tree has been primed; the harness closes the result when the run ends. */
     fun prepare(environment: ModeEnvironment): PreparedMode

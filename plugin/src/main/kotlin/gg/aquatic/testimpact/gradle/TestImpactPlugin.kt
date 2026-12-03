@@ -20,6 +20,8 @@ public class TestImpactPlugin @Inject constructor(
         val extension = target.extensions.create("testImpact", TestImpactExtension::class.java)
         extension.mode.convention("auto")
         extension.incremental.convention(false)
+        extension.resultCache.convention(false)
+        extension.resultCacheTrust.convention(emptySet())
         extension.order.convention(false)
         extension.autoForks.convention(false)
         extension.wideChangePercent.convention(60)

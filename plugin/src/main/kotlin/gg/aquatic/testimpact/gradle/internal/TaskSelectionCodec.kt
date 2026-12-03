@@ -1,11 +1,14 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.SelectedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.TaskSelection
 import gg.aquatic.testimpact.select.SelectReason
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
+import java.time.format.DateTimeParseException
 
 /**
  * Stores a [TaskSelection] as text: a version header, one `key<TAB>value` line per field, list items on lines of
@@ -49,6 +52,12 @@ internal object TaskSelectionCodec {
             fields.addAll(entry.seedKinds)
             line(out, "entry", *fields.toTypedArray())
         }
+        line(out, "cached", selection.cached.size.toString())
+        for (entry in selection.cached) {
+            line(out, "reused", entry.className, entry.runId, entry.at.toString(), entry.runs.toString())
+        }
+        line(out, "runClasses", selection.runClasses.size.toString())
+        selection.runClasses.forEach { line(out, "runClass", it) }
         line(out, END)
         return out.toString()
     }
@@ -75,9 +84,29 @@ internal object TaskSelectionCodec {
             else -> reader.fail("changedFiles is neither '-' nor a count")
         }
         val entries = List(reader.count(reader.next("selected", 1)[0])) { readEntry(reader) }
+        val cached = List(reader.count(reader.next("cached", 1)[0])) { readCached(reader) }
+        val runClasses = List(reader.count(reader.next("runClasses", 1)[0])) { reader.next("runClass", 1)[0] }
         reader.next(END, 0)
         reader.finish()
-        return TaskSelection(taskPath, mode, outcome, changed, candidates, entries, rule, detail, millis)
+        return try {
+            TaskSelection(
+                taskPath, mode, outcome, changed, candidates, entries, rule, detail, millis,
+                cached = cached, runClasses = runClasses,
+            )
+        } catch (e: IllegalArgumentException) {
+            reader.fail(e.message ?: "inconsistent selection")
+        }
+    }
+
+    private fun readCached(reader: Reader): CachedEntry {
+        val fields = reader.next("reused", 4)
+        val at = try {
+            Instant.parse(fields[2])
+        } catch (_: DateTimeParseException) {
+            reader.fail("reused time is not a timestamp")
+        }
+        val runs = fields[3].toIntOrNull() ?: reader.fail("reused runs is not a number")
+        return CachedEntry(fields[0], fields[1], at, runs)
     }
 
     /** @throws java.io.IOException when the file cannot be read or is not valid UTF-8 */

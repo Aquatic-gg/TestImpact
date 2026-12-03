@@ -11,9 +11,18 @@ internal interface PreparedMode : AutoCloseable {
     /** Whether [mutant] lies in the file this mode's [enter] edits, so the edit and the mutant are one changed file. */
     fun touches(mutant: Mutant): Boolean
 
+    /** The `resultCacheTrust` entries every build of a [HarnessMode.resultCache] mode passes; empty for the others. */
+    val trust: List<String> get() = emptyList()
+
     fun enter()
 
     fun exit()
+
+    /** What the state of the mode failed to show for [mutant], whose full run broke [broken]; one `<id>: harness fault, ...` each. */
+    fun faults(mutant: Mutant, broken: Set<String>): List<String> = emptyList()
+
+    /** What the state of the mode failed to show over all measured mutants; one `harness fault, ...` each. */
+    fun unchecked(): List<String> = emptyList()
 
     /** Releases what [HarnessMode.prepare] created, such as a second work tree. */
     override fun close()

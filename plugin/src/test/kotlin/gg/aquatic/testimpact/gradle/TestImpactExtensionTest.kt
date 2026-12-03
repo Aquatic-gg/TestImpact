@@ -44,6 +44,31 @@ class TestImpactExtensionTest {
     }
 
     @Test
+    fun `resultCache is off by default and set by the block`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertFalse(TestTaskWiring.resultCache(project, extension))
+        extension.resultCache.set(true)
+
+        assertTrue(TestTaskWiring.resultCache(project, extension))
+    }
+
+    @Test
+    fun `resultCacheTrust is empty by default and resolved by the wiring`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertTrue(extension.resultCacheTrust.get().isEmpty())
+        assertEquals(emptyList(), TestTaskWiring.resultCacheTrust(project, extension))
+        extension.resultCacheTrust.addAll("random", "clock")
+
+        assertEquals(listOf("clock", "random"), TestTaskWiring.resultCacheTrust(project, extension))
+    }
+
+    @Test
     fun `the quick phase stops at the first failure by default and the block can turn it off`() {
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("gg.aquatic.testimpact")

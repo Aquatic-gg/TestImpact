@@ -10,12 +10,16 @@ import gg.aquatic.testimpact.durations.AlwaysRunCost
 import gg.aquatic.testimpact.durations.AlwaysRunEntry
 import gg.aquatic.testimpact.durations.LongPole
 import gg.aquatic.testimpact.durations.Spread
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReportTextTest {
@@ -268,6 +272,69 @@ class ReportTextTest {
             lines[first + 1],
         )
         assertEquals(1, lines.count { it.startsWith("  incremental:") })
+    }
+
+    @Test
+    fun `result cache lines of every form`() {
+        val reused = (1..3).map { ImpactReport.Reused("a.T$it", "run-$it", "2026-01-01T00:00:00Z", 3) }
+        assertEquals(
+            "result cache: 3 reused, 2 not passed often enough, 1 failed lately, 5 not cacheable (dynamic: 1, nondeterministic: 4)",
+            ReportText.resultCacheLine(ImpactReport.ResultCache("reused", null, reused, linkedMapOf("dynamic" to 1, "nondeterministic" to 4), 1, 2)),
+        )
+        assertEquals(
+            "result cache: 0 reused",
+            ReportText.resultCacheLine(ImpactReport.ResultCache("none", null, emptyList(), emptyMap(), 0, 0)),
+        )
+        assertEquals(
+            "result cache: not used (mode is not auto)",
+            ReportText.resultCacheLine(ImpactReport.ResultCache("refused", "mode is not auto", emptyList(), emptyMap(), 0, 0)),
+        )
+        assertEquals(
+            "reused a.T1: passed in 3 builds, last build run-1 at 2026-01-01T00:00:00Z",
+            ReportText.reusedLine(reused.first()),
+        )
+    }
+
+    @Test
+    fun `the result cache line follows the incremental line, lists reused classes capped at twenty and is absent when off`() {
+        val cached = (1..22).map { CachedEntry("a.T%02d".format(it), "run", Instant.EPOCH, 3) }
+        val selections = listOf(ReportFixtures.known(":a:test", emptyList()), ReportFixtures.known(":b:test", emptyList()))
+
+        val lines = ReportText.render(
+            ReportFixtures.report(
+                selections,
+                resultCache = mapOf(":a:test" to ResultCacheOutcome(22)),
+                cached = mapOf(":a:test" to cached),
+            ),
+        ).lines()
+
+        val first = lines.indexOf("  red memory: none")
+        assertEquals("  result cache: 22 reused", lines[first + 1])
+        assertEquals(20, lines.count { it.startsWith("    reused a.T") })
+        assertTrue("    and 2 more" in lines)
+        assertEquals(1, lines.count { it.startsWith("  result cache:") })
+    }
+
+    @Test
+    fun `the tainting line names the class, its groups and apis, the count and the trust hint`() {
+        val cache = ImpactReport.ResultCache(
+            "none", null, emptyList(), mapOf("nondeterministic" to 3), 0, 0,
+            listOf(
+                ImpactReport.Tainting("p.Clocked", "nondeterministic", listOf("clock", "random"), listOf("a.B.now", "c.D.next"), 3),
+                ImpactReport.Tainting("p.Reflect", "dynamic", emptyList(), emptyList(), 1),
+            ),
+        )
+
+        assertEquals(
+            "tainted by: p.Clocked (clock: a.B.now; random: c.D.next) 3, p.Reflect (dynamic) 1; " +
+                "vouch for a class with resultCacheTrust if its result never depends on it",
+            ReportText.taintingLine(cache),
+        )
+    }
+
+    @Test
+    fun `no taints no tainting line`() {
+        assertNull(ReportText.taintingLine(ImpactReport.ResultCache("none", null, emptyList(), emptyMap(), 0, 0)))
     }
 
     @Test
