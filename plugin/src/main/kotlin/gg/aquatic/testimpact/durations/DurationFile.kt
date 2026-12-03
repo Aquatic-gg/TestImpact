@@ -19,8 +19,9 @@ import java.nio.file.Path
  * ```
  *
  * Lines end with LF; entries are sorted by class name, each with its milliseconds, result, the number of the run that
- * measured it, the forks of that run, the number of runs, the smallest and largest time, and the latest run that failed
- * forked and that passed single. A version 1 file (the first four columns) is still read and is rewritten as version 2.
+ * measured it, the forks of that run, the number of runs that timed it (a skipped class is not timed), the smallest and
+ * largest time, and the latest run that failed forked and that passed single. Times stay within about 31 years and the
+ * latest time of a timed class lies between the smallest and the largest. A version 1 file (the first four columns) is still read and is rewritten as version 2.
  * The file is untrusted input: a foreign header, an unparsable or duplicate line, an inconsistent value, a refused class
  * name (see [ClassNames.isValid]) or a size over the limits reads as [DurationRead.Damaged].
  */
@@ -29,6 +30,9 @@ internal object DurationFile {
 
     private const val HEADER_V1 = "testimpact-durations 1"
     private const val MAX_FORKS = 10_000
+
+    /** About 31 years: a larger time is forged, and the bound keeps every sum over the classes far from overflow. */
+    private const val MAX_MS = 1_000_000_000_000L
     private const val V1_COLUMNS = 4
     private const val V2_COLUMNS = 10
 
@@ -94,18 +98,27 @@ internal object DurationFile {
         val usedForks = forks.coerceIn(0, MAX_FORKS)
         for (entry in fresh) {
             if (!ClassNames.isValid(entry.className)) continue
-            val millis = entry.millis.coerceAtLeast(0)
+            val millis = entry.millis.coerceIn(0, MAX_MS)
             val before = merged[entry.className]
             val timed = entry.result != DurationResult.SKIPPED
+            val seeded = before != null && before.runs > 0
             merged[entry.className] = DurationEntry(
                 className = entry.className,
                 millis = millis,
                 result = entry.result,
                 run = run,
                 forks = usedForks,
-                runs = (before?.runs ?: 0L) + 1,
-                minMs = if (before == null || !timed) before?.minMs ?: millis else minOf(before.minMs, millis),
-                maxMs = if (before == null || !timed) before?.maxMs ?: millis else maxOf(before.maxMs, millis),
+                runs = (before?.runs ?: 0L) + if (timed) 1 else 0,
+                minMs = when {
+                    !timed -> before?.minMs ?: 0L
+                    seeded -> minOf(before?.minMs ?: millis, millis)
+                    else -> millis
+                },
+                maxMs = when {
+                    !timed -> before?.maxMs ?: 0L
+                    seeded -> maxOf(before?.maxMs ?: millis, millis)
+                    else -> millis
+                },
                 forkedRedRun = if (entry.result == DurationResult.RED && usedForks > 1) run else before?.forkedRedRun ?: 0L,
                 singleGreenRun = if (entry.result == DurationResult.GREEN && usedForks == 1) run else before?.singleGreenRun ?: 0L,
             )
@@ -128,6 +141,7 @@ internal object DurationFile {
         val name = parts[0]
         if (!ClassNames.isValid(name)) return null
         val millis = number(parts[1]) ?: return null
+        if (millis > MAX_MS) return null
         val result = DurationResult.fromText(parts[2]) ?: return null
         val run = number(parts[3]) ?: return null
         if (run < 1 || run > fileRun) return null
@@ -139,8 +153,9 @@ internal object DurationFile {
         val maxMs = number(parts[7]) ?: return null
         val forkedRedRun = number(parts[8]) ?: return null
         val singleGreenRun = number(parts[9]) ?: return null
-        if (forks > MAX_FORKS || runs < 1 || runs > fileRun) return null
-        if (minMs > maxMs) return null
+        if (forks > MAX_FORKS || runs > fileRun) return null
+        if (minMs > maxMs || maxMs > MAX_MS) return null
+        if (result != DurationResult.SKIPPED && (runs < 1 || millis < minMs || millis > maxMs)) return null
         if (forkedRedRun > fileRun || singleGreenRun > fileRun) return null
         return DurationEntry(name, millis, result, run, forks.toInt(), runs, minMs, maxMs, forkedRedRun, singleGreenRun)
     }

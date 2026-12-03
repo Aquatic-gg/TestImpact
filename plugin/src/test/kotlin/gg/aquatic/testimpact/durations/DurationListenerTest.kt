@@ -24,12 +24,12 @@ class DurationListenerTest {
 
     private fun listener() = DurationListener(file, ":test") { warnings.add(it) }
 
-    private fun descriptor(className: String?, parent: TestDescriptor?): TestDescriptor =
+    private fun descriptor(className: String?, parent: TestDescriptor?, name: String? = null): TestDescriptor =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(TestDescriptor::class.java)) { _, method, _ ->
             when (method.name) {
                 "getClassName" -> className
                 "getParent" -> parent
-                "getName", "getDisplayName" -> className ?: "root"
+                "getName", "getDisplayName" -> name ?: className ?: "root"
                 "toString" -> "descriptor"
                 else -> null
             }
@@ -83,15 +83,42 @@ class DurationListenerTest {
     }
 
     @Test
-    fun `the fork count of the run reaches the file`() {
-        val l = DurationListener(file, ":test", 3) { warnings.add(it) }
-        l.afterSuite(descriptor("app.RedTest", root), result(bad, 40))
-        l.afterSuite(descriptor("app.OkTest", root), result(ok, 40))
+    fun `the executors that ran are the fork count of the run`() {
+        val l = listener()
+        val first = descriptor(null, root, "Gradle Test Executor 1")
+        val second = descriptor(null, root, "Gradle Test Executor 2")
+        val third = descriptor(null, root, "Gradle Test Executor 3")
+        l.afterSuite(descriptor("app.RedTest", first), result(bad, 40))
+        l.afterSuite(first, result(bad, 40))
+        l.afterSuite(descriptor("app.OkTest", second), result(ok, 40))
+        l.afterSuite(second, result(ok, 40))
+        l.afterSuite(third, result(ok, 1))
         l.afterSuite(root, result(bad, 80))
         val entries = known().entries
         assertEquals(3, entries.getValue("app.RedTest").forks)
         assertEquals(1, entries.getValue("app.RedTest").forkedRedRun)
         assertEquals(0, entries.getValue("app.OkTest").forkedRedRun)
+    }
+
+    @Test
+    fun `one executor is one JVM however many forks are configured, so a red class is not forked red`() {
+        val l = listener()
+        val only = descriptor(null, root, "Gradle Test Executor 1")
+        l.afterSuite(descriptor("app.RedTest", only), result(bad, 40))
+        l.afterSuite(only, result(bad, 40))
+        l.afterSuite(root, result(bad, 40))
+        val entry = known().entries.getValue("app.RedTest")
+        assertEquals(1, entry.forks)
+        assertEquals(0, entry.forkedRedRun)
+        assertEquals(emptyList(), ForkSafety.notForkSafe(known()))
+    }
+
+    @Test
+    fun `a run that reported no executor records unknown forks`() {
+        val l = listener()
+        l.afterSuite(descriptor("app.RedTest", root), result(bad, 40))
+        l.afterSuite(root, result(bad, 40))
+        assertEquals(0, known().entries.getValue("app.RedTest").forks)
     }
 
     @Test

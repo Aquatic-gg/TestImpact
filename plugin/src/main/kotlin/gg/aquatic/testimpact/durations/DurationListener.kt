@@ -19,16 +19,19 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Callbacks may arrive from several threads: the work per event is one map update, and the file is read, merged and
  * written once.
  *
- * @param forks the effective `maxParallelForks` of the run, 0 when unknown.
+ * The fork count of the run is the number of Gradle test executors that reported, one per JVM that ran; the configured
+ * `maxParallelForks` is not it, since a run can use fewer JVMs (`--max-workers=1`, a filter, fewer classes than forks).
+ * A run that reported none records 0, unknown.
+ *
  * @param warn receives the one warning of a damaged earlier file; the caller decides how often it may appear.
  */
 internal class DurationListener(
     private val file: Path,
     private val taskPath: String,
-    private val forks: Int = 0,
     private val warn: (String) -> Unit,
 ) : TestListener {
     private val classes = ConcurrentHashMap<String, Sample>()
+    private val executors = ConcurrentHashMap.newKeySet<String>()
     private val written = AtomicBoolean(false)
 
     private data class Sample(val millis: Long, val result: DurationResult)
@@ -36,10 +39,12 @@ internal class DurationListener(
     override fun beforeSuite(suite: TestDescriptor) = Unit
 
     override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-        if (suite.parent == null) {
+        val parent = suite.parent
+        if (parent == null) {
             finish()
             return
         }
+        if (parent.parent == null && suite.className == null) executors.add(suite.name)
         val name = suite.className ?: return
         val millis = (result.endTime - result.startTime).coerceAtLeast(0)
         val outcome = when (result.resultType) {
@@ -64,7 +69,7 @@ internal class DurationListener(
             warn("TestImpact $taskPath: the duration history could not be read, it is ignored and rewritten")
         }
         val fresh = classes.map { (name, sample) -> DurationEntry(name, sample.millis, sample.result, 0) }
-        val merged = DurationFile.merge(before as? DurationRead.Known, fresh, forks)
+        val merged = DurationFile.merge(before as? DurationRead.Known, fresh, executors.size)
         try {
             AtomicFile.write(file, DurationFile.render(merged))
         } catch (e: IOException) {

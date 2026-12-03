@@ -73,7 +73,8 @@ public abstract class TestImpactExtension {
      * and never changes which classes run. A task that sets `maxParallelForks` above 1 itself, a task without a duration
      * file, a task whose longest class takes half of the total or more, and a task with a class that fails only when
      * forked keep the fork count the build script set. With more than one fork the classes start red first, then the
-     * longest first. Defaults to `false`. The Gradle property `-PtestImpact.autoForks=true` and the environment variable
+     * longest first inside each fork: Gradle hands the classes to the forks round-robin, so this orders a fork's work
+     * and does not shorten it. Defaults to `false`. The Gradle property `-PtestImpact.autoForks=true` and the environment variable
      * `TEST_IMPACT_AUTO_FORKS` take precedence over this value; an invalid value there fails the build with a message
      * naming where it came from.
      */

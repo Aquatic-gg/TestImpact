@@ -75,14 +75,40 @@ class DurationFileTest {
         val a = known.entries.getValue("a.A")
         assertEquals(500, a.minMs)
         assertEquals(500, a.maxMs)
-        assertEquals(2, a.runs)
+        assertEquals(1, a.runs)
         assertEquals(known, read(DurationFile.render(known)))
+    }
+
+    @Test
+    fun `a skipped sample neither seeds the range nor counts as a run`() {
+        var known = DurationFile.merge(null, listOf(entry("a.A", 3, DurationResult.SKIPPED)))
+        val skipped = known.entries.getValue("a.A")
+        assertEquals(0, skipped.runs)
+        assertEquals(0, skipped.maxMs)
+        assertEquals(known, read(DurationFile.render(known)))
+        known = DurationFile.merge(known, listOf(entry("a.A", 1500)))
+        val a = known.entries.getValue("a.A")
+        assertEquals(1, a.runs)
+        assertEquals(1500, a.minMs)
+        assertEquals(1500, a.maxMs)
+        assertEquals(emptyList(), DurationSummary.spread(known))
+    }
+
+    @Test
+    fun `a time beyond the bound is clamped in a merge and damaged in a file`() {
+        val known = DurationFile.merge(null, listOf(entry("a.A", Long.MAX_VALUE)))
+        assertEquals(1_000_000_000_000L, known.entries.getValue("a.A").millis)
+        assertEquals(known, read(DurationFile.render(known)))
+        assertEquals(DurationRead.Damaged, read("testimpact-durations 1\nrun=1\na.A\t1000000000001\tgreen\t1\n"))
     }
 
     @Test
     fun `forged version 2 values read as damaged`() {
         val v2 = "testimpact-durations 2\nrun=2\n"
         val cases = mapOf(
+            "max beyond the bound" to v2 + "a.A\t5\tgreen\t1\t1\t1\t5\t1000000000001\t0\t0\n",
+            "time below min" to v2 + "a.A\t5\tgreen\t1\t1\t1\t6\t9\t0\t0\n",
+            "time above max" to v2 + "a.A\t50\tgreen\t1\t1\t1\t6\t9\t0\t0\n",
             "forks too many" to v2 + "a.A\t5\tgreen\t1\t10001\t1\t5\t5\t0\t0\n",
             "runs zero" to v2 + "a.A\t5\tgreen\t1\t1\t0\t5\t5\t0\t0\n",
             "runs beyond file run" to v2 + "a.A\t5\tgreen\t1\t1\t3\t5\t5\t0\t0\n",

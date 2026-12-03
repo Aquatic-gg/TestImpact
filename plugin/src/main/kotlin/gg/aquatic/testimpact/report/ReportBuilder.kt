@@ -44,7 +44,7 @@ internal object ReportBuilder {
             val shown = memory[outcome.decision.taskPath]?.let(RedMemory::of) ?: RedMemory.NONE
             val built = task(outcome, scrubber)
             val recorded = durations[outcome.decision.taskPath] ?: DurationRead.None
-            built.copy(redMemory = shown, durations = runDurations(built, recorded, ordering, rules, forkSetting))
+            built.copy(redMemory = shown, durations = runDurations(built, recorded, ordering, rules, forkSetting, shown.fullRunRequired))
         }
         val known = tasks.filter { it.result == ImpactReport.Result.SELECTED }
         val first = sorted.firstOrNull { it.detection != null }
@@ -74,6 +74,7 @@ internal object ReportBuilder {
         ordering: Boolean,
         rules: SeedRules,
         forkSetting: ForkSetting,
+        owesFullRun: Boolean,
     ): ImpactReport.RunDurations {
         val known = (read as? DurationRead.Known)?.takeIf { it.entries.isNotEmpty() }
         val state = when {
@@ -98,14 +99,19 @@ internal object ReportBuilder {
             longPole = known?.let(DurationSummary::longPole),
             alwaysRun = known?.let { DurationSummary.alwaysRun(it, rules) },
             spread = known?.let(DurationSummary::spread).orEmpty(),
-            forks = known?.let { forks(task, it, forkSetting) },
+            forks = known?.let { forks(task, it, forkSetting, owesFullRun) },
             notForkSafe = known?.let(ForkSafety::notForkSafe).orEmpty(),
         )
     }
 
-    private fun forks(task: ImpactReport.Task, known: DurationRead.Known, setting: ForkSetting): ImpactReport.Forks {
-        val selected = if (task.result == ImpactReport.Result.SELECTED) task.tests.mapNotNull { known.entries[it.className] } else emptyList()
-        val running = selected.ifEmpty { known.entries.values.toList() }
+    private fun forks(
+        task: ImpactReport.Task,
+        known: DurationRead.Known,
+        setting: ForkSetting,
+        owesFullRun: Boolean,
+    ): ImpactReport.Forks {
+        val narrowed = task.result == ImpactReport.Result.SELECTED && !owesFullRun
+        val running = ForkPlan.running(known, if (narrowed) task.tests.map { it.className } else emptyList())
         val own = setting.own[task.path] ?: 1
         val decision = ForkPlan.decide(
             running, own, setting.cores, setting.cores, ForkSafety.notForkSafe(known), ForkSafety.lastRunForkedRed(known),

@@ -77,6 +77,15 @@ class ForkPlanTest {
     }
 
     @Test
+    fun `the running classes are the selected ones with history, or all when nothing narrows the run`() {
+        val known = DurationRead.Known(1, entries(100, 200, 300).associateBy { it.className })
+
+        assertEquals(listOf("C0", "C2"), ForkPlan.running(known, listOf("C0", "C2", "Other")).map { it.className })
+        assertEquals(emptyList(), ForkPlan.running(known, listOf("Other")))
+        assertEquals(listOf("C0", "C1", "C2"), ForkPlan.running(known, emptyList()).map { it.className })
+    }
+
+    @Test
     fun `a nonsensical machine is clamped`() {
         val decision = decide(entries(10_000, 10_000, 10_000, 10_000), cores = 0, free = -5)
 

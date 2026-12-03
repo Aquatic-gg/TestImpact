@@ -157,7 +157,8 @@ internal object TestTaskWiring {
             }
             if (autoForks) {
                 // Added last, so it runs first: the listener and the orderer read the fork count it sets.
-                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline))
+                val owed = if (escalation != null) EscalationWiring.stateFile(project, name) else null
+                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline, owed))
             }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)

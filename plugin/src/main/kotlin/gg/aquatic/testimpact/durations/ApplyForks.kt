@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.durations
 
 import com.sun.management.OperatingSystemMXBean
+import gg.aquatic.testimpact.escalation.internal.EscalatedState
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.SelectionFile
 import gg.aquatic.testimpact.gradle.internal.SelectionGate
@@ -15,7 +16,8 @@ import kotlin.math.ceil
 /**
  * Sets `maxParallelForks` of a Test task from the recorded durations of the classes it is about to run. It runs after the
  * task's inputs were fingerprinted, so the fork count never changes the cache key, and before the listener and the
- * orderer read it. A task without usable history, or a decision that keeps the own count, is left untouched. Gradle
+ * orderer read it. The classes counted are the ones the run executes: the selected ones, every class when the selection
+ * does not apply or the task owes a full run ([escalation] is its red memory). A task without usable history, or a decision that keeps the own count, is left untouched. Gradle
  * still caps the forks at its own `--max-workers`.
  */
 internal class ApplyForks(
@@ -23,6 +25,7 @@ internal class ApplyForks(
     private val selection: Provider<RegularFile>,
     private val service: Provider<SelectionInputsService>,
     private val baseline: Set<String>,
+    private val escalation: Provider<RegularFile>? = null,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
@@ -53,13 +56,10 @@ internal class ApplyForks(
     }
 
     private fun running(test: Test, known: DurationRead.Known): List<DurationEntry> {
-        val selected = if (SelectionGate.verdict(test, service.get(), baseline) == SelectionGate.Verdict.APPLIES) {
-            SelectionFile.read(selection.get().asFile.toPath())
-        } else {
-            null
-        }
-        if (selected.isNullOrEmpty()) return known.entries.values.toList()
-        return selected.mapNotNull { known.entries[it] }
+        val narrowed = SelectionGate.verdict(test, service.get(), baseline) == SelectionGate.Verdict.APPLIES &&
+            !(escalation != null && EscalatedState.isEscalated(test, escalation, baseline))
+        val selected = if (narrowed) SelectionFile.read(selection.get().asFile.toPath()) else null
+        return ForkPlan.running(known, selected.orEmpty())
     }
 
     private fun freeCores(cores: Int): Int {

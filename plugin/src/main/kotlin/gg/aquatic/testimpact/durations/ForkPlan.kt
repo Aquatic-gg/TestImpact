@@ -12,6 +12,13 @@ internal object ForkPlan {
     const val MIN_FORK_MS = 5_000L
 
     /**
+     * The recorded entries of the classes a run really executes: the [selected] ones, or every recorded class when no
+     * selection narrows the run (empty [selected]). Selected classes without history are absent.
+     */
+    fun running(known: DurationRead.Known, selected: Collection<String>): List<DurationEntry> =
+        if (selected.isEmpty()) known.entries.values.toList() else selected.mapNotNull { known.entries[it] }
+
+    /**
      * @param entries the recorded entries of the classes that will run; classes without history are absent and count 0 ms
      * @param ownForks the `maxParallelForks` the task has
      * @param cores the processors of the machine
