@@ -104,9 +104,9 @@ internal object RecallMain {
     }
 
     private fun mismatchNote(run: RecallRun, aggregateOnly: Boolean): String = when {
-        run.mismatches.isEmpty() -> "filter mismatches: none\n"
-        aggregateOnly -> "filter mismatches: ${run.mismatches.size}\n"
-        else -> "filter mismatches (${run.mismatches.size}):\n" + run.mismatches.joinToString("") { "  $it\n" }
+        run.mismatches.isEmpty() -> "harness faults and filter mismatches: none\n"
+        aggregateOnly -> "harness faults and filter mismatches: ${run.mismatches.size}\n"
+        else -> "harness faults and filter mismatches (${run.mismatches.size}):\n" + run.mismatches.joinToString("") { "  $it\n" }
     }
 
     private fun rerunCommand(arguments: RecallArguments): String = buildString {

@@ -32,7 +32,7 @@ The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules, one of t
 
 ## Selection modes
 
-Every way the plugin can skip tests has a harness mode, and a run measures all of them. The git-diff mode measures every planned mutant. The other modes measure a small sample of the same mutants against the same full run (the oracle), after putting the project in the state the mode promises; the selecting build starts from that state for each mutant, never from a snapshot an earlier mutant left behind. The prior edit of a scenario is a comment appended to one file, which changes no line number and no bytecode, so the oracle stays valid.
+Every way the plugin can skip tests has a harness mode, and a run measures all of them. The git-diff mode measures every planned mutant. The other modes measure a small sample of the same mutants against the same full run (the oracle), after putting the project in the state the mode promises; the selecting build starts from that state for each mutant, never from a snapshot an earlier mutant left behind. The prior edit of a scenario is a comment appended to one file, which moves no line and changes nothing that runs, so the oracle stays valid.
 
 | Mode | Measures |
 | --- | --- |

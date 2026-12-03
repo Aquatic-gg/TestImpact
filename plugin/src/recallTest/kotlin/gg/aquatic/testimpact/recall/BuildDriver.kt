@@ -108,10 +108,7 @@ internal class BuildDriver(
     override fun restoreSnapshots(snapshots: Map<String, ByteArray>) {
         clear(SNAPSHOTS)
         for ((relative, bytes) in snapshots) {
-            val target = root.resolve(relative).normalize()
-            require(target.startsWith(root.normalize()) && target.fileName.toString().endsWith(SNAPSHOT_SUFFIX)) {
-                "Not a snapshot file of the project: $relative"
-            }
+            val target = snapshotTarget(root, relative)
             Files.createDirectories(target.parent)
             Files.write(target, bytes)
         }
@@ -308,6 +305,19 @@ internal class BuildDriver(
         private const val NANOS_PER_MINUTE = 60_000_000_000L
         private const val MAX_REASON = 200
         private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")
+
+        /** Where the snapshot [relative] to [root] goes: a `.snapshot` file in `testimpact/incremental` of a build directory of the project. */
+        fun snapshotTarget(root: Path, relative: String): Path {
+            val base = root.normalize()
+            val target = base.resolve(relative).normalize()
+            val directory = target.parent
+            val inBuild = directory != null && directory.endsWith(Path.of("testimpact", "incremental")) &&
+                directory.nameCount >= 3 && directory.getName(directory.nameCount - 3).toString() == "build"
+            require(target.startsWith(base) && inBuild && target.fileName.toString().endsWith(SNAPSHOT_SUFFIX)) {
+                "Not a snapshot file of the project: $relative"
+            }
+            return target
+        }
 
         /**
          * The key a task's reports carry in the results map: module directory and task name, from a Gradle path like `:a:b:test`.

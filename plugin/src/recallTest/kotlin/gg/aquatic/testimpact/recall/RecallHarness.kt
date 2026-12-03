@@ -17,7 +17,7 @@ import java.time.Duration
  *
  * Every mutant gets one oracle run and the git-diff selecting run. Each further mode of [modes] then measures a sample of the
  * mutants against that same oracle: it enters its prepared state (a prior edit and the snapshots it promises), applies the
- * mutant on top, runs the selecting build and leaves again. That is sound only while a mode's prior edit leaves the bytecode alone.
+ * mutant on top, runs the selecting build and leaves again. That is sound only while a mode's prior edit moves no line and changes nothing that runs.
  */
 internal class RecallHarness(
     private val project: Path,
@@ -119,11 +119,18 @@ internal class RecallHarness(
         }
     }
 
-    /** The tasks whose snapshot state is not the one the mode promises; a build in which no task printed one proves nothing. */
+    /**
+     * The tasks whose snapshot state is not the one the mode promises; a build in which no narrowable task printed one proves
+     * nothing. A task a change rule ran in full never reached the snapshot, so it promises nothing (`wide-change` still does).
+     */
     private fun stateFaults(track: ModeTrack, mutant: Mutant, selected: SelectedRun): List<String> {
         if (!track.mode.incremental) return emptyList()
-        val lines = selected.records.mapNotNull { (task, record) -> record.incremental?.let { task to it } }
-        if (lines.isEmpty()) return listOf("${mutant.id}: harness fault, no task printed an incremental line")
+        val narrowable = selected.records.filterValues { it.fullRule == null || it.fullRule == WIDE_CHANGE }
+        val lines = narrowable.mapNotNull { (task, record) -> record.incremental?.let { task to it } }
+        if (lines.isEmpty()) {
+            return if (narrowable.isEmpty() && selected.records.isNotEmpty()) emptyList()
+            else listOf("${mutant.id}: harness fault, no task printed an incremental line")
+        }
         val inPrior = track.ready.touches(mutant)
         return lines.mapNotNull { (task, line) ->
             track.mode.expect(line, inPrior)?.let { "${mutant.id}: harness fault, $task $it" }

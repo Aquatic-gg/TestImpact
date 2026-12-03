@@ -29,6 +29,7 @@ class IncrementalSelfTest {
             CorpusFixture.writeReport("recall-stale-incremental", report.text(), report.json())
 
             val mode = checkNotNull(run.perMode["incremental-fresh"]) { "the incremental mode did not run:\n${report.text()}" }
+            assertTrue(mode.faults.isEmpty(), "the replayed run is a valid snapshot state, so only escapes may be reported:\n${report.text()}")
             val escaped = mode.score.escaped
             assertTrue(escaped.isNotEmpty(), "the stale incremental selection escaped nothing:\n${report.text()}")
             assertTrue(escaped.all { it.missed.isNotEmpty() }, "every escape must name the missed classes:\n${report.text()}")

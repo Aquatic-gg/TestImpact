@@ -292,6 +292,42 @@ class RecallHarnessTest {
         assertTrue(RecallGate.failures(run).isNotEmpty())
     }
 
+    /** Every task of the incremental build ran in full by [rule] and printed [line]. */
+    private fun ranInFull(rule: String?, line: IncrementalLine?): BuildRuns {
+        val base = IncrementalRuns(FakeRuns(setOf("ATest")), line, mutableListOf())
+        return object : BuildRuns by base {
+            override fun selecting(incremental: Boolean): SelectedRun {
+                val selected = base.selecting(incremental)
+                if (!incremental) return selected
+                return selected.copy(records = selected.records.mapValues { it.value.copy(fullRule = rule, incremental = line) })
+            }
+        }
+    }
+
+    @Test
+    fun `a task a change rule ran in full promises no snapshot state and is no fault`() {
+        for (rule in listOf("build-logic", "resource-change")) {
+            val run = incrementalHarness(ranInFull(rule, null), IncrementalScenario.FRESH).run()
+            assertEquals(emptyList(), run.perMode.getValue("incremental-fresh").faults, rule)
+            val ignored = incrementalHarness(ranInFull(rule, IncrementalLine(State.IGNORED, reason = "left-diff")), IncrementalScenario.FRESH).run()
+            assertEquals(emptyList(), ignored.perMode.getValue("incremental-fresh").faults, rule)
+        }
+    }
+
+    @Test
+    fun `a wide change is still checked against the snapshot state`() {
+        val run = incrementalHarness(ranInFull("wide-change", IncrementalLine(State.IGNORED, reason = "base")), IncrementalScenario.FRESH).run()
+        assertTrue(run.perMode.getValue("incremental-fresh").faults.any { "harness fault" in it })
+    }
+
+    @Test
+    fun `a fresh build with two changed files is a fault where the mutant is in the prior edit file`() {
+        val twice = IncrementalLine(State.USED, delta = 2)
+        val run = incrementalHarness(IncrementalRuns(FakeRuns(setOf("ATest")), twice, mutableListOf()), IncrementalScenario.FRESH).run()
+        val faults = run.perMode.getValue("incremental-fresh").faults
+        assertTrue(faults.isNotEmpty() && faults.all { "expected a snapshot used with 1 changed file" in it }, "$faults")
+    }
+
     @Test
     fun `a scenario whose priming left no snapshot measures nothing and fails the gate`() {
         val runs = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf(), recorded = emptyMap())

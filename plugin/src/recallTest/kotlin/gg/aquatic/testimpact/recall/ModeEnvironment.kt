@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.recall
 
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -30,11 +31,32 @@ internal class ModeEnvironment(
     private fun open(): BuildRuns? {
         val path = project.resolveSibling(project.fileName.toString() + "-worktree")
         val other = runs.forWorktree(path) ?: return null
-        RecallGit.run(project, "worktree", "add", "--detach", path.toString(), "HEAD")
-        worktree = path
+        try {
+            RecallGit.run(project, "worktree", "add", "--detach", path.toString(), "HEAD")
+            worktree = path
+            other.prime()
+        } catch (_: IllegalStateException) {
+            abandon(path)
+            return null
+        } catch (_: IOException) {
+            abandon(path)
+            return null
+        }
         worktreeRuns = other
-        other.prime()
         return other
+    }
+
+    /** Removes what a failed [open] left: the git registration, if it got that far, and the directory. */
+    private fun abandon(path: Path) {
+        try {
+            RecallGit.run(project, "worktree", "remove", "--force", path.toString())
+        } catch (_: IllegalStateException) {
+            // never registered, or already gone: the directory is deleted below
+        } catch (_: IOException) {
+            // git itself could not start
+        }
+        Workspace.deleteTree(path)
+        worktree = null
     }
 
     private fun record(root: Path, builds: BuildRuns, tag: String): Map<String, ByteArray> {

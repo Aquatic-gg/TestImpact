@@ -31,11 +31,11 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
         if (line == null) return "$id: the task printed no incremental line"
         val files = if (mutantInPrior) 1 else 2
         return when (this) {
-            FRESH -> usedWith(line, 1)
+            FRESH -> if (mutantInPrior) usedWith(line, 1) else usedWithin(line, 1..2)
             STALE -> usedWith(line, files)
             ABSENT -> if (line.state == State.NONE) null else "$id: expected no snapshot, saw ${describe(line)}"
             OTHER_WORKTREE ->
-                if (line.state == State.IGNORED) null else usedWith(line, files)
+                if (line.state == State.IGNORED && line.reason in ENVIRONMENT_REASONS) null else usedWith(line, files)
             OTHER_BASE ->
                 if (line.state == State.IGNORED && line.reason == BASE_REASON) null else "$id: expected a snapshot refused for its base, saw ${describe(line)}"
         }
@@ -43,6 +43,11 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
 
     private fun usedWith(line: IncrementalLine, delta: Int): String? =
         if (line.state == State.USED && line.delta == delta) null else "$id: expected a snapshot used with $delta changed file(s), saw ${describe(line)}"
+
+    /** A mutant consumed by the prior-edit file changes what that file compiles to, so the delta can be one more than the mutant. */
+    private fun usedWithin(line: IncrementalLine, delta: IntRange): String? =
+        if (line.state == State.USED && line.delta in delta) null
+        else "$id: expected a snapshot used with ${delta.first}..${delta.last} changed file(s), saw ${describe(line)}"
 
     private fun describe(line: IncrementalLine): String = when (line.state) {
         State.USED -> "used with ${line.delta} changed file(s)"
@@ -52,5 +57,8 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
 
     private companion object {
         const val BASE_REASON = SnapshotDelta.BASE
+
+        /** The reasons a snapshot of another worktree is refused: its toolchain, settings or filter differ from this tree's. */
+        val ENVIRONMENT_REASONS = setOf(SnapshotDelta.TOOLCHAIN, SnapshotDelta.SETTINGS, SnapshotDelta.FILTER)
     }
 }

@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets
 
 /**
  * The change a scenario leaves in the tree before a mutant: one comment line appended to a Java or Kotlin file. It shifts no
- * line and changes no bytecode, so the one oracle run of a mutant holds for every scenario, and it still makes the file differ
+ * line and nothing that runs, so the one oracle run of a mutant holds for every scenario, and it still makes the file differ
  * from a snapshot taken with another [tag].
  */
 internal object PriorEdit {

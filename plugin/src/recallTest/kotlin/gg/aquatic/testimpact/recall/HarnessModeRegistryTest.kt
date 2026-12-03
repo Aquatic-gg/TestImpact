@@ -82,6 +82,27 @@ class HarnessModeRegistryTest {
     }
 
     @Test
+    fun `a fresh snapshot is used with the mutant and, outside the prior file, possibly the file that consumes it`() {
+        assertNull(IncrementalScenario.FRESH.expect(used(1), true))
+        assertNotNull(IncrementalScenario.FRESH.expect(used(2), true))
+        assertNull(IncrementalScenario.FRESH.expect(used(1), false))
+        assertNull(IncrementalScenario.FRESH.expect(used(2), false))
+        assertNotNull(IncrementalScenario.FRESH.expect(used(3), false))
+        assertNotNull(IncrementalScenario.FRESH.expect(used(0), false))
+        assertNotNull(IncrementalScenario.FRESH.expect(IncrementalLine(State.NONE), false))
+    }
+
+    @Test
+    fun `another worktree is refused only for its toolchain, settings or filter`() {
+        for (reason in listOf("toolchain", "settings", "filter")) {
+            assertNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = reason), false), reason)
+        }
+        for (reason in listOf("left-diff", "red-memory", "selection-unknown", "base", "task", "plugin-version", "rule", null)) {
+            assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = reason), false), "$reason")
+        }
+    }
+
+    @Test
     fun `a missing line is a fault in every scenario`() {
         for (scenario in IncrementalScenario.entries) assertNotNull(scenario.expect(null, false), scenario.id)
     }
