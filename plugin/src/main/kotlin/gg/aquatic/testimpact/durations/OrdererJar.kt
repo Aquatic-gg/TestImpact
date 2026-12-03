@@ -1,7 +1,6 @@
 package gg.aquatic.testimpact.durations
 
 import gg.aquatic.testimpact.gradle.internal.AtomicFile
-import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,16 +17,11 @@ internal object OrdererJar {
     private const val NAME_PREFIX = "testimpact-orderer-"
 
     /**
-     * The jar as a classpath entry. Only the name is worked out, the file is not touched, so the entry does not depend
-     * on a file check that the configuration cache would have to remember and the file may be missing (after `clean`)
-     * when the cache entry is reused; [OrderClasses] writes it before the tests start. An empty list when the resource
-     * is missing, so that the build is not stopped by it ([OrderClasses] then runs the task unordered).
+     * The file name of the jar, worked out without writing it: [OrdererJarTask] declares it as its output.
+     *
+     * @throws IOException when the resource is missing
      */
-    fun entries(directory: Path): List<File> = try {
-        listOf(target(directory, resource()).toFile())
-    } catch (_: IOException) {
-        emptyList()
-    }
+    fun fileName(): String = target(Path.of(""), resource()).fileName.toString()
 
     /**
      * @return the jar inside [directory]

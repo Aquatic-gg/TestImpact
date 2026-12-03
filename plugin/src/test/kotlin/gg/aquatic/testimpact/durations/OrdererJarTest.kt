@@ -25,25 +25,24 @@ class OrdererJarTest {
     }
 
     @Test
-    fun `the classpath entry names the jar without writing it`() {
+    fun `the file name is the one the jar is written under`() {
         val directory = Files.createTempDirectory("orderer").resolve("missing")
 
-        val entry = OrdererJar.entries(directory).single()
+        val name = OrdererJar.fileName()
 
         assertFalse(Files.exists(directory))
-        assertEquals(OrdererJar.extract(directory).toFile(), entry)
+        assertEquals(name, OrdererJar.extract(directory).fileName.toString())
     }
 
     @Test
-    fun `a jar deleted after the entry was named is written again`() {
+    fun `a deleted jar is written again`() {
         val directory = Files.createTempDirectory("orderer")
-        val entry = OrdererJar.entries(directory).single()
+        val jar = OrdererJar.extract(directory)
 
-        OrdererJar.extract(directory)
-        Files.delete(entry.toPath())
+        Files.delete(jar)
         OrdererJar.extract(directory)
 
-        assertTrue(entry.isFile)
+        assertTrue(Files.isRegularFile(jar))
     }
 
     @Test
