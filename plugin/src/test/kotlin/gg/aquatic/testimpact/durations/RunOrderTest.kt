@@ -25,6 +25,27 @@ class RunOrderTest {
     }
 
     @Test
+    fun `longest first keeps red first then descends and leaves unknown classes last`() {
+        val history = known(
+            Triple("Slow", 900, DurationResult.GREEN),
+            Triple("Fast", 10, DurationResult.GREEN),
+            Triple("Mid", 300, DurationResult.GREEN),
+            Triple("Red", 5, DurationResult.RED),
+        )
+
+        val ordered = RunOrder.order(listOf("Zed", "Fast", "Slow", "Mid", "Red"), history, longestFirst = true)
+
+        assertEquals(listOf("Red", "Slow", "Mid", "Fast", "Zed"), ordered)
+    }
+
+    @Test
+    fun `longest first breaks ties by name`() {
+        val history = known(Triple("B", 5, DurationResult.GREEN), Triple("A", 5, DurationResult.GREEN))
+
+        assertEquals(listOf("A", "B"), RunOrder.order(listOf("B", "A"), history, longestFirst = true))
+    }
+
+    @Test
     fun `ties go by name`() {
         val history = known(Triple("B", 5, DurationResult.GREEN), Triple("A", 5, DurationResult.GREEN))
 

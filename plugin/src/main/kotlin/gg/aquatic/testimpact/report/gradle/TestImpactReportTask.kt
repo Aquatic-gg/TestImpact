@@ -8,6 +8,7 @@ import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.report.Explain
+import gg.aquatic.testimpact.report.ForkSetting
 import gg.aquatic.testimpact.report.PathScrubber
 import gg.aquatic.testimpact.report.ReportBuilder
 import gg.aquatic.testimpact.report.ReportJson
@@ -62,6 +63,14 @@ internal abstract class TestImpactReportTask : DefaultTask() {
     /** Whether the `order` setting is on. */
     @get:Input
     abstract val ordering: Property<Boolean>
+
+    /** Whether the `autoForks` setting is on. */
+    @get:Input
+    abstract val autoForks: Property<Boolean>
+
+    /** The `maxParallelForks` each Test task has, by task path, read when the report is wired. */
+    @get:Input
+    abstract val ownForks: MapProperty<String, Int>
 
     @get:Internal
     abstract val settingsDir: DirectoryProperty
@@ -161,7 +170,9 @@ internal abstract class TestImpactReportTask : DefaultTask() {
         )
         val memory = states.get().mapValues { (_, file) -> RedStateFile.read(file.asFile.toPath()) }
         val recorded = durationFiles.get().mapValues { (_, file) -> DurationFile.read(file.asFile.toPath()) }
-        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory, recorded, ordering.getOrElse(false))
+        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory, recorded, ordering.getOrElse(false), settings.rules,
+            ForkSetting(autoForks.getOrElse(false), ownForks.getOrElse(emptyMap()), Runtime.getRuntime().availableProcessors()),
+        )
 
         val directory = reportDir.get().asFile.toPath()
         Files.createDirectories(directory)
