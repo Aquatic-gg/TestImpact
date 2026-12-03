@@ -67,7 +67,7 @@ internal class ResultCachePreparation private constructor(
     }
 
     private fun requirement(input: KeyInputEdit): String = when (input) {
-        KeyInputEdit.CONSTANT -> "a planned constant mutant in a Kotlin file that can take the clocked constant"
+        KeyInputEdit.CONSTANT -> "a planned constant mutant above the inserted constant in a Kotlin file that can take the clocked constant"
         KeyInputEdit.DURATION, KeyInputEdit.TRUSTED ->
             "a production Kotlin class that is no service provider and has a planned mutant above the inserted property"
     }

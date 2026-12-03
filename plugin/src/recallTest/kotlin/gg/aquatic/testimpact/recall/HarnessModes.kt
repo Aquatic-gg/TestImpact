@@ -23,9 +23,14 @@ internal object HarnessModes {
     /** The file the scenarios' prior edit changes: that of the first planned mutant in code, null when there is none. */
     fun priorFile(planned: List<Mutant>): String? = planned.firstOrNull { PriorEdit.supports(it.path) }?.path
 
-    /** The file of the first planned constant mutant in a Kotlin file of [project] that has a constant for [ClockedConstant]; null when none has. */
+    /**
+     * The file of the first planned constant mutant in a Kotlin file of [project] that can take the [ClockedConstant] and whose
+     * mutant sits at or above the inserted line, so it survives the edit; null when none does.
+     */
     fun constantFile(project: Path, planned: List<Mutant>): String? = planned.firstOrNull {
-        it.kind == MutantKind.CHANGE_CONSTANT && it.path.endsWith(".kt") && KeyInputEdit.CONSTANT.insertionLine(project.resolve(it.path)) != null
+        if (it.kind != MutantKind.CHANGE_CONSTANT || !it.path.endsWith(".kt")) return@firstOrNull false
+        val line = KeyInputEdit.CONSTANT.insertionLine(project.resolve(it.path))
+        line != null && it.line <= line
     }?.path
 
     /**

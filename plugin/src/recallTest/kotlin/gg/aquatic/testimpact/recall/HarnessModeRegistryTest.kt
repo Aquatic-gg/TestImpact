@@ -121,6 +121,28 @@ class HarnessModeRegistryTest {
     }
 
     @Test
+    fun `a file whose constants all sit below the clocked edit is not picked and another file is`() {
+        val directory = Files.createTempDirectory("recall-registry")
+        try {
+            val annotated = directory.resolve("a/src/main/kotlin/Annotated.kt")
+            val plain = directory.resolve("b/src/main/kotlin/Plain.kt")
+            Files.createDirectories(annotated.parent)
+            Files.createDirectories(plain.parent)
+            Files.writeString(annotated, "object Annotated {\n    fun f() = 1\n\n    @PublishedApi internal const val X = 1\n}\n")
+            Files.writeString(plain, "object Plain {\n    const val LIMIT = 5\n\n    fun f() = 1\n}\n")
+            val planned = listOf(
+                Mutant(MutantKind.CHANGE_CONSTANT, "a/src/main/kotlin/Annotated.kt", 4),
+                Mutant(MutantKind.CHANGE_CONSTANT, "b/src/main/kotlin/Plain.kt", 2),
+            )
+
+            assertEquals("b/src/main/kotlin/Plain.kt", HarnessModes.constantFile(directory, planned))
+            assertNull(HarnessModes.constantFile(directory, planned.take(1)))
+        } finally {
+            Workspace.deleteTree(directory)
+        }
+    }
+
+    @Test
     fun `no constant file means no clocked edit and the plain sample`() {
         val planned = mutants()
         val environment = ModeEnvironment(Path.of("."), unbuilt, null)
