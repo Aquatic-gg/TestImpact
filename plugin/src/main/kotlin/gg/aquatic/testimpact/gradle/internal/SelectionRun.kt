@@ -284,14 +284,8 @@ internal class SelectionRun private constructor(
         }
         // The class paths behind the project directories are resolved only once a module script asks for its reach.
         val task = TaskRoots(rootDir, projectRel, reachesBeyond) {
-            val modules = modulesOnPath(moduleDirectories.get(), onPath)
-            val depended = dependedProjects.orNull
-            if (places == null || modules == null || depended == null) {
-                null
-            } else {
-                val projects = (places.above(projectPath) + modules + depended).map(File::toPath)
-                (sourceRoots.files.map(File::toPath) + resources + classRoots + projects).mapNotNull(paths::relativize)
-            }
+            val projects = projectRoots(places?.above(projectPath), modulesOnPath(moduleDirectories.get(), onPath), dependedProjects.orNull)
+            projects?.let { (sourceRoots.files.map(File::toPath) + resources + classRoots + it.map(File::toPath)).mapNotNull(paths::relativize) }
         }
         return TaskReach(dataFiles, dataNamed) { path, base ->
             if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
@@ -389,6 +383,15 @@ internal class SelectionRun private constructor(
             }
             return directories.toList()
         }
+
+        /**
+         * The project directories a module script can reach the task from: the projects above the task's own, those on
+         * its class path and those whose tasks it depends on. Absent when any of the three is unknown (no project places
+         * under isolated projects, an unresolved class path, a task graph that was not walked), as a missing one would
+         * hide the projects behind it: the task then keeps the full run.
+         */
+        internal fun projectRoots(above: List<File>?, modules: List<File>?, depended: List<File>?): List<File>? =
+            if (above == null || modules == null || depended == null) null else above + modules + depended
 
         /**
          * The directories of the projects of this build that the runtime class path of [set] resolves, also those with

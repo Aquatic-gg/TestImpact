@@ -24,6 +24,20 @@ class ProjectAccessTest {
     }
 
     @Test
+    fun `a write of the system properties or a build service is shared with every project`() {
+        assertReaches(
+            listOf(
+                "System.setProperty(\"shared.mode\", \"x\")", "java.lang.System.setProperty(\"m\", v)", "System.getProperties().put(\"m\", v)",
+                "System.properties['m'] = 'x'", "System.setProperties(p)", "System.clearProperty(\"m\")", "val set = System::setProperty",
+                "import java.lang.System.setProperty", "import static java.lang.System.*",
+                "gradle.sharedServices.registerIfAbsent(\"s\", S::class.java) { }", "services.registerIfAbsent(\"s\", S) { }",
+                "abstract val registry: BuildServiceRegistry", "project.getGradle().getSharedServices()",
+            ),
+        )
+        assertStays(listOf("val m = System.getProperty(\"m\")", "val home = System.getenv(\"HOME\")", "System.out.println(\"x\")"))
+    }
+
+    @Test
     fun `a Kotlin safe call chain over the projects is a read of them`() {
         assertReaches(
             listOf(

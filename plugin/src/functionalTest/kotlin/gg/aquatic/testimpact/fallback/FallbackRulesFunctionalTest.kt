@@ -244,6 +244,16 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
+    fun `a module script that sets a system property another project reads runs every task`() {
+        modules(scriptOfA = "tasks.test { systemProperty(\"mode\", System.getProperty(\"shared.mode\", \"none\")) }")
+        appendTo("b/build.gradle.kts", "\nSystem.setProperty(\"shared.mode\", \"x\")\n")
+
+        val result = build("test", "--continue")
+
+        assertEveryTaskRan(result.output)
+    }
+
+    @Test
     fun `a module script runs every task with isolated projects on`() {
         modules()
         appendTo("b/build.gradle.kts", "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")

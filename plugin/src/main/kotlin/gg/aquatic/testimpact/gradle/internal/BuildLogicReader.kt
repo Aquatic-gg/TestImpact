@@ -13,9 +13,10 @@ import java.nio.file.attribute.BasicFileAttributes
 /**
  * Reads the build logic of a build from the worktree for [LogicSources]: the scripts and the Kotlin, Java and Groovy
  * sources below `buildSrc`, `build-logic` and `gradle`, and below every build the settings script includes by a
- * constant path inside the repository. A plugin that comes as a binary, or from a build outside the repository, has no
- * text to read and is left out. Never throws: what cannot be read in full (an unreadable file, an included build whose
- * path is computed, more than [MAX_FILES] files or [MAX_BYTES] of text) gives sources without texts.
+ * constant path inside the repository; the settings scripts of the build and of the builds found there. A plugin that
+ * comes as a binary, or from a build outside the repository, has no text to read and is left out. Never throws: what
+ * cannot be read in full (an unreadable file, an included build whose path is computed or, for a nested build, lies
+ * outside the directories read, more than [MAX_FILES] files or [MAX_BYTES] of text) gives sources without texts.
  */
 internal object BuildLogicReader {
     private val LOGIC_DIRECTORIES = listOf("buildSrc", "build-logic", "gradle")
@@ -38,22 +39,19 @@ internal object BuildLogicReader {
      */
     fun read(top: Path, rootDir: String): LogicSources {
         val root = top.resolve(rootDir).normalize()
-        val settings = ArrayList<String>()
+        val settings = LinkedHashMap<String, String>()
         val directories = LinkedHashSet<String>()
         try {
             for (name in SETTINGS) {
                 val file = root.resolve(name)
-                if (Files.isRegularFile(file)) settings += text(file)
+                if (Files.isRegularFile(file)) settings[top.relativize(file).joinToString("/")] = text(file)
             }
-            val included = settings.flatMap { script ->
-                val literals = INCLUDE_LITERAL.findAll(script).map { it.groupValues[2] }.toList()
-                if (literals.size != INCLUDE.findAll(script).count()) throw Unreadable()
-                literals
-            }
+            val included = settings.values.flatMap(::included)
             for (directory in LOGIC_DIRECTORIES + included) {
                 val path = root.resolve(directory).normalize()
                 if (path.startsWith(top) && path != top) directories += top.relativize(path).joinToString("/")
             }
+            val read = directories.map { top.resolve(it) }
             val texts = LinkedHashMap<String, String>()
             var bytes = 0L
             for (directory in directories) {
@@ -70,10 +68,19 @@ internal object BuildLogicReader {
 
                     override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                         val name = file.fileName.toString()
-                        if (name in SETTINGS || name.substringAfterLast('.', "") !in EXTENSIONS) return FileVisitResult.CONTINUE
+                        if (name !in SETTINGS && name.substringAfterLast('.', "") !in EXTENSIONS) return FileVisitResult.CONTINUE
                         bytes += attrs.size()
-                        if (attrs.size() > MAX_FILE_BYTES || bytes > MAX_BYTES || texts.size >= MAX_FILES) throw Unreadable()
-                        texts[top.relativize(file).joinToString("/")] = text(file)
+                        if (attrs.size() > MAX_FILE_BYTES || bytes > MAX_BYTES || texts.size + settings.size >= MAX_FILES) throw Unreadable()
+                        val text = text(file)
+                        val path = top.relativize(file).joinToString("/")
+                        if (name in SETTINGS) {
+                            // The settings of a nested build: what it includes must lie among the directories read.
+                            val nested = included(text).map { file.parent.resolve(it).normalize() }
+                            if (nested.any { include -> read.none { include.startsWith(it) } }) throw Unreadable()
+                            settings[path] = text
+                        } else {
+                            texts[path] = text
+                        }
                         return FileVisitResult.CONTINUE
                     }
 
@@ -86,6 +93,13 @@ internal object BuildLogicReader {
         } catch (_: RuntimeException) {
             return LogicSources(null, settings)
         }
+    }
+
+    /** The builds a settings script includes, by constant path; one computed path leaves the logic unread. */
+    private fun included(script: String): List<String> {
+        val literals = INCLUDE_LITERAL.findAll(script).map { it.groupValues[2] }.toList()
+        if (literals.size != INCLUDE.findAll(script).count()) throw Unreadable()
+        return literals
     }
 
     private fun text(file: Path): String {

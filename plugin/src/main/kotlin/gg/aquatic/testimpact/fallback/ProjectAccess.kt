@@ -20,11 +20,17 @@ package gg.aquatic.testimpact.fallback
  */
 internal object ProjectAccess {
 
-    /** Names that hand out another project, its tasks or the internals of the build, whatever follows them. */
+    /**
+     * Names that hand out another project, its tasks or the internals of the build, whatever follows them; and state
+     * every project of the build shares: the system properties of the build JVM (also through a static import of
+     * `System`) and the build services one project registers and another one obtains by name.
+     */
     private val GATEWAYS = Regex(
         """\b(?:findProject|evaluationDependsOn\w*|childProjects|getChildProjects|getAllprojects|getSubprojects""" +
             """|getByPath|findByPath|getAllTasks|getTasksByName|dependencyProject|getDependencyProject""" +
-            """|ProjectInternal|GradleInternal|ProjectRegistry|ProjectStateRegistry)(?!\w)""",
+            """|ProjectInternal|GradleInternal|ProjectRegistry|ProjectStateRegistry""" +
+            """|BuildServiceRegistry|registerIfAbsent|sharedServices|getSharedServices""" +
+            """|System\s*(?:\.&|::|\.)\s*(?:\*|properties|getProperties|setProperty|setProperties|clearProperty))(?!\w)""",
     )
     private val WALKS = Regex("""\b(?:allprojects|subprojects)(?!\w)""")
     private val OUTWARD = Regex("""\b(rootProject|getRootProject|parent|getParent)(?!\w)(?:\s*\(\s*\))?""")
@@ -156,7 +162,7 @@ internal object ProjectAccess {
      * with `/` and `*`, continues with lines starting with `*` and ends its last line. A line with a `$` or a triple
      * quote is kept, as it may be the live part of a multi-line string; so is every other comment.
      */
-    private fun withoutComments(text: String): String {
+    fun withoutComments(text: String): String {
         val lines = text.split('\n')
         val kept = ArrayList<String>(lines.size)
         var at = 0

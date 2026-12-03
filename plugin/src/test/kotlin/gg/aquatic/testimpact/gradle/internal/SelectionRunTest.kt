@@ -1,8 +1,11 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.fallback.BuildScriptReach
+import gg.aquatic.testimpact.fallback.TaskRoots
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class SelectionRunTest {
     private val main = setOf(File("build/classes/main"))
@@ -28,5 +31,34 @@ class SelectionRunTest {
     @Test
     fun `no class output on the path leaves no own root`() {
         assertEquals(emptyList(), SelectionRun.ownSources(sets, emptySet()))
+    }
+
+    private val above = listOf(File("modules"))
+    private val modules = listOf(File("modules/b"))
+    private val depended = listOf(File("c"))
+
+    @Test
+    fun `the project roots join the projects above, on the class path and depended on`() {
+        assertEquals(listOf(File("modules"), File("modules/b"), File("c")), SelectionRun.projectRoots(above, modules, depended))
+        assertEquals(emptyList(), SelectionRun.projectRoots(emptyList(), emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `one unknown input of the project roots leaves them unknown and the module script wide`() {
+        val unknown = listOf(
+            SelectionRun.projectRoots(null, modules, depended),
+            SelectionRun.projectRoots(above, null, depended),
+            SelectionRun.projectRoots(above, modules, null),
+        )
+        for (roots in unknown) {
+            assertNull(roots)
+            val task = TaskRoots("", "a", roots = { roots?.map(File::invariantSeparatorsPath) })
+            assertEquals(BuildScriptReach.Reach.CROSS_PROJECT, BuildScriptReach.reaches("d/build.gradle.kts", "x = 1", task))
+            val everyModule = TaskRoots("", "a", readsEveryModule = { true }, roots = { roots?.map(File::invariantSeparatorsPath) })
+            assertEquals(BuildScriptReach.Reach.REACHED, BuildScriptReach.reaches("d/build.gradle.kts", "x = 1", everyModule))
+        }
+        val known = TaskRoots("", "a", roots = { SelectionRun.projectRoots(above, modules, depended)?.map(File::invariantSeparatorsPath) })
+        assertEquals(BuildScriptReach.Reach.REACHED, BuildScriptReach.reaches("modules/b/build.gradle.kts", "x = 1", known))
+        assertEquals(BuildScriptReach.Reach.NOT_REACHED, BuildScriptReach.reaches("d/build.gradle.kts", "x = 1", known))
     }
 }

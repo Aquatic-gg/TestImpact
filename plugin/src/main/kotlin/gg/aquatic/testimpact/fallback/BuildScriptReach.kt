@@ -32,7 +32,8 @@ internal object BuildScriptReach {
     private val CROSS_PROJECT_TOKENS = Regex(
         """\b(?:allprojects|subprojects|rootProject|getRootProject|findProject|evaluationDependsOn\w*|configure\s*\(""" +
             """|(?:parent|getParent|childProjects|getChildProjects|getAllprojects|getSubprojects|getByPath|findByPath|getGradle)(?!\w)""" +
-            """|gradle\s*\.)""",
+            """|gradle\s*\.|BuildServiceRegistry|registerIfAbsent|sharedServices|getSharedServices""" +
+            """|System\s*(?:\.&|::|\.)\s*(?:\*|properties|getProperties|setProperty|setProperties|clearProperty)(?!\w))""",
     )
 
     /**

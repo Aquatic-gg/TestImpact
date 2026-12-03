@@ -3,8 +3,9 @@ package gg.aquatic.testimpact.fallback
 /**
  * The questions the narrowing asks of the whole build instead of one task. A changed module script is narrowed to the
  * tasks that read the module only while nothing in the build can carry the change elsewhere: no project script, no
- * convention plugin, no applied script and no settings hook gets hold of another project ([ProjectAccess]). One that
- * does, wherever it lies, makes every module script reach every task. Pure: the texts are read by the caller.
+ * convention plugin, no applied script and no settings hook gets hold of another project ([ProjectAccess]), and no
+ * build logic holds state shared by every project ([GlobalState]). One that does, wherever it lies, makes every module
+ * script reach every task. Pure: the texts are read by the caller.
  */
 internal object BuildReach {
 
@@ -15,8 +16,14 @@ internal object BuildReach {
      */
     fun reachesBeyond(logic: LogicSources, rootDir: String, scripts: List<String?>, read: (String) -> String?): Boolean {
         val shared = logic.texts ?: return true
-        if (logic.settings.any { ProjectAccess.hooks(it) || appliesUnknown(logic, rootDir, rootDir, it) }) return true
-        if (shared.values.any { ProjectAccess.reaches(it, shared = true) || appliesUnknown(logic, rootDir, null, it) }) return true
+        val hooked = logic.settings.any { (path, text) ->
+            ProjectAccess.hooks(text) || appliesUnknown(logic, rootDir, path.substringBeforeLast('/', ""), text)
+        }
+        if (hooked) return true
+        val sharing = shared.any { (path, text) ->
+            ProjectAccess.reaches(text, shared = true) || GlobalState.holds(path, text) || appliesUnknown(logic, rootDir, null, text)
+        }
+        if (sharing) return true
         return scripts.any { script ->
             if (script == null) return@any true
             val text = read(script) ?: return@any true

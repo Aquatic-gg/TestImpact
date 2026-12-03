@@ -32,7 +32,7 @@ class BuildLogicReaderTest {
 
         val logic = BuildLogicReader.read(top, "")
 
-        assertEquals(listOf("include(\"a\")\n"), logic.settings)
+        assertEquals(mapOf("settings.gradle.kts" to "include(\"a\")\n"), logic.settings)
         assertEquals(
             setOf(
                 "buildSrc/build.gradle.kts", "buildSrc/src/main/kotlin/conventions.gradle.kts", "buildSrc/src/main/kotlin/gg/build/Plugin.kt",
@@ -44,7 +44,7 @@ class BuildLogicReaderTest {
     }
 
     @Test
-    fun `output directories, other file types and nested settings are left out`() {
+    fun `output directories and other file types are left out and nested settings are read as settings`() {
         file("settings.gradle.kts", "")
         file("buildSrc/build/generated/Accessors.kt", "val x = rootProject.allprojects\n")
         file("buildSrc/.gradle/cache.kts", "x")
@@ -53,7 +53,24 @@ class BuildLogicReaderTest {
         file("gradle/wrapper/gradle-wrapper.properties", "distributionUrl=x\n")
         file("buildSrc/src/main/kotlin/x.gradle.kts", "version = \"1\"\n")
 
-        assertEquals(setOf("buildSrc/src/main/kotlin/x.gradle.kts"), BuildLogicReader.read(top, "").texts?.keys)
+        val logic = BuildLogicReader.read(top, "")
+
+        assertEquals(setOf("buildSrc/src/main/kotlin/x.gradle.kts"), logic.texts?.keys)
+        assertEquals(setOf("settings.gradle.kts", "buildSrc/settings.gradle.kts"), logic.settings.keys)
+    }
+
+    @Test
+    fun `a nested build that includes a build outside the directories read leaves the logic unread`() {
+        file("settings.gradle.kts", "")
+        file("build-logic/settings.gradle.kts", "includeBuild(\"../buildSrc\")\n")
+        file("build-logic/src/main/kotlin/x.gradle.kts", "version = \"1\"\n")
+        assertNotNull(BuildLogicReader.read(top, "").texts)
+
+        file("build-logic/settings.gradle.kts", "includeBuild(\"../tools/other\")\n")
+        assertNull(BuildLogicReader.read(top, "").texts)
+
+        file("build-logic/settings.gradle.kts", "includeBuild(otherDir)\n")
+        assertNull(BuildLogicReader.read(top, "").texts)
     }
 
     @Test
@@ -84,7 +101,7 @@ class BuildLogicReaderTest {
         val logic = BuildLogicReader.read(top, "tools")
 
         assertEquals(setOf("tools/buildSrc/src/main/groovy/c.gradle"), logic.texts?.keys)
-        assertEquals(listOf("include 'a'\n"), logic.settings)
+        assertEquals(mapOf("tools/settings.gradle" to "include 'a'\n"), logic.settings)
     }
 
     @Test
