@@ -17,11 +17,12 @@ internal class AttachGreenRun(
     private val inputs: Provider<SelectionInputsService>,
     private val snapshotFile: File,
     private val baseline: Set<String>,
+    private val taskKey: String,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
         val service = inputs.get()
-        val applies = SelectionGate.verdict(test, service, baseline) == SelectionGate.Verdict.APPLIES
+        val applies = SelectionGate.verdict(test, taskKey, service, baseline) == SelectionGate.Verdict.APPLIES
         val listener = GreenRunListener(applies, test.path)
         service.watch(snapshotFile.toPath(), listener)
         test.addTestListener(listener)

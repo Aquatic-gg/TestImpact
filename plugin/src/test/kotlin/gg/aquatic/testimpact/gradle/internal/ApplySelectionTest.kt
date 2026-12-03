@@ -34,13 +34,13 @@ class ApplySelectionTest {
 
     private fun apply(task: Task, file: Path, ran: Boolean = true, baseline: Set<String> = baseline(task)) {
         if (ran) inputs.get().markSelected(task.path)
-        ApplySelection(project.provider { project.layout.projectDirectory.file(file.toString()) }, inputs, baseline)
+        ApplySelection(project.provider { project.layout.projectDirectory.file(file.toString()) }, inputs, baseline, task.path)
             .execute(task)
     }
 
     private fun satisfied(task: Task, file: Path, ran: Boolean = true, baseline: Set<String> = baseline(task)): Boolean {
         if (ran) inputs.get().markSelected(task.path)
-        return SelectionNotEmpty(project.provider { project.layout.projectDirectory.file(file.toString()) }, inputs, baseline)
+        return SelectionNotEmpty(project.provider { project.layout.projectDirectory.file(file.toString()) }, inputs, baseline, task.path)
             .isSatisfiedBy(task)
     }
 
@@ -75,7 +75,7 @@ class ApplySelectionTest {
         inputs.get().markSelected(task.path)
         val lines = ArrayList<String>()
         val selection = project.provider { project.layout.projectDirectory.file(file("testimpact-selection 1\nselected\na.A\n").toString()) }
-        ApplySelection(selection, inputs, configured, lines::add).execute(task)
+        ApplySelection(selection, inputs, configured, task.path, lines::add).execute(task)
         assertEquals(1, lines.size)
         assertTrue(lines.single().startsWith("TestImpact ${task.path}:"), lines.single())
     }
@@ -87,7 +87,7 @@ class ApplySelectionTest {
         inputs.get().markSelected(task.path)
         val lines = ArrayList<String>()
         val selection = project.provider { project.layout.projectDirectory.file(file("testimpact-selection 1\nselected\na.A\n").toString()) }
-        ApplySelection(selection, inputs, baseline(task) - "p.CalcTest", lines::add).execute(task)
+        ApplySelection(selection, inputs, baseline(task) - "p.CalcTest", task.path, lines::add).execute(task)
         assertEquals(emptyList(), lines)
     }
 
@@ -96,7 +96,7 @@ class ApplySelectionTest {
         val task = testTask()
         val lines = ArrayList<String>()
         val selection = project.provider { project.layout.projectDirectory.file(file("testimpact-selection 1\nselected\na.A\n").toString()) }
-        ApplySelection(selection, inputs, baseline(task), lines::add).execute(task)
+        ApplySelection(selection, inputs, baseline(task), task.path, lines::add).execute(task)
         assertEquals(emptyList(), lines)
     }
 
@@ -117,13 +117,14 @@ class ApplySelectionTest {
         val selection = file("testimpact-selection 1\nselected\na.A\n")
         val empty = temp.resolve("empty").also { Files.writeString(it, "testimpact-selection 1\nempty\n") }
 
+        val otherKey = ":incl:test"
         inputs.get().markSelected(ownTask.path)
         val otherFile = otherProject.provider { otherProject.layout.projectDirectory.file(selection.toString()) }
-        ApplySelection(otherFile, inputs, baseline(otherTask)).execute(otherTask)
+        ApplySelection(otherFile, inputs, baseline(otherTask), otherKey).execute(otherTask)
         val otherEmpty = otherProject.provider { otherProject.layout.projectDirectory.file(empty.toString()) }
 
         assertTrue((otherTask.filter as DefaultTestFilter).commandLineIncludePatterns.isEmpty())
-        assertTrue(SelectionNotEmpty(otherEmpty, inputs, baseline(otherTask)).isSatisfiedBy(otherTask))
+        assertTrue(SelectionNotEmpty(otherEmpty, inputs, baseline(otherTask), otherKey).isSatisfiedBy(otherTask))
     }
 
     @kotlin.test.Test

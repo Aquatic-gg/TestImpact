@@ -154,9 +154,9 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
         }
         if (isResultCache) {
             val offer = ResultOffer(filterFingerprint.getOrElse(""), outcome.resultKeys, decision.cached.size)
-            selectionInputs.get().offerResults(taskPath, offer.takeIf { outcome.resultCache?.refusal == null })
+            selectionInputs.get().offerResults(run.taskKey, offer.takeIf { outcome.resultCache?.refusal == null })
         }
-        selectionInputs.get().markSelected(taskPath)
+        selectionInputs.get().markSelected(run.taskKey)
         val incrementalLine = outcome.incremental?.let { "; incremental: " + it.describe(decision.changedFiles?.size) }.orEmpty()
         logger.lifecycle("TestImpact {}: {}{}", taskPath, decision.consoleLine(), incrementalLine)
     }

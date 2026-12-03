@@ -25,6 +25,7 @@ internal class ApplyForks(
     private val selection: Provider<RegularFile>,
     private val service: Provider<SelectionInputsService>,
     private val baseline: Set<String>,
+    private val taskKey: String,
     private val escalation: Provider<RegularFile>? = null,
 ) : Action<Task> {
     override fun execute(task: Task) {
@@ -56,7 +57,7 @@ internal class ApplyForks(
     }
 
     private fun running(test: Test, known: DurationRead.Known): List<DurationEntry> {
-        val narrowed = SelectionGate.verdict(test, service.get(), baseline) == SelectionGate.Verdict.APPLIES &&
+        val narrowed = SelectionGate.verdict(test, taskKey, service.get(), baseline) == SelectionGate.Verdict.APPLIES &&
             !(escalation != null && EscalatedState.isEscalated(test, escalation, baseline))
         val selected = if (narrowed) SelectionFile.read(selection.get().asFile.toPath()) else null
         return ForkPlan.running(known, selected.orEmpty())

@@ -156,20 +156,20 @@ internal object TestTaskWiring {
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
             val path = test.path
-            val buildTreeTaskPath = project.buildTreePath.trimEnd(':') + ":" + test.name
-            test.inputs.property("testImpactSelectionRan", selectionInputs.map { it.hasSelected(path) })
+            val taskKey = TaskKey.of(project.buildTreePath, test.name)
+            test.inputs.property("testImpactSelectionRan", selectionInputs.map { it.hasSelected(taskKey) })
             val baseline = test.filter.includePatterns.toSet()
-            val notEmpty = SelectionNotEmpty(selection, selectionInputs, baseline)
-            val apply = ApplySelection(selection, selectionInputs, baseline)
+            val notEmpty = SelectionNotEmpty(selection, selectionInputs, baseline, taskKey)
+            val apply = ApplySelection(selection, selectionInputs, baseline, taskKey)
             test.onlyIf("TestImpact selected no test class", escalation?.spec(notEmpty, baseline) ?: notEmpty)
             test.doFirst(escalation?.action(apply, baseline) ?: apply)
             escalation?.configure(test, baseline)
             val capture = FallbackCapture.of(project, test)
-            test.doLast(RecordHistory(selection, selectionInputs, baseline, capture))
+            test.doLast(RecordHistory(selection, selectionInputs, baseline, taskKey, capture))
             test.usesService(cachedRun)
             test.onlyIf(
                 "TestImpact records a cached full run",
-                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture, buildTreeTaskPath),
+                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline, taskKey), cachedRun, capture, taskKey),
             )
             val durations = durationsFile(project, name)
             test.doFirst(RecordDurations(durations, selectionInputs, path))
@@ -183,19 +183,19 @@ internal object TestTaskWiring {
             if (autoForks) {
                 // Added after them, so it runs before them: the listener and the orderer read the fork count it sets.
                 val owed = if (escalation != null) EscalationWiring.stateFile(project, name) else null
-                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline, owed))
+                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline, taskKey, owed))
             }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)
                 // doFirst actions run last added first: this one asks the gate before the selection narrows the task.
-                test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline))
+                test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline, taskKey))
                 test.doLast(
                     RecordSnapshot(
                         selection,
                         selectionInputs,
                         snapshotFile,
                         EscalationWiring.stateFile(project, name).get().asFile,
-                        FullRunCheck(selection, selectionInputs, baseline),
+                        FullRunCheck(selection, selectionInputs, baseline, taskKey),
                         SelectionRun.baselineDirectory(project.gradle.gradleUserHomeDir),
                         project.layout.settingsDirectory.asFile,
                         project.buildTreePath,
@@ -204,8 +204,8 @@ internal object TestTaskWiring {
             }
             if (resultCache) {
                 val home = project.gradle.gradleUserHomeDir
-                test.doFirst(AttachResultWatch(selectionInputs, home, project.projectDir, baseline))
-                test.doLast(RecordResults(selectionInputs, EscalationWiring.stateFile(project, name).get().asFile))
+                test.doFirst(AttachResultWatch(selectionInputs, home, project.projectDir, baseline, taskKey))
+                test.doLast(RecordResults(selectionInputs, EscalationWiring.stateFile(project, name).get().asFile, taskKey))
             }
         }
     }

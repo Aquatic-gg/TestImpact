@@ -80,6 +80,9 @@ internal class SelectionRun private constructor(
 
     val taskPath: String get() = capture.taskPath
 
+    /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
+    val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
+
     /**
      * Never throws an [Exception]: a failure becomes an `analysis-error` decision that carries it in
      * [SelectionOutcome.failure]. Errors are not caught.

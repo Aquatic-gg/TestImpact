@@ -52,7 +52,7 @@ class CompositeGateFunctionalTest {
 
     @Test
     fun `a root build whose select task is skipped runs every class while the included build keeps its selection`() {
-        prepare()
+        prepare(changeIncluded = false)
         val first = run(configurationCache = true, "test")
         assertTrue(Files.exists(report(projectDir, "app.CalcTest")), first.output)
         assertFalse(Files.exists(report(projectDir, "app.OtherTest")), first.output)
@@ -65,7 +65,7 @@ class CompositeGateFunctionalTest {
         assertFalse(Files.exists(report(included, "app.OtherTest")), second.output)
     }
 
-    private fun prepare() {
+    private fun prepare(changeRoot: Boolean = true, changeIncluded: Boolean = true) {
         ImpactFixture.singleModule(
             projectDir,
             extra = SKIP_SCRIPT + "tasks.test { dependsOn(gradle.includedBuild(\"incl\").task(\":test\")) }\n",
@@ -76,8 +76,8 @@ class CompositeGateFunctionalTest {
         GitFixture.init(projectDir)
         FallbackFixture.primeHistory(projectDir)
         FallbackFixture.primeHistory(included)
-        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
-        ImpactFixture.file(included, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        if (changeRoot) ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        if (changeIncluded) ImpactFixture.file(included, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
     }
 
     @OptIn(kotlin.io.path.ExperimentalPathApi::class)
