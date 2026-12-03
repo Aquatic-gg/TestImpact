@@ -45,6 +45,15 @@ internal interface BuildRuns {
     /** The same builds in another checkout of the project at [root], or null when this run cannot build one. */
     fun forWorktree(root: Path): BuildRuns? = null
 
+    /**
+     * The same builds in the checkout at [root] with a TestKit directory (so a Gradle user home) of their own, or null when this run
+     * cannot build one. What a build leaves in the Gradle user home, such as a baseline, then stays out of the other builds.
+     */
+    fun inKit(root: Path, testKitDir: Path): BuildRuns? = null
+
+    /** Deletes the run history and the snapshots of the project, so the next selecting build starts without any of its own. */
+    fun forget() {}
+
     /** The snapshot files the plugin left, by path relative to the project, so a scenario can set them back later. */
     fun snapshots(): Map<String, ByteArray> = emptyMap()
 

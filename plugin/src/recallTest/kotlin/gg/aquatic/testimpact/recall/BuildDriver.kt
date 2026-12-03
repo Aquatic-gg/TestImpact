@@ -131,6 +131,14 @@ internal class BuildDriver(
     override fun forWorktree(root: Path): BuildRuns =
         BuildDriver(root, testKitDir, cacheDir, external, distribution, injectedPlugin, testTimeoutMinutes, buildBudgetMinutes)
 
+    override fun inKit(root: Path, testKitDir: Path): BuildRuns =
+        BuildDriver(root, testKitDir, testKitDir.resolve("cache"), external, distribution, injectedPlugin, testTimeoutMinutes, buildBudgetMinutes)
+
+    override fun forget() {
+        clear(HISTORY)
+        clear(SNAPSHOTS)
+    }
+
     override fun snapshots(): Map<String, ByteArray> {
         val found = sortedMapOf<String, ByteArray>()
         for (build in buildDirectories()) {

@@ -15,6 +15,7 @@ import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.gradle.internal.Tainting
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.Taint
 import gg.aquatic.testimpact.seed.NondeterministicCall
@@ -49,6 +50,7 @@ class ReportSchemaTest {
             ":c:test" to IncrementalOutcome(
                 IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
                 delta = listOf("a/src/main/java/a/Core.java"), gitDiffSelected = 3,
+                baseline = BaselineRef("0".repeat(40), "2026-01-01T00:00:00Z"),
             ),
             ":f:test" to IncrementalOutcome(
                 IncrementalOutcome.State.IGNORED, reason = "filter", snapshotId = "0123456789ab",

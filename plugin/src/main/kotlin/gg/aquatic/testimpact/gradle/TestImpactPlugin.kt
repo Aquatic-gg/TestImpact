@@ -31,6 +31,10 @@ public class TestImpactPlugin @Inject constructor(
         val sharedServices = target.gradle.sharedServices
         val classGraph = sharedServices.registerIfAbsent(ServiceNames.classGraph, ClassGraphService::class.java) { spec ->
             spec.parameters.cacheDirectory.set(target.layout.settingsDirectory.dir("build/testimpact/class-cache"))
+            spec.parameters.sharedDirectory.fileValue(
+                target.gradle.gradleUserHomeDir.resolve("caches").resolve("testimpact").resolve("analysis"),
+            )
+            spec.parameters.settingsDirectory.set(target.layout.settingsDirectory)
         }
         val selectionInputs = sharedServices.registerIfAbsent(ServiceNames.selectionInputs, SelectionInputsService::class.java) {}
         val cachedRun = sharedServices.registerIfAbsent(ServiceNames.cachedRun, CachedRunRecorder::class.java) {}

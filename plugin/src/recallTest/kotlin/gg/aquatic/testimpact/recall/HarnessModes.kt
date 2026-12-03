@@ -11,14 +11,10 @@ import java.nio.file.attribute.BasicFileAttributes
 
 /** Every harness mode and the plugin selection modes still waiting for one. */
 internal object HarnessModes {
-    val runnable: List<HarnessMode> = listOf(GitDiffMode) + IncrementalScenario.entries.map(::IncrementalMode) + ResultCacheMode
+    val runnable: List<HarnessMode> =
+        listOf(GitDiffMode) + IncrementalScenario.entries.map(::IncrementalMode) + ResultCacheMode + BaselineMode
 
-    val planned: List<PlannedMode> = listOf(
-        PlannedMode(
-            "BASELINE", "TIA-36",
-            "changes the baseline snapshot depends on: a file it covers, a file it does not, a stale baseline, a baseline of another base",
-        ),
-    )
+    val planned: List<PlannedMode> = emptyList()
 
     /** The selection modes none of [modes] measures; the build fails while this is not empty. */
     fun uncovered(modes: List<HarnessMode> = runnable): Set<SelectionMode> =

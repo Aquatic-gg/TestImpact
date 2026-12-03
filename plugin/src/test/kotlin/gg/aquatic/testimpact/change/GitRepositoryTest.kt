@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class GitRepositoryTest {
 
@@ -39,6 +40,44 @@ class GitRepositoryTest {
         it.write("a.txt", "one\n")
         it.commitAll("one")
         block(it)
+    }
+
+    private fun cleanHead(repo: TempGitRepo, dir: Path = repo.dir): String? =
+        GitRepository(GitRunner(envOverrides = repo.env)).cleanHead(dir)
+
+    @Test
+    fun cleanHeadIsTheCommitOfAnUntouchedTree() = committedRepo { repo ->
+        assertEquals(repo.git("rev-parse", "HEAD"), cleanHead(repo))
+    }
+
+    @Test
+    fun cleanHeadIsNullForAnyChange() = committedRepo { repo ->
+        repo.write("untracked.txt", "x")
+        assertNull(cleanHead(repo))
+        Files.delete(repo.dir.resolve("untracked.txt"))
+        assertEquals(repo.git("rev-parse", "HEAD"), cleanHead(repo))
+        repo.write("a.txt", "two\n")
+        assertNull(cleanHead(repo))
+        repo.git("add", "a.txt")
+        assertNull(cleanHead(repo))
+    }
+
+    @Test
+    fun cleanHeadLeavesTheRealIndexAlone() = committedRepo { repo ->
+        val index = repo.dir.resolve(".git").resolve("index")
+        Files.setLastModifiedTime(repo.dir.resolve("a.txt"), FileTime.fromMillis(System.currentTimeMillis() + 60_000))
+        val before = Files.readAllBytes(index)
+
+        assertEquals(repo.git("rev-parse", "HEAD"), cleanHead(repo))
+
+        assertContentEquals(before, Files.readAllBytes(index))
+        assertEquals(false, Files.exists(repo.dir.resolve(".git").resolve("index.lock")))
+    }
+
+    @Test
+    fun cleanHeadIsNullWithoutACommitOrARepository() {
+        withRepo { repo -> assertNull(cleanHead(repo)) }
+        TempGitRepo.create(init = false).use { repo -> assertNull(cleanHead(repo)) }
     }
 
     @Test

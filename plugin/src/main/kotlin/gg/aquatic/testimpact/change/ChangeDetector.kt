@@ -38,6 +38,14 @@ internal object ChangeDetector {
             GitRead.Failed(failure(e))
         }
 
+    /** The commit `HEAD` names when the work tree at [top] has no change, untracked files included; else null. Never throws. */
+    fun cleanHead(top: Path, input: DetectionInput, envOverrides: Map<String, String> = emptyMap()): String? =
+        try {
+            GitRepository(GitRunner(input.gitExecutable, input.gitTimeout, envOverrides)).cleanHead(top)
+        } catch (_: Exception) {
+            null
+        }
+
     /** The top-level directory of the repository around the project of [input], or null when there is none. */
     fun topLevel(input: DetectionInput, envOverrides: Map<String, String> = emptyMap()): Path? =
         try {

@@ -139,6 +139,7 @@ internal object ReportJson {
         "state" to incremental.state,
         "reason" to incremental.reason,
         "snapshot" to incremental.snapshotId?.let { linkedMapOf("id" to it, "writtenAt" to incremental.writtenAt) },
+        "baseline" to incremental.baseline?.let { linkedMapOf("commit" to it.commit, "writtenAt" to it.writtenAt) },
         "changedSinceSnapshot" to incremental.changedSinceSnapshot,
         "gitDiffSelected" to incremental.gitDiffSelected,
     )

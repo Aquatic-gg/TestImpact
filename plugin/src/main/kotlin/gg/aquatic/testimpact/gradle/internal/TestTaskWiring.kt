@@ -190,7 +190,18 @@ internal object TestTaskWiring {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)
                 // doFirst actions run last added first: this one asks the gate before the selection narrows the task.
                 test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline))
-                test.doLast(RecordSnapshot(selection, selectionInputs, snapshotFile, EscalationWiring.stateFile(project, name).get().asFile))
+                test.doLast(
+                    RecordSnapshot(
+                        selection,
+                        selectionInputs,
+                        snapshotFile,
+                        EscalationWiring.stateFile(project, name).get().asFile,
+                        FullRunCheck(selection, selectionInputs, baseline),
+                        SelectionRun.baselineDirectory(project.gradle.gradleUserHomeDir),
+                        project.layout.settingsDirectory.asFile,
+                        project.buildTreePath,
+                    ),
+                )
             }
             if (resultCache) {
                 val home = project.gradle.gradleUserHomeDir

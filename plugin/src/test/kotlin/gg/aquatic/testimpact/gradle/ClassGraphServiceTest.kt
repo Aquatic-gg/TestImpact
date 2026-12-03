@@ -43,6 +43,8 @@ class ClassGraphServiceTest {
         val params = (registration as BuildServiceRegistration<ClassGraphService, ClassGraphService.Params>).parameters
         val dir = params.cacheDirectory.get().asFile.toPath().toString().replace('\\', '/')
         assertTrue(dir.endsWith("build/testimpact/class-cache"), dir)
+        val shared = params.sharedDirectory.get().asFile.toPath().toString().replace('\\', '/')
+        assertTrue(shared.endsWith("caches/testimpact/analysis"), shared)
     }
 
     @Test

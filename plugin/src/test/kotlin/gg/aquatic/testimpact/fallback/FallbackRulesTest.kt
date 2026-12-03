@@ -210,6 +210,20 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `the refusal of a baseline is named in the first-run detail`() {
+        val verdict = FallbackRules.forHistory(FallbackFacts(null, "17", "baseline abc refused: baseline-age"))
+        assertEquals(FullRunRule.FIRST_RUN, verdict?.rule)
+        assertEquals("no earlier full run of this task is recorded; baseline abc refused: baseline-age", verdict?.detail)
+    }
+
+    @Test
+    fun `a history taken from a baseline skips first-run and keeps the toolchain rule`() {
+        assertNull(FallbackRules.forHistory(FallbackFacts(RunRecord("17"), "17")))
+        assertNull(FallbackRules.forHistory(FallbackFacts(RunRecord(null), "17")))
+        assertEquals(FullRunRule.TOOLCHAIN_CHANGE, FallbackRules.forHistory(FallbackFacts(RunRecord("17"), "21"))?.rule)
+    }
+
+    @Test
     fun `a record without a launcher passes`() {
         assertNull(FallbackRules.forHistory(FallbackFacts(RunRecord(null), "17")))
     }
