@@ -47,7 +47,7 @@ The reference lives in the [wiki](https://github.com/Aquatic-gg/TestImpact/wiki)
 - [How tests are selected](https://github.com/Aquatic-gg/TestImpact/wiki/How-tests-are-selected)
 - [Full-run rules](https://github.com/Aquatic-gg/TestImpact/wiki/Full-run-rules): every reason the whole task runs
 - [Report and JSON schema](https://github.com/Aquatic-gg/TestImpact/wiki/Report-and-JSON-schema)
-- [Result cache](https://github.com/Aquatic-gg/TestImpact/wiki/Result-cache): leaves out the test classes that already passed with the same inputs
+- [Result cache](https://github.com/Aquatic-gg/TestImpact/wiki/Result-cache): leaves out the test classes that already passed with the same inputs, and names the classes that keep others from being reused
 - [Analysis cache](https://github.com/Aquatic-gg/TestImpact/wiki/Analysis-cache)
 - [Recall and validation](https://github.com/Aquatic-gg/TestImpact/wiki/Recall-and-validation): the measurement that the selection never drops a failing test
 - [Known gaps](https://github.com/Aquatic-gg/TestImpact/wiki/Known-gaps)

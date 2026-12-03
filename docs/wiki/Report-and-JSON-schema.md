@@ -121,6 +121,14 @@ tasks[].resultCache.notCacheable[].reason | string | lower-case reason code
 tasks[].resultCache.notCacheable[].count | number | classes with that reason
 tasks[].resultCache.blocked | number | classes that run because they failed lately
 tasks[].resultCache.misses | number | classes with a key that has not passed often enough
+tasks[].resultCache.tainting | array | the classes that keep the most test classes from having a key, largest count first, at most 5; empty when none
+tasks[].resultCache.tainting[].class | string | binary class name that carries the reason itself
+tasks[].resultCache.tainting[].reason | string | `nondeterministic` or `dynamic`
+tasks[].resultCache.tainting[].groups | array | what it reads outside its inputs and blocks reuse; empty for `dynamic`
+tasks[].resultCache.tainting[].groups[] | string | `duration`, `clock`, `random`, `network` or `container`
+tasks[].resultCache.tainting[].apis | array | the first call of each group, in the order of `groups`
+tasks[].resultCache.tainting[].apis[] | string | `owner.name` of the call
+tasks[].resultCache.tainting[].classes | number | test classes of the task it keeps from having a key
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks
 totals.fullRunTasks | number | tasks that run in full

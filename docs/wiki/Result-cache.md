@@ -26,15 +26,35 @@ A class is left out of the run only when the entry for its key was recorded by a
 
 ## What is never reused
 
-- A class whose closure calls the clock (`System.currentTimeMillis`, `java.time` `now`, `Clock`, `kotlin.time.Clock.System`, `Calendar.getInstance`, `new Date()`), a random source (`Random`, `ThreadLocalRandom`, `Math.random`, `UUID.randomUUID`), the network (`java.net`, sockets, common HTTP clients) or a container runtime (Testcontainers, docker-java) is never stored and never left out. The report counts such classes as `nondeterministic`.
+- A class whose closure reads something outside its inputs is never stored and never left out. The report counts such classes as `nondeterministic`. What a class reads is sorted into groups:
+  - `duration`: `System.nanoTime`, `kotlin.time.TimeSource`. A measurement does not decide a result, so a class outside the test roots that only measures keeps its key. A test class itself that measures is refused: it may assert on the timing.
+  - `clock`: `System.currentTimeMillis`, `java.time` `now`, `Clock`, `kotlin.time.Clock.System`, `Calendar.getInstance`, `new Date()`.
+  - `random`: `new Random()`, `SplittableRandom`, `SecureRandom`, `ThreadLocalRandom`, `Math.random`, `UUID.randomUUID`, `kotlin.random.Random.Default`. A random source built from a fixed seed (`Random(42)`) is not one; one seeded from the clock still counts, as `random`.
+  - `network`: `java.net` sockets and connections, NIO socket channels, `java.net.http`, `javax.net.ssl`, common HTTP clients. `URI`, `URLEncoder` and `URL.getHost` read nothing and are not counted.
+  - `container`: Testcontainers, docker-java.
 - A class whose closure uses reflection by name or service loading, or lies under a `dynamicPackages` entry (`dynamic`), and a class with no content key (`no_content_key`).
 - A class that failed in any build inside the window, whatever its key: a failed class stays blocked for 14 days.
 - Nothing is stored from a red, partial, timed-out or interrupted run, from a run with `--tests`, from a run with an owed full run (see [Red runs](Modes-and-red-runs.md#red-runs)), or when the selection gate did not let the selection apply. A class with no passed test (every test skipped) is not stored.
 - A task whose analysis is unsure is not looked at. The cache applies to a selection, and to a full run only when the rule is `first-run`, `build-logic`, `wide-change`, `dependency-change` or `toolchain-change`; every other full run, a change set that triggers any other rule as well (a build script change together with a changed data file outside the source trees, for example; documentation and repository metadata do not count, which is a [known gap](Known-gaps.md#result-cache) for a test that reads such a file), an unreadable class, a task with red memory and any mode but `auto` run as without the setting, and the report names the refusal.
 
+## When a class you know is safe blocks reuse
+
+The groups are looked at differently inside and outside the task's own test roots. A test class refuses for every group. Any other class (production code, a helper, a library module) refuses for `clock`, `random`, `network` and `container`, and ignores `duration`. So production code that logs how long a step took does not stop the tests above it from being reused, while a production class that stamps a record with the current time does.
+
+When that stamp never reaches an assertion, vouch for it with `resultCacheTrust`:
+
+- `clock` or `random` lifts that group for every class outside the test roots;
+- a class pattern, with the syntax of `alwaysRun` (`com.example.Clocked`, `*Stamp`, `com.example.http.*`), lifts every group of that class and its nested classes. `duration`, `network` and `container` cannot be trusted as a whole: name the classes instead.
+
+The setting follows the usual order: `-PtestImpact.resultCacheTrust=clock,com.example.Stamp`, then the environment variable `TEST_IMPACT_RESULT_CACHE_TRUST`, then `testImpact { resultCacheTrust.add("clock") }`. Trust lifts a refusal into a plain miss: the class still has to pass 3 builds with its key before it is left out, and the trust is not part of any key, so withdrawing it makes the cache refuse again at once. It never reaches a test class, and never reflection. You are the one who answers for it: a class that reads the clock and then decides a result stays reused while the key says nothing changed.
+
+The [report](Report-and-JSON-schema.md#report) and the console name the classes that keep the most test classes from having a key (`tainted by: com.example.Stamp (clock: java.lang.System.currentTimeMillis) 14`), at most 5 per task, so you see what to vouch for.
+
 ## What a run that reused classes does
 
 The classes that are left out do not run; the others run as the selection decided. When every class is left out the task runs no test, like an empty selection. A full run that leaves classes out lists the remaining top-level test classes.
+
+The counts grow only in builds that run the class green under the same key. A build whose selection is empty, or whose classes were all left out, runs nothing, so it records nothing and reuses nothing: a repository that is built with an unchanged tree reaches 3 only through full runs of the cacheable rules or through builds that select the class.
 
 Such a run proves less than a full run, so it writes no history marker, no [incremental](Modes-and-red-runs.md#incremental-runs) snapshot and no record of a run restored from the Gradle build cache. The console line and the [report](Report-and-JSON-schema.md#report) say which classes were reused, the build their result comes from, and how many builds passed with that key.
 
