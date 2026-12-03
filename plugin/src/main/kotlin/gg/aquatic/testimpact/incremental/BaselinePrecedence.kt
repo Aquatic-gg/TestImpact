@@ -9,9 +9,9 @@ internal object BaselinePrecedence {
     /** Whether the store is read at all: not when this checkout already has both. */
     fun consults(hasMarker: Boolean, localUsable: Boolean): Boolean = !(hasMarker && localUsable)
 
-    /** Whether an accepted baseline supplies the "the task ran before" marker. */
-    fun suppliesMarker(hasMarker: Boolean, accepted: Boolean): Boolean = accepted && !hasMarker
+    /** Whether an accepted baseline supplies the "the task ran before" marker; asked only once a baseline is accepted. */
+    fun suppliesMarker(hasMarker: Boolean): Boolean = !hasMarker
 
-    /** Whether an accepted baseline stands in for the snapshot of a green run. */
-    fun suppliesSnapshot(localUsable: Boolean, accepted: Boolean): Boolean = accepted && !localUsable
+    /** Whether an accepted baseline stands in for the snapshot of a green run; asked only once a baseline is accepted. */
+    fun suppliesSnapshot(localUsable: Boolean): Boolean = !localUsable
 }

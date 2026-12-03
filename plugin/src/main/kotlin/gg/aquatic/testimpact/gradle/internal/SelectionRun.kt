@@ -227,12 +227,12 @@ internal class SelectionRun private constructor(
             BaselineDecision.Absent -> null
             is BaselineDecision.Refused -> BaselineLookup(own.copy(baselineNote = BaselineChoice.note(commit, decision.reason)), null, null)
             is BaselineDecision.Accepted -> {
-                val facts = if (BaselinePrecedence.suppliesMarker(hasMarker, true)) {
+                val facts = if (BaselinePrecedence.suppliesMarker(hasMarker)) {
                     own.copy(history = RunRecord(decision.snapshot.toolchain.takeIf { it.isNotEmpty() }))
                 } else {
                     own
                 }
-                if (BaselinePrecedence.suppliesSnapshot(localUsable, true)) {
+                if (BaselinePrecedence.suppliesSnapshot(localUsable)) {
                     BaselineLookup(facts, decision.snapshot to commit.take(SHORT_COMMIT), decision.ref)
                 } else {
                     BaselineLookup(facts, null, null)

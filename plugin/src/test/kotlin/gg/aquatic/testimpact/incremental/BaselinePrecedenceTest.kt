@@ -17,23 +17,21 @@ class BaselinePrecedenceTest {
     fun `an accepted baseline supplies only what the checkout lacks`() {
         for (marker in listOf(true, false)) {
             for (usable in listOf(true, false)) {
-                assertTrue(BaselinePrecedence.suppliesMarker(marker, accepted = true) == !marker, "marker=$marker")
-                assertTrue(BaselinePrecedence.suppliesSnapshot(usable, accepted = true) == !usable, "usable=$usable")
-                assertFalse(BaselinePrecedence.suppliesMarker(marker, accepted = false))
-                assertFalse(BaselinePrecedence.suppliesSnapshot(usable, accepted = false))
+                assertTrue(BaselinePrecedence.suppliesMarker(marker) == !marker, "marker=$marker")
+                assertTrue(BaselinePrecedence.suppliesSnapshot(usable) == !usable, "usable=$usable")
             }
         }
     }
 
     @Test
     fun `a usable local snapshot keeps its place whatever the baseline holds`() {
-        assertFalse(BaselinePrecedence.suppliesSnapshot(localUsable = true, accepted = true))
-        assertTrue(BaselinePrecedence.suppliesSnapshot(localUsable = false, accepted = true))
+        assertFalse(BaselinePrecedence.suppliesSnapshot(localUsable = true))
+        assertTrue(BaselinePrecedence.suppliesSnapshot(localUsable = false))
     }
 
     @Test
     fun `a local marker keeps its place whatever the baseline holds`() {
-        assertFalse(BaselinePrecedence.suppliesMarker(hasMarker = true, accepted = true))
-        assertTrue(BaselinePrecedence.suppliesMarker(hasMarker = false, accepted = true))
+        assertFalse(BaselinePrecedence.suppliesMarker(hasMarker = true))
+        assertTrue(BaselinePrecedence.suppliesMarker(hasMarker = false))
     }
 }
