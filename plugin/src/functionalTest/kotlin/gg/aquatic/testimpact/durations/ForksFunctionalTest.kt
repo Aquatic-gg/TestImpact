@@ -244,10 +244,13 @@ class ForksFunctionalTest {
         val recorded = DurationFile.read(durations) as DurationRead.Known
         val red = recorded.entries.getValue("app.RedD")
 
+        assertEquals(DurationResult.RED, red.result)
         assertEquals(1, red.forks)
         assertEquals(0, red.forkedRedRun)
         assertTrue(ForkSafety.notForkSafe(recorded).isEmpty())
         val third = runner(*args).buildAndFail()
+        // only the three green classes record a worker id; forkEvery = 1 gives each its own JVM
+        assertEquals(3, workerIds().size, third.output)
         assertFalse(third.output.contains("(recheck)"))
         assertFalse(third.output.contains("(not-fork-safe)"))
     }
