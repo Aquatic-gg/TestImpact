@@ -44,9 +44,7 @@ internal class OrderClasses(
         }
         try {
             val path = orderFile.get().asFile.toPath()
-            AtomicFile.write(path, RunOrder.order(known.entries.keys.sorted(), read, longestFirst).joinToString("
-", postfix = "
-"))
+            AtomicFile.write(path, RunOrder.order(known.entries.keys.sorted(), read, longestFirst).joinToString("\n", postfix = "\n"))
             val jar = ordererJar.get().asFile
             check(jar.isFile) { "the orderer jar ${jar.name} is missing" }
             check(test.classpath.files.any { it.name == jar.name }) { "the orderer jar is not on the test classpath" }
