@@ -86,6 +86,15 @@ internal object ReportJson {
         "notCacheable" to cache.notCacheable.map { linkedMapOf("reason" to it.key, "count" to it.value) },
         "blocked" to cache.blocked,
         "misses" to cache.misses,
+        "tainting" to cache.tainting.map {
+            linkedMapOf(
+                "class" to it.className,
+                "reason" to it.reason,
+                "groups" to it.groups,
+                "apis" to it.apis,
+                "classes" to it.classes,
+            )
+        },
     )
 
     private fun incremental(incremental: ImpactReport.Incremental) = linkedMapOf(

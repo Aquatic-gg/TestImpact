@@ -21,6 +21,7 @@ public class TestImpactPlugin @Inject constructor(
         extension.mode.convention("auto")
         extension.incremental.convention(false)
         extension.resultCache.convention(false)
+        extension.resultCacheTrust.convention(emptySet())
         extension.wideChangePercent.convention(60)
         extension.wideChangeMinClasses.convention(12)
         val sharedServices = target.gradle.sharedServices

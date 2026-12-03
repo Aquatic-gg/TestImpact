@@ -8,6 +8,7 @@ import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.TaskSelection
 import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.ResultStore
+import gg.aquatic.testimpact.results.Taint
 import java.util.EnumMap
 import java.util.TreeMap
 
@@ -20,6 +21,11 @@ import java.util.TreeMap
  * `auto`, any red memory of the task (a failure not yet cleared by a green full run), classes the graph could not
  * read, and a store that cannot be reached. A class is reused when it has a key, no red mark and a green entry that
  * [MIN_RUNS] builds recorded.
+ *
+ * Only classes that run green under one key add to that entry, so counts grow in builds that run the class: a full
+ * run of a cacheable rule (first run, build logic, wide change, dependency or toolchain change) runs every class, and
+ * a selection runs the classes the diff reaches, build after build while the diff stays the same. A build whose
+ * decision is empty ran nothing: it reuses and records nothing, and it leaves every count where it was.
  */
 internal object ResultCacheLookup {
     /** Distinct builds that must have passed a key before a class is left out. */
@@ -47,6 +53,7 @@ internal object ResultCacheLookup {
             val topLevel: List<String>,
             val keyOf: (String) -> String?,
             val refusalOf: (String) -> KeyRefusal?,
+            val taintsOf: (String) -> List<Taint> = { emptyList() },
         ) : Keys
     }
 
@@ -79,13 +86,17 @@ internal object ResultCacheLookup {
         val reused = ArrayList<CachedEntry>()
         val running = TreeMap<String, String>()
         val notCacheable = EnumMap<KeyRefusal, Int>(KeyRefusal::class.java)
+        val taints = HashMap<Taint, Int>()
         var blocked = 0
         var misses = 0
         for (name in wanted) {
             val why = available.refusalOf(name)
             val key = if (why == null) available.keyOf(name) else null
             when {
-                key == null -> notCacheable.merge(why ?: KeyRefusal.NO_CONTENT_KEY, 1, Int::plus)
+                key == null -> {
+                    notCacheable.merge(why ?: KeyRefusal.NO_CONTENT_KEY, 1, Int::plus)
+                    for (taint in available.taintsOf(name)) taints.merge(taint, 1, Int::plus)
+                }
                 store.isRed(name) -> {
                     blocked++
                     running[name] = key
@@ -101,7 +112,10 @@ internal object ResultCacheLookup {
                 }
             }
         }
-        val outcome = ResultCacheOutcome(reused.size, null, notCacheable.toMap(), blocked, misses)
+        val tainting = taints.map { Tainting(it.key, it.value) }
+            .sortedWith(compareBy({ -it.classes }, { it.taint.source }, { it.taint.reason }))
+            .take(ResultCacheOutcome.MAX_TAINTING)
+        val outcome = ResultCacheOutcome(reused.size, null, notCacheable.toMap(), blocked, misses, tainting)
         if (reused.isEmpty()) return Result(decision, outcome, running)
         return Result(without(decision, available, reused), outcome, running)
     }

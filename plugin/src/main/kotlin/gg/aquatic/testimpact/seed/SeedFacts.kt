@@ -15,8 +15,10 @@ package gg.aquatic.testimpact.seed
  *   that hold a text break (a message, a list, a glued `key=path`, JSON, a pattern), concatenation recipes read with
  *   `*` for each computed part, and annotation values (a constant no entry refers to); like [words] they only tell
  *   that a resource may be named, their class is never a holder through them.
- * - [nondeterministic]: the class calls the clock, a random source, the network or a container runtime, so one
- *   green result says nothing about the next run.
+ * - [nondeterministic]: the groups (`NondeterministicApis` bits) of what the class reads outside its inputs: a
+ *   duration, the clock, an unseeded random source, the network or a container runtime; 0 for none. A seeded random
+ *   source built next to a duration or clock read counts as random, because the seed may come from the clock.
+ * - [nondeterministicCalls]: the first call of each group in [nondeterministic], sorted by group, for diagnostics.
  */
 internal data class SeedFacts(
     val name: String,
@@ -26,5 +28,6 @@ internal data class SeedFacts(
     val provides: List<ServiceProvision>,
     val words: List<String> = emptyList(),
     val mentions: List<String> = emptyList(),
-    val nondeterministic: Boolean = false,
+    val nondeterministic: Int = 0,
+    val nondeterministicCalls: List<NondeterministicCall> = emptyList(),
 )

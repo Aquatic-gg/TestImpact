@@ -10,6 +10,8 @@ import gg.aquatic.testimpact.results.KeyRefusal
  * @property notCacheable classes that always run, by the reason they have no key.
  * @property blocked classes that run because they failed lately (a red mark).
  * @property misses classes that have a key but no entry that passed often enough.
+ * @property tainting the classes that keep the most classes from having a key, at most [MAX_TAINTING], the largest
+ * count first and then by name.
  */
 internal data class ResultCacheOutcome(
     val reused: Int,
@@ -17,4 +19,9 @@ internal data class ResultCacheOutcome(
     val notCacheable: Map<KeyRefusal, Int> = emptyMap(),
     val blocked: Int = 0,
     val misses: Int = 0,
-)
+    val tainting: List<Tainting> = emptyList(),
+) {
+    companion object {
+        const val MAX_TAINTING: Int = 5
+    }
+}

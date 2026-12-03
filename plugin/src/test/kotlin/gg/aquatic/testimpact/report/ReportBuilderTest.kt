@@ -15,11 +15,15 @@ import gg.aquatic.testimpact.gradle.internal.SelectionDecision
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionSettings
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
+import gg.aquatic.testimpact.gradle.internal.Tainting
 import gg.aquatic.testimpact.graph.Edge
 import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.results.KeyRefusal
+import gg.aquatic.testimpact.results.Taint
+import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedKind
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.select.ReachPath
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.SelectedTest
@@ -114,6 +118,29 @@ class ReportBuilderTest {
         )
         assertEquals(ImpactReport.ResultCache("refused", "mode is not auto", emptyList(), emptyMap(), 0, 0), b.resultCache)
         assertNull(c.resultCache)
+    }
+
+    @Test
+    fun `the taints of a task reach the report with their groups and first apis`() {
+        val taint = Taint(
+            "p.Clocked", KeyRefusal.NONDETERMINISTIC,
+            listOf(NondeterministicCall(NondeterministicApis.CLOCK, "java.lang.System.currentTimeMillis")),
+        )
+        val outcome = ResultCacheOutcome(0, null, mapOf(KeyRefusal.NONDETERMINISTIC to 4), tainting = listOf(Tainting(taint, 4)))
+
+        val report = ReportFixtures.report(
+            listOf(ReportFixtures.known(":a:test", emptyList())),
+            resultCache = mapOf(":a:test" to outcome),
+        )
+
+        assertEquals(
+            listOf(
+                ImpactReport.Tainting(
+                    "p.Clocked", "nondeterministic", listOf("clock"), listOf("java.lang.System.currentTimeMillis"), 4,
+                ),
+            ),
+            report.tasks.single().resultCache?.tainting,
+        )
     }
 
     @Test

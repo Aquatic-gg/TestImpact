@@ -43,6 +43,7 @@ internal object ResultCacheFixture {
         clock: Boolean = false,
         incremental: Boolean = false,
         resultCache: Boolean = true,
+        production: String? = null,
     ) {
         val libraryPath = library.toString().replace('\\', '/')
         val settings = buildString {
@@ -66,7 +67,16 @@ internal object ResultCacheFixture {
         if (clock) {
             ImpactFixture.file(root, "src/test/java/app/ClockTest.java", ImpactFixture.test("ClockTest", "System.currentTimeMillis();"))
         }
+        if (production != null) {
+            ImpactFixture.file(
+                root, "src/main/java/app/Stamp.java",
+                "package app;\n\npublic class Stamp {\n    public long stamp() { return $production; }\n}\n",
+            )
+            ImpactFixture.file(root, "src/test/java/app/StampTest.java", ImpactFixture.test("StampTest", "new Stamp().stamp();"))
+        }
     }
+
+    const val STAMP_TEST = "app.StampTest"
 
     /** A repository whose root commit no other fixture shares. */
     fun commit(root: Path) {

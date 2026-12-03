@@ -29,10 +29,65 @@ class ResultCacheFunctionalTest {
         clock: Boolean = false,
         incremental: Boolean = false,
         resultCache: Boolean = true,
+        production: String? = null,
     ) {
         ResultCacheFixture.library(library, 1)
-        ResultCacheFixture.project(projectDir, library, jvmArg, exclude, clock, incremental, resultCache)
+        ResultCacheFixture.project(projectDir, library, jvmArg, exclude, clock, incremental, resultCache, production)
         ResultCacheFixture.commit(projectDir)
+    }
+
+    private val trustClock = "-PtestImpact.resultCacheTrust=clock"
+
+    private fun everything() = ResultCacheFixture.all + ResultCacheFixture.STAMP_TEST
+
+    private fun greenWith(times: Int, expected: Set<String>, vararg args: String) = repeat(times) { round ->
+        val result = ResultCacheFixture.run(projectDir, *args)
+        assertEquals(expected, ResultCacheFixture.ran(projectDir), "build ${round + 1}: ${result.output}")
+    }
+
+    @Test
+    fun `a production class that reads the clock keeps its test running and the report names it`() {
+        prepare(production = "System.currentTimeMillis()")
+        greenWith(3, everything())
+
+        ResultCacheFixture.run(projectDir)
+
+        assertEquals(setOf(ResultCacheFixture.STAMP_TEST), ResultCacheFixture.ran(projectDir))
+        val cache = assertNotNull(ResultCacheFixture.reportCache(projectDir))
+        val first = (cache["tainting"] as List<*>).first() as Map<*, *>
+        assertEquals("app.Stamp", first["class"])
+        assertEquals("nondeterministic", first["reason"])
+        assertEquals(listOf("clock"), first["groups"])
+    }
+
+    @Test
+    fun `vouching for the clock lets the test above a production clock read be reused`() {
+        prepare(production = "System.currentTimeMillis()")
+        greenWith(3, everything(), trustClock)
+
+        ResultCacheFixture.run(projectDir, trustClock)
+
+        assertEquals(emptySet(), ResultCacheFixture.ran(projectDir))
+    }
+
+    @Test
+    fun `a production duration read does not keep its test from being reused`() {
+        prepare(production = "System.nanoTime()")
+        greenWith(3, everything())
+
+        ResultCacheFixture.run(projectDir)
+
+        assertEquals(emptySet(), ResultCacheFixture.ran(projectDir))
+    }
+
+    @Test
+    fun `withdrawing the trust between builds with the configuration cache makes the class run again`() {
+        prepare(production = "System.currentTimeMillis()")
+        greenWith(3, everything(), trustClock)
+
+        ResultCacheFixture.run(projectDir)
+
+        assertEquals(setOf(ResultCacheFixture.STAMP_TEST), ResultCacheFixture.ran(projectDir))
     }
 
     /** Rewrites the build with other inputs; the working tree then differs from the commit only in those. */

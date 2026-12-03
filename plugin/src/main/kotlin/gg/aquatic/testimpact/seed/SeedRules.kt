@@ -66,7 +66,7 @@ internal class SeedRules private constructor(
                 segment.all { Character.isJavaIdentifierPart(it) && it != '\u0000' }
         }
 
-        private fun isPattern(entry: String): Boolean =
+        internal fun isPattern(entry: String): Boolean =
             entry.all { it == '_' || it == '$' || it == '.' || it == '*' || it.isLetterOrDigit() }
 
         private fun shown(entry: String): String {

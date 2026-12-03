@@ -16,14 +16,33 @@ import java.util.Arrays
  * of its members (name and content key, sorted) and the keys of the components it points to (sorted), a Merkle hash:
  * every member of a cycle shares one key, and an edit anywhere below changes every key above it.
  *
- * A class whose closure holds a nondeterministic or dynamic class, or a class without a content key, has no key and
- * a [KeyRefusal] instead.
+ * A class whose closure holds a nondeterministic (as the [NondeterminismPolicy] sees it) or dynamic class, or a class
+ * without a content key, has no key and a [KeyRefusal] instead. Each component also keeps one witness per reason: the
+ * smallest class name that carries the reason itself, else the smallest witness of the components below, so a refusal
+ * can name a class to look at. It is one sample: fixing it can reveal the next.
  */
 internal class ClosureKeys private constructor(
+    private val names: List<String>,
     private val component: Map<String, Int>,
     private val hashes: List<ContentKey>,
     private val flags: IntArray,
+    private val nondeterministicWitness: IntArray,
+    private val dynamicWitness: IntArray,
 ) {
+    /**
+     * The class that makes [name] refuse for [reason] ([KeyRefusal.NONDETERMINISTIC] or [KeyRefusal.DYNAMIC]), or
+     * null when [name] has no such reason.
+     */
+    fun witness(name: String, reason: KeyRefusal): String? {
+        val id = component[name] ?: return null
+        val index = when (reason) {
+            KeyRefusal.NONDETERMINISTIC -> nondeterministicWitness[id]
+            KeyRefusal.DYNAMIC -> dynamicWitness[id]
+            KeyRefusal.NO_CONTENT_KEY -> -1
+        }
+        return if (index < 0) null else names[index]
+    }
+
     /** The key of [name], or null when it has a [refusal] or was not part of the graph. */
     fun key(name: String): ContentKey? {
         val id = component[name] ?: return null
@@ -66,7 +85,12 @@ internal class ClosureKeys private constructor(
         private const val NO_CONTENT = 4
         private const val DOMAIN = "testimpact-closure 1"
 
-        fun of(graph: DependencyGraph, seeds: SeedGraph, contents: Map<String, ContentKey>): ClosureKeys {
+        fun of(
+            graph: DependencyGraph,
+            seeds: SeedGraph,
+            contents: Map<String, ContentKey>,
+            policy: NondeterminismPolicy = NondeterminismPolicy.NONE,
+        ): ClosureKeys {
             val names = graph.classes
             val count = names.size
             val index = HashMap<String, Int>(count * 2)
@@ -75,7 +99,7 @@ internal class ClosureKeys private constructor(
             val own = IntArray(count) { i ->
                 val name = names[i]
                 var bits = 0
-                if (seeds.isNondeterministic(name)) bits = bits or NONDETERMINISTIC
+                if (policy.refuses(name, seeds.nondeterministicGroups(name))) bits = bits or NONDETERMINISTIC
                 if (seeds.isDynamic(name)) bits = bits or DYNAMIC
                 if (name !in scanned || name !in contents) bits = bits or NO_CONTENT
                 bits
@@ -122,6 +146,11 @@ internal class ClosureKeys private constructor(
             var counter = 0
             val hashes = ArrayList<ContentKey>()
             val flags = ArrayList<Int>()
+            val nondeterministicWitness = ArrayList<Int>()
+            val dynamicWitness = ArrayList<Int>()
+
+            fun smaller(best: Int, candidate: Int): Int =
+                if (candidate < 0) best else if (best < 0 || names[candidate] < names[best]) candidate else best
 
             fun enter(v: Int) {
                 order[v] = counter
@@ -149,19 +178,29 @@ internal class ClosureKeys private constructor(
                 }
                 members.sort()
                 var bits = 0
+                var ownNondeterministic = -1
+                var ownDynamic = -1
+                var belowNondeterministic = -1
+                var belowDynamic = -1
                 val children = IntBuffer()
                 for (m in members) {
                     bits = bits or own[m]
+                    if (own[m] and NONDETERMINISTIC != 0) ownNondeterministic = smaller(ownNondeterministic, m)
+                    if (own[m] and DYNAMIC != 0) ownDynamic = smaller(ownDynamic, m)
                     for (w in adjacency[m]) {
                         val c = component[w]
                         if (c != id) {
                             children.add(c)
                             bits = bits or flags[c]
+                            belowNondeterministic = smaller(belowNondeterministic, nondeterministicWitness[c])
+                            belowDynamic = smaller(belowDynamic, dynamicWitness[c])
                         }
                     }
                 }
                 hashes.add(hashOf(names, members, contents, children.distinctSorted().map { hashes[it] }))
                 flags.add(bits)
+                nondeterministicWitness.add(if (ownNondeterministic >= 0) ownNondeterministic else belowNondeterministic)
+                dynamicWitness.add(if (ownDynamic >= 0) ownDynamic else belowDynamic)
             }
 
             for (start in 0 until count) {
@@ -185,7 +224,14 @@ internal class ClosureKeys private constructor(
                     }
                 }
             }
-            return ClosureKeys(names.indices.associateBy({ names[it] }, { component[it] }), hashes, flags.toIntArray())
+            return ClosureKeys(
+                names,
+                names.indices.associateBy({ names[it] }, { component[it] }),
+                hashes,
+                flags.toIntArray(),
+                nondeterministicWitness.toIntArray(),
+                dynamicWitness.toIntArray(),
+            )
         }
 
         private fun hashOf(

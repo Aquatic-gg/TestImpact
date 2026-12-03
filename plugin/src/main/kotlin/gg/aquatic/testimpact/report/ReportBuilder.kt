@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.select.SelectedTest
 import gg.aquatic.testimpact.select.Selection
@@ -162,6 +163,15 @@ internal object ReportBuilder {
             notCacheable = outcome.notCacheable.entries.sortedBy { it.key.name }.associate { it.key.name.lowercase() to it.value },
             blocked = outcome.blocked,
             misses = outcome.misses,
+            tainting = outcome.tainting.map { found ->
+                ImpactReport.Tainting(
+                    className = found.taint.source,
+                    reason = found.taint.reason.name.lowercase(),
+                    groups = found.taint.calls.map { NondeterministicApis.names(it.group).first() },
+                    apis = found.taint.calls.map { it.api },
+                    classes = found.classes,
+                )
+            },
         )
 
     private fun incremental(outcome: IncrementalOutcome, scrubber: PathScrubber) = ImpactReport.Incremental(

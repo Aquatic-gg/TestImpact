@@ -56,6 +56,19 @@ class TestImpactExtensionTest {
     }
 
     @Test
+    fun `resultCacheTrust is empty by default and resolved by the wiring`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertTrue(extension.resultCacheTrust.get().isEmpty())
+        assertEquals(emptyList(), TestTaskWiring.resultCacheTrust(project, extension))
+        extension.resultCacheTrust.addAll("random", "clock")
+
+        assertEquals(listOf("clock", "random"), TestTaskWiring.resultCacheTrust(project, extension))
+    }
+
+    @Test
     fun `values set on the properties are read back`() {
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("gg.aquatic.testimpact")

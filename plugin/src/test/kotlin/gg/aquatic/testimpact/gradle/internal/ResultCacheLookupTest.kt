@@ -9,6 +9,7 @@ import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.TaskSelection
 import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.ResultStore
+import gg.aquatic.testimpact.results.Taint
 import gg.aquatic.testimpact.select.SelectReason
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -119,6 +120,47 @@ class ResultCacheLookupTest {
 
         assertEquals(ResultCacheOutcome(0, blocked = 1), result.outcome)
         assertEquals(listOf("a.ATest"), result.decision.selected.map { it.className })
+    }
+
+    @Test
+    fun `the taints of refused classes are counted and the top five listed by count, source and reason`() {
+        val names = (1..8).map { "a.T${it}Test" }
+        val refused = names.associateWith { KeyRefusal.NONDETERMINISTIC }
+        val taintsOf: (String) -> List<Taint> = { name ->
+            val index = name.removePrefix("a.T").removeSuffix("Test").toInt()
+            when {
+                index <= 3 -> listOf(Taint("p.Zed", KeyRefusal.NONDETERMINISTIC))
+                index <= 5 -> listOf(Taint("p.Alpha", KeyRefusal.NONDETERMINISTIC), Taint("p.Alpha", KeyRefusal.DYNAMIC))
+                else -> listOf(Taint("p.Solo$index", KeyRefusal.NONDETERMINISTIC))
+            }
+        }
+        val available = ResultCacheLookup.Keys.Available(names, names, { null }, refused::get, taintsOf)
+
+        val result = apply(selected(*names.toTypedArray()), available)
+
+        assertEquals(
+            listOf(
+                Tainting(Taint("p.Zed", KeyRefusal.NONDETERMINISTIC), 3),
+                Tainting(Taint("p.Alpha", KeyRefusal.NONDETERMINISTIC), 2),
+                Tainting(Taint("p.Alpha", KeyRefusal.DYNAMIC), 2),
+                Tainting(Taint("p.Solo6", KeyRefusal.NONDETERMINISTIC), 1),
+                Tainting(Taint("p.Solo7", KeyRefusal.NONDETERMINISTIC), 1),
+            ),
+            result.outcome.tainting,
+        )
+    }
+
+    @Test
+    fun `an empty decision reuses and records nothing and leaves the store alone`() {
+        passed("a.ATest", builds = 3)
+        val decision = selected().copy(outcome = TaskOutcome.EMPTY)
+
+        val result = apply(decision, keys(listOf("a.ATest")))
+
+        assertEquals(ResultCacheOutcome(0, "no class is selected"), result.outcome)
+        assertTrue(result.keys.isEmpty())
+        assertSame(decision, result.decision)
+        assertEquals(3, store("later").green(key("a.ATest"))?.runs)
     }
 
     @Test

@@ -73,6 +73,11 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
     @get:Optional
     abstract val resultCache: Property<Boolean>
 
+    /** The validated `resultCacheTrust` entries; not part of any key, but a change of it changes the decision. */
+    @get:Input
+    @get:Optional
+    abstract val resultCacheTrust: ListProperty<String>
+
     /** The `allJvmArgs` of the Test task. */
     @get:Input
     @get:Optional
@@ -115,7 +120,12 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
             isResultCache,
         )
         val request = if (isResultCache) {
-            ResultCacheRequest(jvmArgs.getOrElse(emptyList()), environment.getOrElse(emptyMap()), workingDir.getOrElse(""))
+            ResultCacheRequest(
+                jvmArgs.getOrElse(emptyList()),
+                environment.getOrElse(emptyMap()),
+                workingDir.getOrElse(""),
+                resultCacheTrust.getOrElse(emptyList()),
+            )
         } else {
             null
         }

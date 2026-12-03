@@ -3,9 +3,11 @@ package gg.aquatic.testimpact.results
 import gg.aquatic.testimpact.cache.ContentKey
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.DependencyGraph
+import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.SeedGraph
 import gg.aquatic.testimpact.seed.SeedRules
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,12 +34,20 @@ class ClosureKeysTest {
         typeAliasScope = null,
     )
 
-    private fun seed(name: String, literals: List<String> = emptyList(), dynamic: Boolean = false, nondeterministic: Boolean = false) =
-        SeedFacts(name, literals, dynamic, false, emptyList(), nondeterministic = nondeterministic)
+    private val clock = NondeterministicApis.CLOCK
+
+    private fun seed(name: String, literals: List<String> = emptyList(), dynamic: Boolean = false, nondeterministic: Int = 0) =
+        SeedFacts(
+            name, literals, dynamic, false, emptyList(),
+            nondeterministic = nondeterministic,
+            nondeterministicCalls = NondeterministicApis.names(nondeterministic).map {
+                NondeterministicCall(NondeterministicApis.bitOf(it), "x.$it")
+            },
+        )
 
     private class Project(val classes: List<ClassFacts>, val seeds: List<SeedFacts>, val contents: Map<String, ContentKey>) {
-        fun keys(rules: SeedRules = SeedRules.NONE): ClosureKeys =
-            ClosureKeys.of(DependencyGraph.of(classes), SeedGraph.of(seeds, emptyList(), rules), contents)
+        fun keys(rules: SeedRules = SeedRules.NONE, policy: NondeterminismPolicy = NondeterminismPolicy.NONE): ClosureKeys =
+            ClosureKeys.of(DependencyGraph.of(classes), SeedGraph.of(seeds, emptyList(), rules), contents, policy)
     }
 
     private fun project(
@@ -117,7 +127,7 @@ class ClosureKeysTest {
 
     @Test
     fun `a nondeterministic class refuses itself and every class above it`() {
-        val seeds = listOf(seed("p.A"), seed("p.B", nondeterministic = true), seed("p.C"), seed("p.D"))
+        val seeds = listOf(seed("p.A"), seed("p.B", nondeterministic = clock), seed("p.C"), seed("p.D"))
         val keys = project(chain, seeds).keys()
 
         assertNull(keys.key("p.A"))
@@ -156,10 +166,90 @@ class ClosureKeysTest {
 
     @Test
     fun `a nondeterministic class has a more specific reason than a missing key`() {
-        val seeds = listOf(seed("p.A", nondeterministic = true), seed("p.B"), seed("p.C"), seed("p.D"))
+        val seeds = listOf(seed("p.A", nondeterministic = clock), seed("p.B"), seed("p.C"), seed("p.D"))
         val keys = project(chain, seeds, missing = setOf("p.C")).keys()
 
         assertEquals(KeyRefusal.NONDETERMINISTIC, keys.refusal("p.A"))
+    }
+
+    @Test
+    fun `a duration read outside the test roots leaves the classes above it keyed`() {
+        val seeds = listOf(seed("p.A"), seed("p.B", nondeterministic = NondeterministicApis.DURATION), seed("p.C"), seed("p.D"))
+        val keys = project(chain, seeds).keys(policy = NondeterminismPolicy(setOf("p.A")))
+
+        assertNotNull(keys.key("p.A"))
+        assertNotNull(keys.key("p.B"))
+        assertNull(keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `a duration read inside the test roots refuses`() {
+        val seeds = listOf(seed("p.A"), seed("p.B", nondeterministic = NondeterministicApis.DURATION), seed("p.C"), seed("p.D"))
+        val keys = project(chain, seeds).keys(policy = NondeterminismPolicy(setOf("p.A", "p.B")))
+
+        assertNull(keys.key("p.A"))
+        assertEquals("p.B", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `a clock read outside the test roots refuses and names its class as the witness`() {
+        val seeds = listOf(seed("p.A"), seed("p.B"), seed("p.C", nondeterministic = clock), seed("p.D"))
+        val keys = project(chain, seeds).keys(policy = NondeterminismPolicy(setOf("p.A")))
+
+        assertNull(keys.key("p.A"))
+        assertEquals("p.C", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+        assertEquals("p.C", keys.witness("p.C", KeyRefusal.NONDETERMINISTIC))
+        assertNull(keys.witness("p.D", KeyRefusal.NONDETERMINISTIC))
+        assertNull(keys.witness("p.Unknown", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `with two tainting classes the witness is the smallest name`() {
+        val classes = listOf(facts("p.A", "p.Z", "p.M"), facts("p.Z"), facts("p.M"))
+        val seeds = listOf(seed("p.A"), seed("p.Z", nondeterministic = clock), seed("p.M", nondeterministic = clock))
+        val keys = project(classes, seeds).keys()
+
+        assertEquals("p.M", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `a witness below the class beats none and a nearer one is not preferred over a smaller name`() {
+        val classes = listOf(facts("p.A", "p.B", "p.Y"), facts("p.B", "p.C"), facts("p.C"), facts("p.Y"))
+        val seeds = listOf(seed("p.A"), seed("p.B"), seed("p.C", nondeterministic = clock), seed("p.Y", nondeterministic = clock))
+        val keys = project(classes, seeds).keys()
+
+        assertEquals("p.C", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+        assertEquals("p.C", keys.witness("p.B", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `a trusted pattern keeps a clock class and everything above it keyed`() {
+        val seeds = listOf(seed("p.A"), seed("p.B"), seed("p.C", nondeterministic = clock), seed("p.D"))
+        val policy = NondeterminismPolicy(setOf("p.A"), listOf("C"))
+        val keys = project(chain, seeds).keys(policy = policy)
+
+        assertNotNull(keys.key("p.A"))
+        assertNull(keys.refusal("p.A"))
+    }
+
+    @Test
+    fun `a trusted pattern never reaches a test class`() {
+        val seeds = listOf(seed("p.A", nondeterministic = clock), seed("p.B"), seed("p.C"), seed("p.D"))
+        val keys = project(chain, seeds).keys(policy = NondeterminismPolicy(setOf("p.A"), listOf("A", "clock", "random")))
+
+        assertNull(keys.key("p.A"))
+        assertEquals("p.A", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `a dynamic taint keeps its own witness next to a nondeterministic one`() {
+        val seeds = listOf(seed("p.A"), seed("p.B", dynamic = true), seed("p.C", nondeterministic = clock), seed("p.D"))
+        val keys = project(chain, seeds).keys()
+
+        assertEquals(KeyRefusal.NONDETERMINISTIC, keys.refusal("p.A"))
+        assertEquals("p.B", keys.witness("p.A", KeyRefusal.DYNAMIC))
+        assertEquals("p.C", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
+        assertNull(keys.witness("p.A", KeyRefusal.NO_CONTENT_KEY))
     }
 
     @Test

@@ -33,6 +33,8 @@ internal object TestTaskWiring {
     private const val INCREMENTAL_ENVIRONMENT = "TEST_IMPACT_INCREMENTAL"
     private const val RESULT_CACHE_PROPERTY = "testImpact.resultCache"
     private const val RESULT_CACHE_ENVIRONMENT = "TEST_IMPACT_RESULT_CACHE"
+    private const val RESULT_CACHE_TRUST_PROPERTY = "testImpact.resultCacheTrust"
+    private const val RESULT_CACHE_TRUST_ENVIRONMENT = "TEST_IMPACT_RESULT_CACHE_TRUST"
     private const val TESTS_OPTION = "--tests"
 
     fun wire(
@@ -47,11 +49,12 @@ internal object TestTaskWiring {
         val userTests = userTests(project)
         val incremental = incremental(project, extension) && mode == TestImpactMode.AUTO
         val resultCache = resultCache(project, extension) && mode == TestImpactMode.AUTO
+        val trust = if (resultCache) resultCacheTrust(project, extension) else emptyList()
         for (name in project.tasks.withType(Test::class.java).names.toList()) {
             try {
                 wireTask(
                     project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental,
-                    resultCache,
+                    resultCache, trust,
                 )
             } catch (e: Exception) {
                 project.logger.warn(
@@ -73,6 +76,7 @@ internal object TestTaskWiring {
         userTests: Boolean,
         incremental: Boolean,
         resultCache: Boolean,
+        trust: List<String>,
     ) {
         val testTask = project.tasks.named(name, Test::class.java)
         val select = project.tasks.register(
@@ -104,6 +108,7 @@ internal object TestTaskWiring {
             }
             if (resultCache) {
                 task.resultCache.set(true)
+                task.resultCacheTrust.set(trust)
                 val providers = project.providers
                 val projectDir = project.projectDir.toPath()
                 task.jvmArgs.set(providers.provider { testTask.get().allJvmArgs })
@@ -212,8 +217,27 @@ internal object TestTaskWiring {
         }
     }
 
+    /**
+     * What the build vouches for in the result cache: the Gradle property, then the environment, then the `testImpact`
+     * block, then nothing.
+     *
+     * @throws InvalidUserDataException naming where an invalid entry came from
+     */
+    internal fun resultCacheTrust(project: Project, extension: TestImpactExtension): List<String> {
+        val providers = project.providers
+        return try {
+            ResultCacheTrustResolution.resolve(
+                providers.gradleProperty(RESULT_CACHE_TRUST_PROPERTY).orNull,
+                providers.environmentVariable(RESULT_CACHE_TRUST_ENVIRONMENT).orNull,
+                extension.resultCacheTrust.getOrElse(emptySet()),
+            )
+        } catch (e: IllegalArgumentException) {
+            throw InvalidUserDataException("testImpact: ${e.message}", e)
+        }
+    }
+
     /** How [test] runs its tests as the result cache keys see it: the same values the selection task gets. */
-    internal fun resultCacheRequest(project: Project, test: Test): Provider<ResultCacheRequest> {
+    internal fun resultCacheRequest(project: Project, test: Test, trust: List<String>): Provider<ResultCacheRequest> {
         val providers = project.providers
         val projectDir = project.projectDir.toPath()
         // The Test task is read inside a callable provider, which the configuration cache evaluates when it stores the
@@ -223,6 +247,7 @@ internal object TestTaskWiring {
                 test.allJvmArgs.toList(),
                 addedEnvironment(test),
                 KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
+                trust,
             )
         }
     }

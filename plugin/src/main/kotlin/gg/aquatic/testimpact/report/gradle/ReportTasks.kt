@@ -48,6 +48,7 @@ internal object ReportTasks {
                 val incremental = TestTaskWiring.incremental(project, extension) && mode == TestImpactMode.AUTO
                 val resultCache = TestTaskWiring.resultCache(project, extension) && mode == TestImpactMode.AUTO
                 if (resultCache) task.resultCache.set(true)
+                val trust = if (resultCache) TestTaskWiring.resultCacheTrust(project, extension) else emptyList()
                 task.mode.set(mode.name)
                 task.userTests.set(TestTaskWiring.userTests(project))
                 if (incremental) task.incremental.set(true)
@@ -58,7 +59,7 @@ internal object ReportTasks {
                     if (incremental || resultCache) {
                         task.filterFingerprints.put(run.taskPath, project.providers.provider { FilterFingerprint.of(test) })
                     }
-                    if (resultCache) task.resultCacheRequests.put(run.taskPath, TestTaskWiring.resultCacheRequest(project, test))
+                    if (resultCache) task.resultCacheRequests.put(run.taskPath, TestTaskWiring.resultCacheRequest(project, test, trust))
                     task.states.put(run.taskPath, EscalationWiring.stateFile(project, test.name))
                     task.runtimeFiles.from(test.testClassesDirs, test.classpath)
                 }

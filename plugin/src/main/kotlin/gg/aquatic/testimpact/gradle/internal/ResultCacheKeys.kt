@@ -7,8 +7,11 @@ import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.results.ClosureKeys
 import gg.aquatic.testimpact.results.DigestWriter
 import gg.aquatic.testimpact.results.KeyInputs
+import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.LibraryDigest
+import gg.aquatic.testimpact.results.NondeterminismPolicy
 import gg.aquatic.testimpact.results.ResourceDigest
+import gg.aquatic.testimpact.results.Taint
 import gg.aquatic.testimpact.seed.SeedGraph
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedRules
@@ -65,7 +68,9 @@ internal object ResultCacheKeys {
 
         val readable = (tests.graph.classes.mapNotNull(tests.graph::facts) + others.graph.classes.mapNotNull(others.graph::facts))
         val merged = DependencyGraph.of(readable)
-        val closure = ClosureKeys.of(merged, SeedGraph.of(scanned.inputs, rules), contents(tests, others))
+        val seedGraph = SeedGraph.of(scanned.inputs, rules)
+        val policy = NondeterminismPolicy(tests.graph.classes.toHashSet(), request.trust)
+        val closure = ClosureKeys.of(merged, seedGraph, contents(tests, others), policy)
         val globals = globalDigest(input, merged, closure)
             ?: return ResultCacheLookup.Keys.Unavailable("a class that acts on every test cannot be keyed")
         val inputs = KeyInputs(
@@ -90,7 +95,19 @@ internal object ResultCacheKeys {
             topLevel,
             { name -> closure.key(name)?.let(inputs::keyFor) },
             closure::refusal,
+            { name -> taints(name, closure, seedGraph, policy) },
         )
+    }
+
+    /** The classes that keep [name] from having a key, one per reason, with the calls the policy refuses. */
+    private fun taints(name: String, closure: ClosureKeys, seeds: SeedGraph, policy: NondeterminismPolicy): List<Taint> {
+        val found = ArrayList<Taint>(2)
+        closure.witness(name, KeyRefusal.NONDETERMINISTIC)?.let { source ->
+            val refused = policy.refused(source, seeds.nondeterministicGroups(source))
+            found.add(Taint(source, KeyRefusal.NONDETERMINISTIC, seeds.nondeterministicCalls(source).filter { it.group and refused != 0 }))
+        }
+        closure.witness(name, KeyRefusal.DYNAMIC)?.let { found.add(Taint(it, KeyRefusal.DYNAMIC)) }
+        return found
     }
 
     /**

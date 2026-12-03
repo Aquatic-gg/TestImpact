@@ -15,6 +15,7 @@ import gg.aquatic.testimpact.select.SelectionUnknownReason
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReportTextTest {
@@ -224,6 +225,28 @@ class ReportTextTest {
         assertEquals(20, lines.count { it.startsWith("    reused a.T") })
         assertTrue("    and 2 more" in lines)
         assertEquals(1, lines.count { it.startsWith("  result cache:") })
+    }
+
+    @Test
+    fun `the tainting line names the class, its groups and apis, the count and the trust hint`() {
+        val cache = ImpactReport.ResultCache(
+            "none", null, emptyList(), mapOf("nondeterministic" to 3), 0, 0,
+            listOf(
+                ImpactReport.Tainting("p.Clocked", "nondeterministic", listOf("clock", "random"), listOf("a.B.now", "c.D.next"), 3),
+                ImpactReport.Tainting("p.Reflect", "dynamic", emptyList(), emptyList(), 1),
+            ),
+        )
+
+        assertEquals(
+            "tainted by: p.Clocked (clock: a.B.now; random: c.D.next) 3, p.Reflect (dynamic) 1; " +
+                "vouch for a class with resultCacheTrust if its result never depends on it",
+            ReportText.taintingLine(cache),
+        )
+    }
+
+    @Test
+    fun `no taints no tainting line`() {
+        assertNull(ReportText.taintingLine(ImpactReport.ResultCache("none", null, emptyList(), emptyMap(), 0, 0)))
     }
 
     @Test
