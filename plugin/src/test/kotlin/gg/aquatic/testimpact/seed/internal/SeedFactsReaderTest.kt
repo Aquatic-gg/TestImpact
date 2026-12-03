@@ -7,6 +7,24 @@ import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
 import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConcatForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantAndMemberReflection
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantLoadClass
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantLoaderForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantLookupFindClass
+import gg.aquatic.testimpact.seed.lookupfixture.DefiningClassLoader
+import gg.aquatic.testimpact.seed.lookupfixture.DefiningLookup
+import gg.aquatic.testimpact.seed.lookupfixture.LoopedForName
+import gg.aquatic.testimpact.seed.lookupfixture.MemberReflection
+import gg.aquatic.testimpact.seed.lookupfixture.MethodRefForName
+import gg.aquatic.testimpact.seed.lookupfixture.ServiceLoaderComputed
+import gg.aquatic.testimpact.seed.lookupfixture.ServiceLoaderConstant
+import gg.aquatic.testimpact.seed.lookupfixture.ServiceLoaderPassedIn
+import gg.aquatic.testimpact.seed.lookupfixture.ServiceLoaderWithLoader
+import gg.aquatic.testimpact.seed.lookupfixture.StoredForName
+import gg.aquatic.testimpact.seed.lookupfixture.TernaryForName
 import gg.aquatic.testimpact.seed.fixture.random.RandomDefaultArgument
 import gg.aquatic.testimpact.seed.fixture.random.RandomListHelper
 import gg.aquatic.testimpact.seed.fixture.random.RandomShuffle
@@ -423,6 +441,71 @@ class SeedFactsReaderTest {
     @Test
     fun `a seeded Random only is not random`() {
         assertEquals(0, compiled(SeededRandom::class.java).nondeterministic)
+    }
+
+    private fun assertConfined(type: Class<*>) {
+        val facts = compiled(type)
+        assertTrue(facts.dynamic, "${type.simpleName} stays dynamic for selection")
+        assertFalse(facts.cacheDynamic, "${type.simpleName} is confined for the result cache")
+    }
+
+    private fun assertDynamicForCache(type: Class<*>) {
+        val facts = compiled(type)
+        assertTrue(facts.dynamic, "${type.simpleName} is dynamic for selection")
+        assertTrue(facts.cacheDynamic, "${type.simpleName} is dynamic for the result cache")
+    }
+
+    @Test
+    fun `a class whose lookups by name take a constant name is confined for the result cache only`() {
+        assertConfined(ConstantForName::class.java)
+        assertConfined(ConstantLoaderForName::class.java)
+        assertConfined(ConstantLoadClass::class.java)
+        assertConfined(ConstantLookupFindClass::class.java)
+    }
+
+    @Test
+    fun `a computed, concatenated, stored or branched name is not confined`() {
+        assertDynamicForCache(ComputedForName::class.java)
+        assertDynamicForCache(ConcatForName::class.java)
+        assertDynamicForCache(TernaryForName::class.java)
+        assertDynamicForCache(StoredForName::class.java)
+        assertDynamicForCache(LoopedForName::class.java)
+    }
+
+    @Test
+    fun `a method reference to a lookup by name is not confined`() {
+        assertDynamicForCache(MethodRefForName::class.java)
+    }
+
+    @Test
+    fun `a service loader of a class literal is confined, one of a computed type or passed in is not`() {
+        assertConfined(ServiceLoaderConstant::class.java)
+        assertConfined(ServiceLoaderWithLoader::class.java)
+        assertDynamicForCache(ServiceLoaderComputed::class.java)
+        assertDynamicForCache(ServiceLoaderPassedIn::class.java)
+    }
+
+    @Test
+    fun `member reflection and defining a class stay dynamic for the result cache`() {
+        assertDynamicForCache(MemberReflection::class.java)
+        assertDynamicForCache(ConstantAndMemberReflection::class.java)
+        assertDynamicForCache(DefiningClassLoader::class.java)
+        assertDynamicForCache(DefiningLookup::class.java)
+    }
+
+    @Test
+    fun `a class without dynamic calls is not dynamic for the result cache`() {
+        val facts = compiled(SeededRandom::class.java)
+
+        assertFalse(facts.dynamic)
+        assertFalse(facts.cacheDynamic)
+    }
+
+    @Test
+    fun `a lookup by name in a class without code to prove it is read without failing`() {
+        val facts = SeedFactsReader.read(classCalling(method("java/lang/Class", "forName")))
+
+        assertTrue(facts.dynamic)
     }
 
     @Test

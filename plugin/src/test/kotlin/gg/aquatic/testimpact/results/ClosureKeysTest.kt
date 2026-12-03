@@ -46,9 +46,16 @@ class ClosureKeysTest {
 
     private val clock = NondeterministicApis.CLOCK
 
-    private fun seed(name: String, literals: List<String> = emptyList(), dynamic: Boolean = false, nondeterministic: Int = 0) =
+    private fun seed(
+        name: String,
+        literals: List<String> = emptyList(),
+        dynamic: Boolean = false,
+        nondeterministic: Int = 0,
+        cacheDynamic: Boolean = dynamic,
+    ) =
         SeedFacts(
             name, literals, dynamic, false, emptyList(),
+            cacheDynamic = cacheDynamic,
             nondeterministic = nondeterministic,
             nondeterministicCalls = NondeterministicApis.names(nondeterministic).map {
                 NondeterministicCall(NondeterministicApis.bitOf(it), "x.$it")
@@ -160,6 +167,28 @@ class ClosureKeysTest {
 
         val byRule = project(listOf(facts("q.X", "r.Y"), facts("r.Y"))).keys(SeedRules.of(listOf("r"), emptyList()))
         assertEquals(KeyRefusal.DYNAMIC, byRule.refusal("q.X"))
+    }
+
+    @Test
+    fun `a class that only looks up a named class by a constant name is keyed and its key moves with the named class`() {
+        val seeds = listOf(seed("p.A"), seed("p.B", literals = listOf("p.D"), dynamic = true, cacheDynamic = false), seed("p.C"), seed("p.D"))
+        val before = project(chain, seeds).keys()
+        val after = project(chain, seeds, versions = mapOf("p.D" to "2")).keys()
+
+        assertNull(before.refusal("p.A"))
+        assertNull(before.refusal("p.B"))
+        assertNotNull(before.key("p.A"))
+        assertNotEquals(before.key("p.A"), after.key("p.A"))
+        assertNotEquals(before.key("p.B"), after.key("p.B"))
+    }
+
+    @Test
+    fun `a class under a dynamic package stays dynamic however confined its lookups are`() {
+        val seeds = listOf(seed("r.Y", dynamic = true, cacheDynamic = false), seed("q.X"))
+        val keys = project(listOf(facts("q.X", "r.Y"), facts("r.Y")), seeds).keys(SeedRules.of(listOf("r"), emptyList()))
+
+        assertEquals(KeyRefusal.DYNAMIC, keys.refusal("q.X"))
+        assertEquals(KeyRefusal.DYNAMIC, keys.refusal("r.Y"))
     }
 
     @Test

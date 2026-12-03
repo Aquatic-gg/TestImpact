@@ -8,9 +8,16 @@ package gg.aquatic.testimpact.seed.internal
 internal object SeedApis {
     const val DYNAMIC = 1
     const val LOADER = 2
+    const val BY_NAME = 4
+    const val SERVICE_USE = 8
+
+    private const val SERVICE_LOADER = "java.util.ServiceLoader"
+    private const val LOOKUP = "java.lang.invoke.MethodHandles\$Lookup"
+    private val byNameMethods = setOf("forName", "loadClass", "findClass")
+    private val serviceLoads = setOf("load", "loadInstalled")
 
     private val classReflection = setOf(
-        "forName", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
+        "forName", "defineClass", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
         "getField", "getFields", "getDeclaredField", "getDeclaredFields",
         "getConstructor", "getConstructors", "getDeclaredConstructor", "getDeclaredConstructors",
         "newInstance",
@@ -30,9 +37,23 @@ internal object SeedApis {
 
     fun classify(owner: String, name: String): Int {
         var flags = 0
-        if (isDynamic(owner, name)) flags = flags or DYNAMIC
+        if (isDynamic(owner, name)) {
+            flags = flags or DYNAMIC
+            flags = flags or confinement(owner, name)
+        }
         if (isLoader(owner, name)) flags = flags or LOADER
         return flags
+    }
+
+    /**
+     * [BY_NAME] marks a lookup of a class by its name, which a constant name confines to a class the seed graph already
+     * sees; [SERVICE_USE] marks what is done with a loaded `ServiceLoader`. Everything else dynamic is member reflection.
+     */
+    private fun confinement(owner: String, name: String): Int = when {
+        isClassLoading(owner) -> if (name in byNameMethods) BY_NAME else 0
+        owner == SERVICE_LOADER -> if (name in serviceLoads) BY_NAME else SERVICE_USE
+        owner == LOOKUP -> if (name == "findClass") BY_NAME else 0
+        else -> 0
     }
 
     /**
@@ -51,7 +72,7 @@ internal object SeedApis {
 
     private fun isDynamic(owner: String, name: String): Boolean = when {
         isClassLoading(owner) -> name in classReflection || name in classLoadMethods
-        owner == "java.util.ServiceLoader" || owner == "java.lang.invoke.MethodHandles\$Lookup" -> true
+        owner == SERVICE_LOADER || owner == LOOKUP -> true
         owner == REFLECT_ARRAY -> false
         owner.startsWith(KOTLIN_REFLECT) && name in kotlinCalls -> true
         else -> dynamicPrefixes.any(owner::startsWith)

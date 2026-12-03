@@ -19,6 +19,9 @@ package gg.aquatic.testimpact.seed
  *   duration, the clock, an unseeded random source, the network or a container runtime; 0 for none. A seeded random
  *   source built next to a duration or clock read counts as random, because the seed may come from the clock.
  * - [nondeterministicCalls]: the first call of each group in [nondeterministic], sorted by group, for diagnostics.
+ * - [cacheDynamic]: [dynamic] as the result cache sees it. False when the only dynamic calls are class-by-name lookups
+ *   whose name is a compile-time constant (the named class is a seed edge or a library class), proven per call site;
+ *   selection keeps using [dynamic].
  */
 internal data class SeedFacts(
     val name: String,
@@ -30,4 +33,5 @@ internal data class SeedFacts(
     val mentions: List<String> = emptyList(),
     val nondeterministic: Int = 0,
     val nondeterministicCalls: List<NondeterministicCall> = emptyList(),
+    val cacheDynamic: Boolean = dynamic,
 )

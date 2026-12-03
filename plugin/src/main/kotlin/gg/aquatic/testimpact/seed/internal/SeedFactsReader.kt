@@ -28,10 +28,12 @@ internal object SeedFactsReader {
 
         val provides = if (access and ACC_MODULE != 0) readModule(cursor, bytes, pool) else emptyList()
         val calls = callFlags(pool)
+        val dynamic = calls.flags and SeedApis.DYNAMIC != 0
         return SeedFacts(
             name = name,
             literals = literals(pool),
-            dynamic = calls.flags and SeedApis.DYNAMIC != 0,
+            dynamic = dynamic,
+            cacheDynamic = dynamic && !confined(calls, cursor, bytes, pool, access),
             loadsResources = calls.flags and SeedApis.LOADER != 0,
             provides = provides,
             words = words(pool),
@@ -172,11 +174,37 @@ internal object SeedFactsReader {
         return name
     }
 
-    /** The reflection and resource flags of the calls, and what they read outside the class's inputs. */
-    private class Calls(val flags: Int, val groups: Int, val first: List<NondeterministicCall>)
+    /**
+     * The reflection and resource flags of the calls, and what they read outside the class's inputs. [sites] are the
+     * pool entries (to their descriptor) of class-by-name lookups; [memberDynamic] is set by any other dynamic call.
+     */
+    private class Calls(
+        val flags: Int,
+        val groups: Int,
+        val first: List<NondeterministicCall>,
+        val sites: Map<Int, String>,
+        val memberDynamic: Boolean,
+    )
+
+    /**
+     * True when every dynamic call of the class is a class-by-name lookup with a constant name (proven per call
+     * site), or the use of a service loader the class loads itself, and none is passed on as a method handle.
+     */
+    private fun confined(calls: Calls, cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, access: Int): Boolean {
+        if (calls.memberDynamic) return false
+        if (calls.sites.isEmpty() || access and ACC_MODULE != 0) return calls.sites.isEmpty()
+        var passed = false
+        pool.forEachOfTag(ConstantPool.METHOD_HANDLE) { index ->
+            if (pool.methodHandleReferenceIndex(index) in calls.sites) passed = true
+        }
+        return !passed && ConstantLookupWalker.allConfined(cursor, bytes, pool, calls.sites)
+    }
 
     private fun callFlags(pool: ConstantPool): Calls {
         var flags = 0
+        var memberDynamic = false
+        var serviceUse = false
+        val sites = HashMap<Int, String>()
         var groups = 0
         var seeded = false
         val first = TreeMap<Int, String>()
@@ -185,7 +213,15 @@ internal object SeedFactsReader {
             if (owner != null) {
                 val nameAndType = pool.memberNameAndTypeIndex(index)
                 val name = pool.nameAndTypeName(nameAndType)
-                flags = flags or SeedApis.classify(owner, name)
+                val classified = SeedApis.classify(owner, name)
+                flags = flags or classified
+                if (classified and SeedApis.BY_NAME != 0) {
+                    sites[index] = pool.nameAndTypeDescriptor(nameAndType)
+                } else if (classified and SeedApis.SERVICE_USE != 0) {
+                    serviceUse = true
+                } else if (classified and SeedApis.DYNAMIC != 0) {
+                    memberDynamic = true
+                }
                 val bits = NondeterministicApis.classify(owner, name, pool.nameAndTypeDescriptor(nameAndType))
                 if (bits and NondeterministicApis.SEEDED != 0) seeded = true
                 val found = bits and NondeterministicApis.GROUPS
@@ -212,7 +248,11 @@ internal object SeedFactsReader {
             groups = groups or NondeterministicApis.RANDOM
             first[NondeterministicApis.RANDOM] = "seeded random source built from the time"
         }
-        return Calls(flags, groups, first.map { NondeterministicCall(it.key, it.value) })
+        val loadsServices = sites.values.any { it.endsWith(SERVICE_RETURN) }
+        return Calls(
+            flags, groups, first.map { NondeterministicCall(it.key, it.value) }, sites,
+            memberDynamic || serviceUse && !loadsServices,
+        )
     }
 
     private fun readModule(cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool): List<ServiceProvision> {
@@ -274,6 +314,7 @@ internal object SeedFactsReader {
         NondeterministicApis.NETWORK, NondeterministicApis.CONTAINER,
     )
     private const val ACC_MODULE = 0x8000
+    private const val SERVICE_RETURN = ")Ljava/util/ServiceLoader;"
     private const val REQUIRES_SIZE = 6
     private const val MIN_LITERAL = 2
     private const val MAX_LITERAL = 1024

@@ -21,6 +21,9 @@ internal class SeedGraph private constructor(
     val classes: List<String> = byName.keys.sorted()
 
     private val dynamicNames: Set<String> = classes.filterTo(HashSet()) { dynamicByFacts(it) }
+    private val cacheDynamicNames: Set<String> = classes.filterTo(HashSet()) {
+        byName.getValue(it).cacheDynamic || rules.marksDynamic(PackageNames.of(it))
+    }
     private val holders: Map<String, List<String>> = buildHolders()
     private val tokenResources: Map<String, List<String>> = buildTokenResources()
     private val serviceFiles: Map<String, String> = buildServiceFiles()
@@ -59,6 +62,12 @@ internal class SeedGraph private constructor(
 
     /** True when [name] was scanned and either calls reflection APIs or lies under a `dynamicPackages` entry. */
     fun isDynamic(name: String): Boolean = name in dynamicNames
+
+    /**
+     * [isDynamic] as the result cache sees it: a class whose only dynamic calls are class-by-name lookups with a
+     * constant name does not count, a `dynamicPackages` entry still does.
+     */
+    fun isCacheDynamic(name: String): Boolean = name in cacheDynamicNames
 
     /** The `NondeterministicApis` groups [name] reads outside its inputs, as bits; 0 when none or when it was not scanned. */
     fun nondeterministicGroups(name: String): Int = byName[name]?.nondeterministic ?: 0
@@ -235,6 +244,7 @@ internal class SeedGraph private constructor(
                 words = group.flatMap { it.words }.distinct().sorted(),
                 mentions = group.flatMap { it.mentions }.distinct().sorted(),
                 dynamic = group.any { it.dynamic },
+                cacheDynamic = group.any { it.cacheDynamic },
                 loadsResources = group.any { it.loadsResources },
                 nondeterministic = group.fold(0) { bits, facts -> bits or facts.nondeterministic },
                 nondeterministicCalls = group.flatMap { it.nondeterministicCalls }.sortedWith(compareBy({ it.group }, { it.api }))

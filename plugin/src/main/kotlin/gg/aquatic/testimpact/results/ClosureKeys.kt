@@ -109,7 +109,7 @@ internal class ClosureKeys private constructor(
                 val name = names[i]
                 var bits = 0
                 if (policy.refuses(name, seeds.nondeterministicGroups(name))) bits = bits or NONDETERMINISTIC
-                if (seeds.isDynamic(name)) bits = bits or DYNAMIC
+                if (seeds.isCacheDynamic(name)) bits = bits or DYNAMIC
                 if (name !in scanned || name !in contents) bits = bits or NO_CONTENT
                 bits
             }
