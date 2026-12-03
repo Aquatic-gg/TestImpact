@@ -120,7 +120,7 @@ internal class RecallHarness(
             val observation = withMutant(mutant, track.ready.root ?: project) {
                 val selected = (track.ready.builds ?: runs).selecting(track.mode.incremental)
                 track.faults += stateFaults(track, mutant, selected)
-                observe(mutant, full, selected, baselineFailures, track.faults)
+                observe(mutant, full, selected, baselineFailures, track.faults, track.ready.builds ?: runs)
             }
             if (observation != null) track.observations += observation
         } finally {
@@ -194,6 +194,7 @@ internal class RecallHarness(
         selected: SelectedRun,
         baselineFailures: Set<String>,
         mismatches: MutableList<String>,
+        rechecks: BuildRuns = runs,
     ): MutantObservation {
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
         selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
@@ -203,7 +204,7 @@ internal class RecallHarness(
         val missed = broken - selected.executed
         val holders = full.results.filterValues { result -> result.failing.any { it in broken } }.keys
         val fallbacks = holders.mapNotNull { selected.records[it] }.filter { it.isFull }
-        val reproduced = missed.isEmpty() || (runs.full().failing - baselineFailures).any { it in missed }
+        val reproduced = missed.isEmpty() || (rechecks.full().failing - baselineFailures).any { it in missed }
         val keys = full.results.keys + selected.results.keys + selected.records.keys
         val candidates = keys.sumOf { key ->
             selected.records[key]?.candidates ?: full.results[key]?.executed?.size ?: selected.results[key]?.executed?.size ?: 0

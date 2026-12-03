@@ -19,11 +19,11 @@ internal object BaselineMode : HarnessMode {
 
     override fun prepare(environment: ModeEnvironment): PreparedMode = BaselinePreparation.of(environment)
 
-    /** The checkout holds the mutant alone, so one file differs from the baseline; the file that consumes it may make it two. */
+    /** The checkout has no prior edit and the baseline lists no files, so the mutant is the only file that differs. */
     override fun expect(line: IncrementalLine?, mutantInPrior: Boolean): String? = when {
         line == null -> "$id: the task printed no incremental line"
-        line.state == State.USED && line.delta in 1..2 -> null
-        line.state == State.USED -> "$id: expected a baseline used with 1..2 changed file(s), saw ${line.delta}"
+        line.state == State.USED && line.delta == 1 -> null
+        line.state == State.USED -> "$id: expected a baseline used with 1 changed file, saw ${line.delta}"
         line.state == State.NONE -> "$id: expected the baseline to be used, saw no snapshot"
         else -> "$id: expected the baseline to be used, saw it refused (${line.reason})"
     }
