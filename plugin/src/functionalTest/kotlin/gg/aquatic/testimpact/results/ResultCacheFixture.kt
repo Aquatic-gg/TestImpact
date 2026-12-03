@@ -151,9 +151,14 @@ internal object ResultCacheFixture {
         return Files.walk(green).use { paths -> paths.filter(Files::isRegularFile).sorted().toList() }
     }
 
+    /** The state of a checkout that never ran: no history, no snapshot, and no baseline of an earlier checkout to start from. */
     private fun fresh(root: Path) {
-        for (name in listOf("history", "incremental")) {
-            val dir = root.resolve("build/testimpact/$name")
+        val directories = listOf(
+            root.resolve("build/testimpact/history"),
+            root.resolve("build/testimpact/incremental"),
+            testKitDir.resolve("caches/testimpact/baseline"),
+        )
+        for (dir in directories) {
             if (Files.exists(dir)) Files.walk(dir).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
         }
     }
