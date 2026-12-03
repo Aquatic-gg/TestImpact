@@ -12,6 +12,8 @@ import java.nio.file.Path
  * extension point.
  * @property externalRoots roots that are jars of resolved external modules; they are scanned like the others but no
  * changed file of the build can become one of their entries.
+ * @property fixtureRoots project roots that hold shared test support (a `testFixtures` output, a testkit module); the
+ * result cache holds their classes to the rules of the tests themselves.
  */
 internal data class TestTaskInput(
     val taskPath: String,
@@ -21,4 +23,5 @@ internal data class TestTaskInput(
     val engines: List<String> = emptyList(),
     val globalClasses: Set<String> = emptySet(),
     val externalRoots: Set<Path> = emptySet(),
+    val fixtureRoots: Set<Path> = emptySet(),
 )

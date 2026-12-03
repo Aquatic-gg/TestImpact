@@ -69,7 +69,8 @@ internal object ResultCacheKeys {
         val readable = (tests.graph.classes.mapNotNull(tests.graph::facts) + others.graph.classes.mapNotNull(others.graph::facts))
         val merged = DependencyGraph.of(readable)
         val seedGraph = SeedGraph.of(scanned.inputs, rules)
-        val policy = NondeterminismPolicy(tests.graph.classes.toHashSet(), request.trust)
+        val fixtures = fixtureClasses(input, graph)
+        val policy = NondeterminismPolicy(tests.graph.classes.toHashSet(), request.trust, fixtures)
         val closure = ClosureKeys.of(merged, seedGraph, contents(tests, others), policy)
         val globals = globalDigest(input, merged, closure)
             ?: return ResultCacheLookup.Keys.Unavailable("a class that acts on every test cannot be keyed")
@@ -97,6 +98,13 @@ internal object ResultCacheKeys {
             closure::refusal,
             { name -> taints(name, closure, seedGraph, policy) },
         )
+    }
+
+    private fun fixtureClasses(input: TestTaskInput, graph: (List<Path>) -> ClassGraphResult): Set<String> {
+        if (input.fixtureRoots.isEmpty()) return emptySet()
+        val fixtures = input.otherRoots.filter { normal(it) in input.fixtureRoots }
+        val scan = graph(fixtures) as? ClassGraphResult.Known ?: return emptySet()
+        return scan.graph.classes.toHashSet()
     }
 
     /** The classes that keep [name] from having a key, one per reason, with the calls the policy refuses. */

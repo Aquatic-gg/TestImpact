@@ -30,9 +30,10 @@ class ResultCacheFunctionalTest {
         incremental: Boolean = false,
         resultCache: Boolean = true,
         production: String? = null,
+        fixture: String? = null,
     ) {
         ResultCacheFixture.library(library, 1)
-        ResultCacheFixture.project(projectDir, library, jvmArg, exclude, clock, incremental, resultCache, production)
+        ResultCacheFixture.project(projectDir, library, jvmArg, exclude, clock, incremental, resultCache, production, fixture)
         ResultCacheFixture.commit(projectDir)
     }
 
@@ -58,6 +59,21 @@ class ResultCacheFunctionalTest {
         assertEquals("app.Stamp", first["class"])
         assertEquals("nondeterministic", first["reason"])
         assertEquals(listOf("clock"), first["groups"])
+    }
+
+    @Test
+    fun `a testFixtures helper that reads a duration keeps its test running and the report names the helper`() {
+        prepare(fixture = "System.nanoTime()")
+        greenWith(3, ResultCacheFixture.all + ResultCacheFixture.HELPER_TEST)
+
+        ResultCacheFixture.run(projectDir)
+
+        assertEquals(setOf(ResultCacheFixture.HELPER_TEST), ResultCacheFixture.ran(projectDir))
+        val cache = assertNotNull(ResultCacheFixture.reportCache(projectDir))
+        val first = (cache["tainting"] as List<*>).first() as Map<*, *>
+        assertEquals("app.Helper", first["class"])
+        assertEquals("nondeterministic", first["reason"])
+        assertEquals(listOf("duration"), first["groups"])
     }
 
     @Test
