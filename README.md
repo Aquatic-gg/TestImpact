@@ -43,7 +43,7 @@ The reference lives in the [wiki](https://github.com/Aquatic-gg/TestImpact/wiki)
 
 - [Getting started](https://github.com/Aquatic-gg/TestImpact/wiki/Getting-started): installation, usage in detail, requirements
 - [Configuration](https://github.com/Aquatic-gg/TestImpact/wiki/Configuration): the `testImpact` block
-- [Modes and red runs](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs): `auto`, `full`, `off` and what follows a failed run
+- [Modes and red runs](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs): `auto`, `full`, `off` and what follows a failed run (the quick phase stops at its first failure, `quickFailFast`)
 - [How tests are selected](https://github.com/Aquatic-gg/TestImpact/wiki/How-tests-are-selected)
 - [Full-run rules](https://github.com/Aquatic-gg/TestImpact/wiki/Full-run-rules): every reason the whole task runs
 - [Report and JSON schema](https://github.com/Aquatic-gg/TestImpact/wiki/Report-and-JSON-schema)

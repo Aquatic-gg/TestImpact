@@ -328,6 +328,71 @@ class EscalationFunctionalTest {
         assertContains(repeat.output, "Reusing configuration cache")
     }
 
+    @Test
+    fun `a red quick phase stops at its first failure and keeps the class that did not run red`() {
+        EscalationFixture.twoRedClasses(projectDir)
+        EscalationFixture.calc(projectDir, 1)
+        runAndFail("-PtestImpact=full", "test")
+        assertEquals(listOf("CalcTest", "SumTest"), EscalationFixture.ran(projectDir))
+        Files.delete(projectDir.resolve("build/ran.txt"))
+        EscalationFixture.clearResults(projectDir)
+
+        val result = runAndFail("test")
+
+        assertEquals(TaskOutcome.FAILED, result.task(":test")?.outcome, result.output)
+        assertContains(result.output, "the quick phase is red")
+        assertContains(result.output, "it stopped at the first failure, 1 red class did not run")
+        assertEquals(listOf("CalcTest"), EscalationFixture.ran(projectDir))
+        val state = EscalationFixture.state(projectDir)
+        assertContains(state, "red=app.CalcTest")
+        assertContains(state, "red=app.SumTest")
+        assertContains(state, "quick-not-run=1")
+        assertContains(state, "unknown-failure=false")
+        assertContains(state, "full-run-required=true")
+        assertFalse(Files.exists(historyMarker()), "a red run must not record the history marker")
+    }
+
+    @Test
+    fun `with quickFailFast off the quick phase runs every red class`() {
+        EscalationFixture.twoRedClasses(projectDir, extra = "testImpact { quickFailFast.set(false) }")
+        EscalationFixture.calc(projectDir, 1)
+        runAndFail("-PtestImpact=full", "test")
+        Files.delete(projectDir.resolve("build/ran.txt"))
+        EscalationFixture.clearResults(projectDir)
+
+        val result = runAndFail("test")
+
+        assertEquals(TaskOutcome.FAILED, result.task(":test")?.outcome, result.output)
+        assertEquals(listOf("CalcTest", "SumTest"), EscalationFixture.ran(projectDir))
+        val state = EscalationFixture.state(projectDir)
+        assertContains(state, "red=app.CalcTest")
+        assertContains(state, "red=app.SumTest")
+        assertFalse(state.contains("quick-not-run"), state)
+    }
+
+    @Test
+    fun `after the fix a stopped quick phase is followed by green quick and full runs`() {
+        EscalationFixture.twoRedClasses(projectDir)
+        EscalationFixture.calc(projectDir, 1)
+        runAndFail("-PtestImpact=full", "test")
+        EscalationFixture.clearResults(projectDir)
+        runAndFail("test")
+        assertContains(EscalationFixture.state(projectDir), "quick-not-run=1")
+
+        EscalationFixture.calc(projectDir, 0)
+        EscalationFixture.clearResults(projectDir)
+        val fixed = run("test")
+
+        assertEquals(TaskOutcome.SUCCESS, fixed.task(":testImpactQuickTest")?.outcome, fixed.output)
+        assertEquals(TaskOutcome.SUCCESS, fixed.task(":test")?.outcome, fixed.output)
+        assertTrue(EscalationFixture.hasReport(projectDir, "app.CalcTest", "testImpactQuickTest"))
+        assertTrue(EscalationFixture.hasReport(projectDir, "app.SumTest", "testImpactQuickTest"))
+        assertTrue(EscalationFixture.hasReport(projectDir, "app.OtherTest"))
+        val state = EscalationFixture.state(projectDir)
+        assertVerdict(state)
+        assertFalse(state.contains("quick-not-run"), state)
+    }
+
     private fun historyMarker(): Path = projectDir.resolve("build/testimpact/history/test.properties")
 
     private fun assertVerdict(state: String) {
