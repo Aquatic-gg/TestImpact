@@ -7,8 +7,9 @@ import gg.aquatic.testimpact.gradle.internal.SelectionMode
  * so each class is a candidate and only the cache decides which of them run; the entries come from three green builds of the
  * unmutated tree (see [ResultCachePreparation]). A mutant escapes when the cache leaves out a class the mutant broke.
  *
- * The tree carries the clock property of [ClockedConstant] while the mode runs, so the constants of that file are the key-input
- * mutants: their definer reads the clock, their users only read the value.
+ * The tree carries the [KeyInputEdit]s while the mode runs, so the mutants of those files are the key-input mutants: the
+ * constants of a clock-reading definer whose users only read the value, a class that reads only a duration and a clock-reading
+ * class named in `resultCacheTrust`. Each must leave the classes that test it reusable, and each mutant there must move their keys.
  */
 internal object ResultCacheMode : HarnessMode {
     override val id: String = "result-cache"
@@ -24,12 +25,20 @@ internal object ResultCacheMode : HarnessMode {
 
     override fun sample(planned: List<Mutant>): List<Mutant> = planned.take(SAMPLE)
 
+    /** More mutants of each class that holds a [KeyInputEdit.DURATION] or [KeyInputEdit.TRUSTED] property. */
+    private const val IN_CLASS = 2
+
     override fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> {
-        val file = environment.constantFile
-        val insertion = file?.let { ClockedConstant.insertionLine(environment.project.resolve(it)) }
-        val usable = planned.filterNot { it.path == file && insertion != null && it.line > insertion }
+        val inputs = environment.keyInputs
+        val insertions = inputs.mapNotNull { (input, path) -> input.insertionLine(environment.project.resolve(path))?.let { path to it } }.toMap()
+        val usable = planned.filterNot { mutant -> insertions[mutant.path]?.let { mutant.line > it } == true }
         val head = usable.take(SAMPLE)
-        return head + usable.drop(SAMPLE).filter { it.kind == MutantKind.CHANGE_CONSTANT && it.path == file }.take(IN_DEFINER)
+        val rest = usable.drop(SAMPLE)
+        val constants = rest.filter { it.kind == MutantKind.CHANGE_CONSTANT && it.path == inputs[KeyInputEdit.CONSTANT] }.take(IN_DEFINER)
+        val classes = listOf(KeyInputEdit.DURATION, KeyInputEdit.TRUSTED).flatMap { input ->
+            inputs[input]?.let { path -> rest.filter { it.path == path }.take(IN_CLASS) }.orEmpty()
+        }
+        return head + constants + classes
     }
 
     override fun prepare(environment: ModeEnvironment): PreparedMode = ResultCachePreparation.of(environment)

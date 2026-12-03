@@ -1,9 +1,6 @@
 package gg.aquatic.testimpact.recall
 
-import java.io.IOException
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.Path
 
 /**
  * The key-input edit of the result-cache mode. The class that holds the last `const val` of a Kotlin file gets a property that
@@ -24,14 +21,11 @@ internal object ClockedConstant {
             """(?:"[^"\\\r\n]*"|-?\d+[lL]?|true|false)(?=[ \t]*\r?$)""",
     )
 
-    /** The 1-based line after which [apply] inserts, null when [text] has no constant on a line of its own. */
+    /** The 1-based line after which [withClock] inserts, null when [text] has no constant on a line of its own. */
     fun insertionLine(text: String): Int? {
         val last = CONSTANT.findAll(text).lastOrNull() ?: return null
         return text.substring(0, last.range.first).count { it == '\n' } + 1
     }
-
-    /** [insertionLine] of the file at [file], null when it holds no such constant or cannot be read. */
-    fun insertionLine(file: Path): Int? = read(file)?.let(::insertionLine)
 
     /** [text] with the clock property after its last constant, null when it has none. A text not ending in a newline gets one before it. */
     fun withClock(text: String): String? {
@@ -46,10 +40,4 @@ internal object ClockedConstant {
     /** The bytes of [original] with the property, or null when the file has no constant to put it after. */
     fun withClock(original: ByteArray): ByteArray? =
         withClock(String(original, StandardCharsets.ISO_8859_1))?.toByteArray(StandardCharsets.ISO_8859_1)
-
-    private fun read(file: Path): String? = try {
-        String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)
-    } catch (_: IOException) {
-        null
-    }
 }

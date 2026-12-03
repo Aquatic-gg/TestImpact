@@ -46,7 +46,7 @@ internal class RecallHarness(
         val baseline = runs.prime()
         requireGreen(baseline)
         val baselineFailures = baseline.failing
-        val environment = ModeEnvironment(project, runs, HarnessModes.priorFile(planned), HarnessModes.constantFile(project, planned))
+        val environment = ModeEnvironment(project, runs, HarnessModes.priorFile(planned), HarnessModes.keyInputs(project, planned))
         val tracks = mutableListOf<ModeTrack>()
         try {
             for (mode in modes.filter { it !== GitDiffMode }) {
@@ -90,6 +90,7 @@ internal class RecallHarness(
             if (track.mode.resultCache && track.ready.fault == null && measured && track.checked == 0) {
                 track.faults += "harness fault, no sampled mutant reused a class from the result cache, so the cache was never checked"
             }
+            if (track.ready.fault == null && measured) track.faults += track.ready.unchecked()
         }
         val score = RecallScore.of(observations, baselineFailures)
         val perMode = linkedMapOf(GitDiffMode.id to ModeRun(GitDiffMode.id, score, mismatches.toList(), planned.size, observations.size))
@@ -121,8 +122,9 @@ internal class RecallHarness(
         try {
             track.ready.enter()
             val observation = withMutant(mutant) {
-                val selected = if (track.mode.resultCache) runs.cached() else runs.selecting(track.mode.incremental)
+                val selected = if (track.mode.resultCache) runs.cached(track.ready.trust) else runs.selecting(track.mode.incremental)
                 track.faults += stateFaults(track, mutant, selected)
+                track.faults += track.ready.faults(mutant, full.failing - baselineFailures)
                 observe(mutant, full, selected, baselineFailures, track.faults, fromScratch = track.mode.resultCache)
             }
             if (observation != null) track.observations += observation

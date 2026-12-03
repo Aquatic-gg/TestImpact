@@ -1,6 +1,8 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.SelectionMode
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.nio.file.Path
 
 /** Every harness mode and the plugin selection modes still waiting for one. */
@@ -23,6 +25,40 @@ internal object HarnessModes {
 
     /** The file of the first planned constant mutant in a Kotlin file of [project] that has a constant for [ClockedConstant]; null when none has. */
     fun constantFile(project: Path, planned: List<Mutant>): String? = planned.firstOrNull {
-        it.kind == MutantKind.CHANGE_CONSTANT && it.path.endsWith(".kt") && ClockedConstant.insertionLine(project.resolve(it.path)) != null
+        it.kind == MutantKind.CHANGE_CONSTANT && it.path.endsWith(".kt") && KeyInputEdit.CONSTANT.insertionLine(project.resolve(it.path)) != null
     }?.path
+
+    /**
+     * The file each [KeyInputEdit] of [project] changes: the [constantFile], then the first two other production Kotlin files,
+     * in plan order, that [ClassProperty] can edit, that have a planned mutant above the inserted line and whose class is no
+     * service provider of its module, for [KeyInputEdit.DURATION] and [KeyInputEdit.TRUSTED]. A test reaches a provider only
+     * through the service loader, which the cache refuses, so its mutants could never show a reused class. An edit without a
+     * file is left out.
+     */
+    fun keyInputs(project: Path, planned: List<Mutant>): Map<KeyInputEdit, String> {
+        val constant = constantFile(project, planned)
+        val classes = planned.groupBy { it.path }.filter { (path, mutants) ->
+            path != constant && path.endsWith(".kt") && "/src/main/" in "/$path" && editable(project, path, mutants)
+        }.keys.take(2)
+        return buildMap {
+            constant?.let { put(KeyInputEdit.CONSTANT, it) }
+            classes.getOrNull(0)?.let { put(KeyInputEdit.DURATION, it) }
+            classes.getOrNull(1)?.let { put(KeyInputEdit.TRUSTED, it) }
+        }
+    }
+
+    private fun editable(project: Path, path: String, mutants: List<Mutant>): Boolean {
+        val file = project.resolve(path)
+        val line = KeyInputEdit.DURATION.insertionLine(file) ?: return false
+        if (mutants.none { it.line <= line }) return false
+        val name = KeyInputEdit.className(file) ?: return false
+        val module = "/$path".substringBefore("/src/main/").trimStart('/')
+        val services = project.resolve(module).resolve("src/main/resources/META-INF/services")
+        if (!Files.isDirectory(services)) return true
+        return Files.list(services).use { files ->
+            files.noneMatch { service ->
+                Files.isRegularFile(service) && Files.readAllLines(service, StandardCharsets.ISO_8859_1).any { it.substringBefore('#').trim() == name }
+            }
+        }
+    }
 }

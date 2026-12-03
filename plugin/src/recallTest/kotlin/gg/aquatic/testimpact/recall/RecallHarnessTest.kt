@@ -392,55 +392,105 @@ class RecallHarnessTest {
         }
     }
 
-    /** Builds of the result cache: [executed] ran, [reused] were left out, on a first run as the cache mode always starts one. */
-    private inner class CachedRuns(
-        private val inner: FakeRuns,
-        private val executed: Set<String> = setOf("ATest"),
-        private val reused: Map<String, String> = mapOf("BTest" to "run r1 at 2026-01-01T00:00:00Z, 3 runs"),
-        private val failing: Set<String> = emptySet(),
-    ) : BuildRuns by inner {
-        val trees = mutableListOf<String?>()
+    private val constantRelative = "m/src/main/kotlin/Defaults.kt"
+    private val gateRelative = "m/src/main/kotlin/m/Gate.kt"
+    private val pickRelative = "m/src/main/kotlin/m/Pick.kt"
 
-        override fun cached(): SelectedRun {
-            val constants = temp.resolve(constantRelative)
-            trees += if (Files.exists(constants)) Files.readString(constants) else null
+    /** The files of the result-cache tests besides [relative], and the class whose test each one breaks when it changes. */
+    private val cacheSources = linkedMapOf(
+        constantRelative to "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n",
+        gateRelative to "package m\n\nobject Gate {\n    fun open(x: Int): Boolean {\n        if (x > 0) {\n            return true\n        }\n        return false\n    }\n}\n",
+        pickRelative to "package m\n\nclass Pick {\n    fun first(a: String, b: String): String {\n        if (a.isEmpty()) {\n            return b\n        }\n        return a\n    }\n}\n",
+    )
+    private val testOf = mapOf(relative to "ATest", constantRelative to "CTest", gateRelative to "GTest", pickRelative to "PTest")
+    private val allTests = testOf.values.toSet() + "BTest"
+
+    /**
+     * Builds of the result cache, each a first run as the cache mode always starts one. The full run fails the test of every file
+     * that differs from the unmutated tree, except the [unbroken] ones; the git-diff selection runs everything. A cached build
+     * reuses the [reusable] classes whose file is as it was on its first build and runs the rest, or, [leaky], reuses them
+     * whatever changed. Each build records the tree and the trust it got.
+     */
+    private inner class CachedRuns(
+        private val reusable: Set<String> = allTests - "ATest",
+        private val failing: Set<String> = emptySet(),
+        private val leaky: Boolean = false,
+        private val unbroken: Set<String> = emptySet(),
+        private val note: String = "run r1 at 2026-01-01T00:00:00Z, 3 runs",
+    ) : BuildRuns {
+        val trees = mutableListOf<Map<String, String>>()
+        val trusts = mutableListOf<List<String>>()
+        private var unmutated: Map<String, String>? = null
+        private var primed: Map<String, String>? = null
+
+        private fun tree(): Map<String, String> = testOf.keys.associateWith { Files.readString(temp.resolve(it)) }
+
+        private fun changed(reference: Map<String, String>): Set<String> =
+            tree().filter { (path, text) -> text != reference[path] }.keys.mapNotNullTo(HashSet()) { testOf[it] }
+
+        override fun full(): FullRun {
+            val reference = unmutated ?: tree().also { unmutated = it }
+            return FullRun(true, mapOf("m:test" to TestResults(allTests, changed(reference) - unbroken)))
+        }
+
+        override fun selecting(): SelectedRun = SelectedRun(
+            mapOf("m:test" to TestResults(allTests, emptySet())),
+            mapOf("m:test" to SelectionRecord(allTests, "SELECTED", null, 1, allTests.size, 2)),
+        )
+
+        override fun cached(trust: List<String>): SelectedRun {
+            trees += tree()
+            trusts += trust
+            val reference = primed ?: tree().also { primed = it }
+            val reused = if (leaky) reusable else reusable - changed(reference)
+            val executed = allTests - reused
             return SelectedRun(
                 mapOf("m:test" to TestResults(executed, failing)),
-                mapOf("m:test" to SelectionRecord(executed, "FULL", "first-run", 1, executed.size, 2, reused = reused)),
+                mapOf("m:test" to SelectionRecord(executed, "FULL", "first-run", 1, executed.size, 2, reused = reused.associateWith { note })),
             )
         }
     }
 
-    private val constantRelative = "m/src/main/kotlin/Defaults.kt"
-
     private fun cacheHarness(runs: BuildRuns): RecallHarness {
         project()
-        val constants = temp.resolve(constantRelative)
-        Files.createDirectories(constants.parent)
-        Files.writeString(constants, "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n")
+        for ((path, text) in cacheSources) {
+            val file = temp.resolve(path)
+            Files.createDirectories(file.parent)
+            Files.writeString(file, text)
+        }
         return RecallHarness(temp, runs, seed = 4, modes = listOf(GitDiffMode, ResultCacheMode))
+    }
+
+    private fun assertSourcesRestored() {
+        for ((path, text) in cacheSources) assertContentEquals(text.toByteArray(), Files.readAllBytes(temp.resolve(path)), path)
     }
 
     @Test
     fun `the result cache mode primes three green builds, builds on a first run and catches what the selection runs`() {
-        val runs = CachedRuns(FakeRuns(setOf("ATest")))
-        val run = cacheHarness(runs).run()
+        val runs = CachedRuns()
+        val harness = cacheHarness(runs)
+        val inputs = HarnessModes.keyInputs(temp, harness.plan())
+        val run = harness.run()
         val mode = run.perMode.getValue("result-cache")
         assertEquals(emptyList(), mode.faults)
         assertEquals(emptyList(), run.mismatches)
         assertEquals(emptyList(), RecallGate.failures(run))
         assertTrue(mode.measured > 0 && mode.measured == mode.planned)
-        assertEquals(ResultCachePreparation.PRIMES + mode.measured, runs.trees.size)
-        assertTrue(runs.trees.all { it != null && "val ${ClockedConstant.PROPERTY}: Long" in it }, "${runs.trees}")
-        assertContentEquals(
-            "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n".toByteArray(),
-            Files.readAllBytes(temp.resolve(constantRelative)),
-        )
+        assertEquals(ResultCachePreparation.BUILDS + mode.measured, runs.trees.size)
+        assertEquals(setOf(constantRelative, gateRelative, pickRelative), inputs.values.toSet())
+        val duration = inputs.getValue(KeyInputEdit.DURATION)
+        val trusted = inputs.getValue(KeyInputEdit.TRUSTED)
+        assertTrue(runs.trees.all { "val ${ClockedConstant.PROPERTY}: Long" in it.getValue(constantRelative) }, "${runs.trees}")
+        assertTrue(runs.trees.all { ClassProperty.DURATION in it.getValue(duration) && ClassProperty.CLOCK !in it.getValue(duration) })
+        assertTrue(runs.trees.all { ClassProperty.CLOCK in it.getValue(trusted) && ClassProperty.DURATION !in it.getValue(trusted) })
+        val trustedClass = if (trusted == gateRelative) "m.Gate" else "m.Pick"
+        assertTrue(runs.trusts.all { it == listOf(trustedClass) }, "${runs.trusts}")
+        assertSourcesRestored()
     }
 
     @Test
     fun `an escape of the result cache names the run that recorded the class it left out`() {
-        val runs = CachedRuns(FakeRuns(setOf("ATest")), executed = setOf("BTest"), reused = mapOf("ATest" to "run r7 at 2026-01-01T00:00:00Z, 4 runs"))
+        val runs = CachedRuns(reusable = setOf("ATest"), leaky = true, note = "run r7 at 2026-01-01T00:00:00Z, 4 runs")
         val run = cacheHarness(runs).run()
         val escaped = run.perMode.getValue("result-cache").score.escaped
         assertTrue(escaped.isNotEmpty())
@@ -450,30 +500,59 @@ class RecallHarnessTest {
 
     @Test
     fun `a result cache mode that never reused a class measured nothing and fails the gate`() {
-        val run = cacheHarness(CachedRuns(FakeRuns(setOf("ATest")), reused = emptyMap())).run()
-        assertTrue(run.perMode.getValue("result-cache").faults.any { "never checked" in it }, "${run.perMode.getValue("result-cache").faults}")
+        val run = cacheHarness(CachedRuns(reusable = emptySet())).run()
+        assertTrue(run.perMode.getValue("result-cache").faults.any { "cache was never checked" in it }, "${run.perMode.getValue("result-cache").faults}")
         assertTrue(RecallGate.failures(run).isNotEmpty())
     }
 
     @Test
+    fun `a constant mutant whose users the primed tree never reused is a fault although other classes were reused`() {
+        val run = cacheHarness(CachedRuns(reusable = allTests - "ATest" - "CTest")).run()
+        val faults = run.perMode.getValue("result-cache").faults
+        val constantFaults = faults.filter { "the clocked constant edit was never checked" in it }
+        assertTrue(constantFaults.isNotEmpty(), "$faults")
+        assertTrue(constantFaults.all { it.contains("$constantRelative:") && "none of the classes it broke (CTest)" in it }, "$constantFaults")
+        assertTrue(faults.none { "cache was never checked" in it || "duration-only" in it || "trusted" in it }, "$faults")
+        assertTrue(RecallGate.failures(run).any { it.startsWith("result-cache: ") && "clocked constant" in it })
+        assertSourcesRestored()
+    }
+
+    @Test
+    fun `a duration-only or trusted class whose tests the primed tree never reused is a fault`() {
+        val run = cacheHarness(CachedRuns(reusable = setOf("BTest", "CTest"))).run()
+        val faults = run.perMode.getValue("result-cache").faults
+        assertTrue(faults.any { "the duration-only class edit was never checked" in it }, "$faults")
+        assertTrue(faults.any { "the trusted clock-reading class edit was never checked" in it }, "$faults")
+        assertTrue(faults.none { "clocked constant" in it }, "$faults")
+    }
+
+    @Test
+    fun `an edited file whose measured mutants broke nothing is a fault of its own`() {
+        val run = cacheHarness(CachedRuns(unbroken = setOf("CTest"))).run()
+        val faults = run.perMode.getValue("result-cache").faults
+        assertEquals(
+            listOf("harness fault, no measured mutant of $constantRelative broke a class, so the clocked constant edit was never checked"),
+            faults,
+        )
+    }
+
+    @Test
     fun `a priming build that is not green is a fault and no mutant is measured on it`() {
-        val run = cacheHarness(CachedRuns(FakeRuns(setOf("ATest")), failing = setOf("ATest"))).run()
+        val run = cacheHarness(CachedRuns(failing = setOf("ATest"))).run()
         val mode = run.perMode.getValue("result-cache")
         assertEquals(0, mode.measured)
         assertTrue(mode.faults.single().contains("priming build 1 of 3"), mode.faults.toString())
+        assertSourcesRestored()
     }
 
     @Test
     fun `the tree is put back when a build of the result cache throws`() {
-        val failing = object : BuildRuns by FakeRuns(setOf("ATest")) {
-            override fun cached(): SelectedRun = error("build crashed")
+        val failing = object : BuildRuns by CachedRuns() {
+            override fun cached(trust: List<String>): SelectedRun = error("build crashed")
         }
         val failure = kotlin.runCatching { cacheHarness(failing).run() }.exceptionOrNull()
         assertTrue(failure is IllegalStateException && failure.message == "build crashed", failure.toString())
-        assertContentEquals(
-            "object Defaults {\n    const val LIMIT = 5\n    const val NAME = \"x\"\n}\n".toByteArray(),
-            Files.readAllBytes(temp.resolve(constantRelative)),
-        )
+        assertSourcesRestored()
     }
 
     @Test

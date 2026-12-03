@@ -70,7 +70,8 @@ internal class BuildDriver(
 
     override fun selecting(incremental: Boolean): SelectedRun = selecting(incremental, buildCache = true)
 
-    override fun cached(): SelectedRun = withoutHistory { selecting(incremental = false, buildCache = false, resultCache = true) }
+    override fun cached(trust: List<String>): SelectedRun =
+        withoutHistory { selecting(incremental = false, buildCache = false, resultCache = true, trust = trust) }
 
     /** Runs [block] with the run history of every build directory moved aside, and puts it back: a first run must not cost the next build its history. */
     private fun <T> withoutHistory(block: () -> T): T {
@@ -92,11 +93,16 @@ internal class BuildDriver(
         }
     }
 
-    private fun selecting(incremental: Boolean, buildCache: Boolean, resultCache: Boolean = false): SelectedRun {
+    private fun selecting(
+        incremental: Boolean,
+        buildCache: Boolean,
+        resultCache: Boolean = false,
+        trust: List<String> = emptyList(),
+    ): SelectedRun {
         clear(RESULTS)
         clear(SELECTION)
         clear(ESCALATION)
-        val execution = execute("auto", buildCache = buildCache, incremental = incremental, resultCache = resultCache)
+        val execution = execute("auto", buildCache = buildCache, incremental = incremental, resultCache = resultCache, trust = trust)
         lastNotes = execution.notes
         val results = readResults()
         val problems = mutableListOf<String>()
@@ -157,13 +163,20 @@ internal class BuildDriver(
         val notes: List<String> = emptyList(),
     )
 
-    private fun execute(mode: String, buildCache: Boolean = true, incremental: Boolean = false, resultCache: Boolean = false): Execution {
+    private fun execute(
+        mode: String,
+        buildCache: Boolean = true,
+        incremental: Boolean = false,
+        resultCache: Boolean = false,
+        trust: List<String> = emptyList(),
+    ): Execution {
         val arguments = buildList {
             addAll(listOf("test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain"))
             if (incremental) add("--info")
             add("-PtestImpact=$mode")
             if (incremental) add("-PtestImpact.incremental=true")
             if (resultCache) add("-PtestImpact.resultCache=true")
+            if (resultCache && trust.isNotEmpty()) add("-PtestImpact.resultCacheTrust=${trust.joinToString(",")}")
             addAll(listOf("--init-script", initScript.toString()))
         }
         val runner = GradleRunner.create()
