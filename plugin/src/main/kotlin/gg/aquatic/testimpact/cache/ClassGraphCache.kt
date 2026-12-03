@@ -95,9 +95,13 @@ internal class ClassGraphCache(
         snapshots.getOrPut(key) { AtomicReference(entries) }.set(entries)
     }
 
-    /** A scan that ended unknown saw only part of a root, so it never replaces a pack; one that parsed nothing leaves a present pack alone. */
+    /**
+     * A scan that ended unknown saw only part of a root, so it never replaces a pack; one that parsed nothing leaves a
+     * present pack alone, and a root without classes has no facts worth a pack.
+     */
     private fun share(root: Path, result: CachingReader.RootResult) {
         val shared = shared ?: return
+        if (result.entries.entries.isEmpty()) return
         val key = shared.key(root)
         if (result.parsed == 0 && shared.exists(key)) return
         shared.store(key, result.entries.entries)

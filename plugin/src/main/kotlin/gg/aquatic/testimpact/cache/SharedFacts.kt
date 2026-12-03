@@ -18,14 +18,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Class facts keyed by content only, shared by every checkout of one repository on this machine: a pack per class
  * root under `<base>/v<format>/<repoId>/`. A pack holds no file stats, which belong to one checkout, so a checkout
  * that has none of its own still skips parsing every class it already finds in a pack. A pack of another plugin
- * version or format, a damaged one and a missing one are all the same miss.
+ * version or format, a damaged one and a missing one are all the same miss. The first write of a build sweeps the whole
+ * tier: packs unused for seven days go, and each repository directory keeps its newest [maxPacks].
  *
  * @param base directory of the shared tier, below the Gradle user home.
  * @param repoId id of the repository the packs belong to.
  * @param settingsDir directory the keys of roots inside it are relative to, so two checkouts agree on a key.
  */
 internal class SharedFacts(
-    base: Path,
+    private val base: Path,
     private val repoId: String,
     private val settingsDir: Path,
     private val stamp: CacheStamp = CacheStamp.current,
@@ -79,11 +80,24 @@ internal class SharedFacts(
         return written
     }
 
+    /** Sweeps every `v<format>/<repoId>` directory of the tier, not only this one: other repositories and formats age out too. */
     private fun trim() {
         val now = Instant.now()
-        CacheFiles.housekeep(dir, now)
         try {
-            val packs = Files.newDirectoryStream(dir, "*${CacheFiles.CACHE_SUFFIX}").use { stream ->
+            Files.newDirectoryStream(base, "v*").use { formats ->
+                for (format in formats) {
+                    if (!Files.isDirectory(format)) continue
+                    Files.newDirectoryStream(format).use { repos -> repos.forEach { if (Files.isDirectory(it)) trim(it, now) } }
+                }
+            }
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun trim(repo: Path, now: Instant) {
+        CacheFiles.housekeep(repo, now)
+        try {
+            val packs = Files.newDirectoryStream(repo, "*${CacheFiles.CACHE_SUFFIX}").use { stream ->
                 stream.mapNotNull { path ->
                     try {
                         path to Files.getLastModifiedTime(path).toInstant()
@@ -98,7 +112,9 @@ internal class SharedFacts(
                 } catch (_: IOException) {
                 }
             }
+            if (repo != dir) Files.deleteIfExists(repo)
         } catch (_: IOException) {
+            // not empty, or a writer is using it
         }
     }
 

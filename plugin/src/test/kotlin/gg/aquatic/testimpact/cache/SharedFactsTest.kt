@@ -146,6 +146,38 @@ internal class SharedFactsTest {
     }
 
     @Test
+    fun `a write sweeps the other repositories and formats of the tier too`() {
+        val a = checkout("a")
+        val foreign = Files.createDirectories(base.resolve("v1").resolve("b".repeat(64)))
+        val stale = Files.createFile(foreign.resolve("old.bin"))
+        Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minusSeconds(8 * 24 * 3600L)))
+        val crowded = Files.createDirectories(base.resolve("v${stamp.formatVersion}").resolve("c".repeat(64)))
+        val ages = listOf(1L, 2L, 3L)
+        val crowd = ages.map { hours ->
+            Files.createFile(crowded.resolve("p$hours.bin")).also {
+                Files.setLastModifiedTime(it, FileTime.from(Instant.now().minusSeconds(hours * 3600)))
+            }
+        }
+
+        shared(a, maxPacks = 2).store("$repoId/x", emptyMap())
+
+        assertTrue(!Files.exists(stale))
+        assertTrue(!Files.exists(foreign))
+        assertEquals(listOf(true, true, false), crowd.map { Files.exists(it) })
+        assertEquals(1, packs().size)
+    }
+
+    @Test
+    fun `a root without classes shares no pack`() {
+        val a = checkout("a")
+        val empty = Files.createDirectories(a.resolve("empty"))
+
+        cache(a, CountingParser()).scan(listOf(empty))
+
+        assertTrue(!Files.exists(base.resolve("v${stamp.formatVersion}").resolve(repoId)) || packs().isEmpty())
+    }
+
+    @Test
     fun `an oversized pack is not written`() {
         val a = checkout("a")
         val tiny = SharedFacts(base, repoId, a, stamp, maxFileBytes = 1, log = logs::add)

@@ -67,7 +67,8 @@ internal object IncrementalNarrowing {
         return when (val comparison = SnapshotDelta.compare(snapshot, candidate.snapshot, files, red)) {
             is SnapshotComparison.Ignored -> ignored(comparison.reason)
             is SnapshotComparison.Used -> {
-                val (seeds, second) = select(comparison.delta)
+                // The first selection ran over exactly these files (a baseline has no entries to subtract), so it is the answer.
+                val (seeds, second) = if (comparison.delta == files) null to first else select(comparison.delta)
                 when {
                     second !is Selection.Known -> ignored(IncrementalOutcome.SELECTION_UNKNOWN)
                     second.unreadable.isNotEmpty() -> ignored(IncrementalOutcome.UNREADABLE)

@@ -103,6 +103,7 @@ class IncrementalNarrowingTest {
     fun `a baseline narrows to the full diff and is named in the outcome`() {
         val ref = BaselineRef("b".repeat(40), "2026-12-02T10:00:00Z")
         val first = known(5)
+        var selections = 0
         val result = IncrementalNarrowing.narrow(
             first,
             decide(first),
@@ -110,11 +111,13 @@ class IncrementalNarrowingTest {
             detection.files,
             tree() to "bbbbbbbbbbbb",
             RedState.NONE,
-            { SeedSet(emptyList()) to known(3) },
+            { selections++; SeedSet(emptyList()) to known(3) },
             ::decide,
             ref,
         )
 
+        assertEquals(0, selections, "the delta is the full diff, so the first selection stands")
+        assertEquals(5, result.decision.selected.size)
         assertEquals(IncrementalOutcome.State.USED, result.outcome.state)
         assertEquals(listOf("A.kt", "B.kt"), result.outcome.delta)
         assertEquals(ref, result.outcome.baseline)

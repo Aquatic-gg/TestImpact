@@ -63,6 +63,18 @@ class GitRepositoryTest {
     }
 
     @Test
+    fun cleanHeadLeavesTheRealIndexAlone() = committedRepo { repo ->
+        val index = repo.dir.resolve(".git").resolve("index")
+        Files.setLastModifiedTime(repo.dir.resolve("a.txt"), FileTime.fromMillis(System.currentTimeMillis() + 60_000))
+        val before = Files.readAllBytes(index)
+
+        assertEquals(repo.git("rev-parse", "HEAD"), cleanHead(repo))
+
+        assertContentEquals(before, Files.readAllBytes(index))
+        assertEquals(false, Files.exists(repo.dir.resolve(".git").resolve("index.lock")))
+    }
+
+    @Test
     fun cleanHeadIsNullWithoutACommitOrARepository() {
         withRepo { repo -> assertNull(cleanHead(repo)) }
         TempGitRepo.create(init = false).use { repo -> assertNull(cleanHead(repo)) }

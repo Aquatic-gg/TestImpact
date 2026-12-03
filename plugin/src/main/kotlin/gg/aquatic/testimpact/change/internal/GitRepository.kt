@@ -56,7 +56,8 @@ internal class GitRepository(private val runner: GitRunner) {
             val head = runner.run(top, listOf("rev-parse", "--verify", "-q", "HEAD^{commit}"))
             if (head.exitCode != 0) return null
             val id = text(head.stdout).trim().takeIf { COMMIT_ID.matches(it) } ?: return null
-            val status = runner.run(top, listOf("status", "--porcelain", "--untracked-files=all"))
+            // Without the option status refreshes the real index under index.lock, which can fail the git of the user's IDE.
+            val status = runner.run(top, listOf("--no-optional-locks", "status", "--porcelain", "--untracked-files=all"))
             id.takeIf { status.exitCode == 0 && status.stdout.isEmpty() }
         } catch (_: GitFailure) {
             null
