@@ -115,6 +115,18 @@ class HarnessModeRegistryTest {
                 HarnessModes.keyInputs(directory, planned),
                 "a service provider is reached only through the service loader",
             )
+
+            Files.delete(services)
+            val lookup = directory.resolve("c/src/test/java/c/Lookup.java")
+            Files.createDirectories(lookup.parent)
+            Files.writeString(lookup, "package c;\n\nclass Lookup {\n    Object find() throws Exception { return Class.forName(\"a.Second\"); }\n}\n")
+            Files.createDirectories(directory.resolve("a/build/tmp"))
+            Files.writeString(directory.resolve("a/build/tmp/Generated.kt"), "val name = \"a.Third\"\n")
+            assertEquals(
+                mapOf(KeyInputEdit.DURATION to "a/src/main/kotlin/a/First.kt", KeyInputEdit.TRUSTED to "a/src/main/kotlin/a/Third.kt"),
+                HarnessModes.keyInputs(directory, planned),
+                "a class named in a string literal is reached only through reflection by name; build output names nothing",
+            )
         } finally {
             Workspace.deleteTree(directory)
         }
