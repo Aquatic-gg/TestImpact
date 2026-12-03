@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The result cache sorts what a class reads into the groups duration, clock, random, network and container. A test class refuses for every group; any other class ignores `System.nanoTime`, and a fixed-seed `Random` or a pure `java.net.URI` no longer counts. The default stays strict for the clock, random, network and container reads outside the test roots.
+- The result cache no longer refuses a class for what a class reads that it reaches only through a folded constant or an erased typealias: no code of the definer runs there. The definer's bytes stay part of the key, so keys recorded before are unchanged. The remaining blockers are listed on [Known gaps](https://github.com/Aquatic-gg/TestImpact/wiki/Known-gaps#result-cache).
 
 ## [0.1.0] - 2026-12-02
 

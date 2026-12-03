@@ -50,3 +50,9 @@ What the [result cache](Result-cache.md) cannot see, so a class can be left out 
 - Files and services outside the build that a test reads, as for any selection.
 - Documentation and repository metadata (`*.md`, `*.adoc`, `*.rst`, a top-level `docs/`, `.github/`, `.idea/`, `LICENSE`, `NOTICE`, `CODEOWNERS`, `.gitignore`, `.gitattributes`) are exempt from the rule that refuses the cache for a change outside the source trees. A test that reads such a file (a hygiene test that reads `README.md`, say) can stay left out after a change to that file. List such a test in `alwaysRun`.
 - An absolute path in a JVM argument, a system property or the working directory (outside the project) is part of the key, so two checkouts in different directories do not share entries for such a task.
+
+What keeps the cache from reusing classes it could reuse. On a Kotlin project with 49 test tasks and 1359 test classes, a model of the cache estimated 13 classes with a key while reads behind folded constants still refused, and about 398 (29 %) once they no longer did. Most of the rest are held by:
+
+- Reflection by name or service loading (`Class.forName`, `ClassLoader.loadClass`, `ServiceLoader`) refuses every class above it, and it cannot be trusted. A data source that loads its JDBC driver by name held 196 test classes, a driver class 67, and a server adapter that looks up a version-specific class 39.
+- A helper inside the test roots that reads the clock or a random source refuses every test that uses it, because trust never reaches the test roots. Four such fixtures held 41, 29, 29 and 17 test classes.
+- Taint is counted per class, not per method. An interface whose companion calls `Class.forName` in one function taints every class that mentions the interface type, even when none of them calls that function.
