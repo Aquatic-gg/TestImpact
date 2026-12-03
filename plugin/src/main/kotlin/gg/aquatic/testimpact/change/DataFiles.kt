@@ -19,12 +19,22 @@ internal object DataFiles {
      */
     fun isNarrowed(path: String): Boolean {
         val normal = path.replace('\\', '/')
-        if (!inSourceTree(normal)) return false
+        if (!inSourceTree(normal) || inCodeRoot(normal)) return false
         val extension = normal.substringAfterLast('/').substringAfterLast('.', "").lowercase()
         if (extension in DOCUMENTS) return true
         if (extension !in STRUCTURED) return false
         val sets = sets(normal)
         return sets.none(::isMain) && sets.lastOrNull()?.let(::isTest) == true
+    }
+
+    /**
+     * True for a file below `src/<set>/java`, `kotlin`, `groovy` or `scala` of the last `src`: a library such as
+     * ApprovalTests builds the path of a file stored beside the test code at run time, so no string names it.
+     */
+    private fun inCodeRoot(path: String): Boolean {
+        val segments = path.split('/')
+        val src = segments.indices.lastOrNull { segments[it] == SRC && segments.size - it >= 3 } ?: return false
+        return segments.size - src >= 4 && segments[src + 2] in CODE_ROOTS
     }
 
     /** The segment after each `src` that has a set and something inside it, outermost first. */
@@ -39,6 +49,7 @@ internal object DataFiles {
 
     private val TEST_SETS = setOf("test", "jmh", "integrationTest", "functionalTest")
     private const val TEST_SUFFIX = "Test"
+    private val CODE_ROOTS = setOf("java", "kotlin", "groovy", "scala")
     private const val SRC = "src"
     private const val MAIN = "main"
     private const val MAIN_SUFFIX = "Main"

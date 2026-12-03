@@ -255,6 +255,19 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `a data file stored beside the test code keeps the full run`() {
+        for (path in listOf(
+            "m/src/test/java/p/FooTest.bar.approved.txt", "m/src/test/java/p/FooTest.bar.approved.json",
+            "m/src/test/kotlin/p/x.md", "m/src/test/groovy/p/x.csv", "m/src/test/scala/p/x.json", "m/src/main/java/p/n.txt",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, file(path, FileKind.OTHER))?.rule, path)
+        }
+        for (path in listOf("m/src/test/data/FooTest.bar.approved.txt", "m/src/test/data/FooTest.bar.approved.json")) {
+            assertNull(verdictOf(narrowing, file(path, FileKind.OTHER)), path)
+        }
+    }
+
+    @Test
     fun `a data file a build script names keeps the full run for this task only`() {
         val reach = TaskReach(true) { path -> path.startsWith("m/src/test/schema/") }
         val verdict = verdictOf(reach, file("m/src/test/schema/x.json", FileKind.OTHER))
