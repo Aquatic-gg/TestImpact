@@ -252,6 +252,7 @@ internal object ReportBuilder {
         writtenAt = outcome.writtenAt,
         changedSinceSnapshot = outcome.delta.map(scrubber::scrub),
         gitDiffSelected = outcome.gitDiffSelected,
+        baseline = outcome.baseline?.let { ImpactReport.Baseline(it.commit, it.writtenAt) },
     )
 
     private fun test(selected: SelectedTest, scrubber: PathScrubber): ImpactReport.Test {

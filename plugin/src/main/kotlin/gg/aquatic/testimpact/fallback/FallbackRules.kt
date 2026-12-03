@@ -56,7 +56,11 @@ internal object FallbackRules {
     /** The task has never had a green full run, or ran it with another Java launcher. */
     fun forHistory(facts: FallbackFacts): Verdict? {
         val record = facts.history
-            ?: return Verdict(FullRunRule.FIRST_RUN, "no earlier full run of this task is recorded", false)
+            ?: return Verdict(
+                FullRunRule.FIRST_RUN,
+                "no earlier full run of this task is recorded" + facts.baselineNote?.let { "; $it" }.orEmpty(),
+                false,
+            )
         val before = record.toolchain
         val now = facts.toolchain
         if (!before.isNullOrEmpty() && !now.isNullOrEmpty() && before != now) {

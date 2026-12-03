@@ -22,8 +22,11 @@ internal class CachingReader(
     private val statPrefilter: Boolean = true,
     digests: () -> MessageDigest = { MessageDigest.getInstance("SHA-256") },
 ) : ClassReading {
-    /** What a scan found under one root: the entries to persist and whether they differ from the snapshot. */
-    class RootResult(val entries: RootEntries, val changed: Boolean)
+    /**
+     * What a scan found under one root: the entries to persist, whether they differ from the snapshot, and how many
+     * class files had to be parsed because no snapshot knew their content.
+     */
+    class RootResult(val entries: RootEntries, val changed: Boolean, val parsed: Int = 0)
 
     private class Seen(val snapshot: RootEntries) {
         val facts = HashMap<ContentKey, ClassFacts>()
@@ -78,7 +81,7 @@ internal class CachingReader(
         val state = state(root)
         val changed = state.added > 0 || state.facts.size != state.snapshot.entries.size ||
             state.stats != state.snapshot.stats
-        return RootResult(RootEntries(state.snapshot.rootKey, state.facts, state.stats), changed)
+        return RootResult(RootEntries(state.snapshot.rootKey, state.facts, state.stats), changed, state.added)
     }
 
     private fun state(root: Path): Seen =

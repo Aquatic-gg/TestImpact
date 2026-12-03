@@ -256,6 +256,22 @@ class ReportTextTest {
     }
 
     @Test
+    fun `incremental lines name the baseline when one stood in for the snapshot`() {
+        val baseline = ImpactReport.Baseline("a".repeat(40), "2026-01-01T00:00:00Z")
+        val used = incremental("used", id = "0123456789ab", delta = listOf("a/Core.java")).copy(baseline = baseline)
+        val ignored = incremental("ignored", "filter", "0123456789ab").copy(baseline = baseline)
+
+        assertEquals(
+            "incremental: compared with baseline ${"a".repeat(40)} of 2026-01-01T00:00:00Z: 1 changed files differ",
+            ReportText.incrementalLine(used, null),
+        )
+        assertEquals(
+            "incremental: baseline 0123456789ab not used (filter), measured from the git base",
+            ReportText.incrementalLine(ignored, 5),
+        )
+    }
+
+    @Test
     fun `the incremental line follows the red memory of its task and is absent when off`() {
         val used = IncrementalOutcome(
             IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",

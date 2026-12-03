@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome.State
+import gg.aquatic.testimpact.gradle.internal.SelectionMode
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -390,6 +391,98 @@ class RecallHarnessTest {
             assertEquals(mode.sample(plan), mode.sample(plan))
             assertTrue(plan.containsAll(mode.sample(plan)))
         }
+    }
+
+    /** The builds of a second work tree: they see the mutant there and nowhere else, and fail ATest while it is applied. */
+    private inner class RoutedRuns(private val root: Path, private val missing: Set<String>) : BuildRuns {
+        val projectAtSelecting = mutableListOf<String>()
+        val rootAtSelecting = mutableListOf<String>()
+        var fullBuilds = 0
+
+        private fun mutatedHere() = Files.readString(root.resolve(relative)) != source
+
+        override fun full(): FullRun {
+            fullBuilds++
+            val failing = if (mutatedHere()) setOf("ATest") else emptySet()
+            return FullRun(true, mapOf("m:test" to TestResults(setOf("ATest", "BTest"), failing)))
+        }
+
+        override fun selecting(): SelectedRun = error("the mode selects with its own flag")
+
+        override fun selecting(incremental: Boolean): SelectedRun {
+            projectAtSelecting += Files.readString(temp.resolve(relative))
+            rootAtSelecting += Files.readString(root.resolve(relative))
+            val selected = FakeRuns(missing).selecting()
+            return selected.copy(records = selected.records.mapValues { it.value.copy(incremental = used) })
+        }
+    }
+
+    private inner class RoutedMode(private val ready: PreparedMode) : HarnessMode {
+        override val id = "routed"
+        override val selection = SelectionMode.INCREMENTAL
+        override val incremental = true
+        override fun sample(planned: List<Mutant>) = planned
+        override fun prepare(environment: ModeEnvironment) = ready
+        override fun expect(line: IncrementalLine?, mutantInPrior: Boolean): String? = null
+    }
+
+    private fun routedMode(second: Path, own: BuildRuns, promise: String? = null): PreparedMode {
+        Files.createDirectories(second.resolve(relative).parent)
+        Files.writeString(second.resolve(relative), source)
+        return object : PreparedMode {
+            override val fault: String? = null
+            override val root: Path = second
+            override val builds: BuildRuns = own
+            override fun touches(mutant: Mutant) = false
+            override fun expect(line: IncrementalLine): String? = promise
+            override fun enter() {}
+            override fun exit() {}
+            override fun close() {}
+        }
+    }
+
+    @Test
+    fun `a mode with a checkout of its own gets the mutant there, builds there and rechecks a miss there`() {
+        val second = Files.createTempDirectory("recall-second")
+        try {
+            routing(second)
+        } finally {
+            second.toFile().deleteRecursively()
+        }
+    }
+
+    private fun routing(second: Path) {
+        val routed = RoutedRuns(second, setOf("BTest"))
+        val harness = RecallHarness(project(), FakeRuns(setOf("ATest")), seed = 4, modes = listOf(RoutedMode(routedMode(second, routed))))
+        val run = harness.run()
+        val mode = run.perMode.getValue("routed")
+        assertTrue(mode.measured > 0)
+        assertEquals(emptyList(), mode.faults)
+        assertTrue(routed.rootAtSelecting.all { it != source })
+        assertTrue(routed.projectAtSelecting.all { it == source })
+        assertEquals(mode.measured, routed.fullBuilds)
+        assertEquals(0, mode.score.total.flaky)
+        assertEquals(mode.score.total.killed, mode.score.total.escaped)
+        assertContentEquals(source.toByteArray(), Files.readAllBytes(second.resolve(relative)))
+    }
+
+    @Test
+    fun `what a prepared mode promises about a task line surfaces as a fault of the mode`() {
+        val second = Files.createTempDirectory("recall-second")
+        try {
+            promising(second)
+        } finally {
+            second.toFile().deleteRecursively()
+        }
+    }
+
+    private fun promising(second: Path) {
+        val routed = RoutedRuns(second, setOf("ATest"))
+        val mode = RoutedMode(routedMode(second, routed, promise = "expected the moon"))
+        val run = RecallHarness(project(), FakeRuns(setOf("ATest")), seed = 4, modes = listOf(mode)).run()
+        val faults = run.perMode.getValue("routed").faults
+        assertTrue(faults.isNotEmpty() && faults.all { "harness fault" in it && "expected the moon" in it }, "$faults")
+        assertTrue(RecallGate.failures(run).isNotEmpty())
     }
 
     private val constantRelative = "m/src/main/kotlin/Defaults.kt"

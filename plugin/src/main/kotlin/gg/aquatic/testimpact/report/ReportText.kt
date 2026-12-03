@@ -139,14 +139,16 @@ internal object ReportText {
         "used" -> {
             val of = changed?.let { " of $it" }.orEmpty()
             val git = incremental.gitDiffSelected?.let { ", the git diff would select $it" }.orEmpty()
+            val from = incremental.baseline?.let { "baseline ${it.commit}" } ?: "snapshot ${incremental.snapshotId}"
             oneLine(
-                "incremental: compared with snapshot ${incremental.snapshotId} of ${incremental.writtenAt}: " +
+                "incremental: compared with $from of ${incremental.writtenAt}: " +
                     "${incremental.changedSinceSnapshot.size}$of changed files differ$git",
             )
         }
 
         "ignored" -> oneLine(
-            "incremental: snapshot ${incremental.snapshotId} not used (${incremental.reason}), " +
+            "incremental: ${if (incremental.baseline != null) "baseline" else "snapshot"} ${incremental.snapshotId} " +
+                "not used (${incremental.reason}), " +
                 "measured from the git base",
         )
 

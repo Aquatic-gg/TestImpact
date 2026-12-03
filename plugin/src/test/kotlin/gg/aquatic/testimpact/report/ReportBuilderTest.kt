@@ -28,6 +28,7 @@ import gg.aquatic.testimpact.gradle.internal.Tainting
 import gg.aquatic.testimpact.graph.Edge
 import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.Taint
 import gg.aquatic.testimpact.seed.NondeterministicCall
@@ -94,6 +95,19 @@ class ReportBuilderTest {
         assertEquals("filter", b.incremental?.reason)
         assertEquals(emptyList(), b.incremental?.changedSinceSnapshot)
         assertNull(c.incremental)
+        assertNull(a.incremental?.baseline)
+    }
+
+    @Test
+    fun `a baseline of the outcome reaches the report`() {
+        val used = IncrementalOutcome(
+            IncrementalOutcome.State.USED, snapshotId = "0123456789ab", writtenAt = "2026-01-01T00:00:00Z",
+            baseline = BaselineRef("a".repeat(40), "2026-01-01T00:00:00Z"),
+        )
+
+        val report = ReportFixtures.report(listOf(ReportFixtures.known(":a:test", emptyList())), incremental = mapOf(":a:test" to used))
+
+        assertEquals(ImpactReport.Baseline("a".repeat(40), "2026-01-01T00:00:00Z"), report.tasks.single().incremental?.baseline)
     }
 
     @Test

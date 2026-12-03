@@ -121,11 +121,12 @@ internal class RecallHarness(
         }
         try {
             track.ready.enter()
-            val observation = withMutant(mutant) {
-                val selected = if (track.mode.resultCache) runs.cached(track.ready.trust) else runs.selecting(track.mode.incremental)
+            val builds = track.ready.builds ?: runs
+            val observation = withMutant(mutant, track.ready.root ?: project) {
+                val selected = if (track.mode.resultCache) builds.cached(track.ready.trust) else builds.selecting(track.mode.incremental)
                 track.faults += stateFaults(track, mutant, selected)
                 track.faults += track.ready.faults(mutant, full.failing - baselineFailures)
-                observe(mutant, full, selected, baselineFailures, track.faults, fromScratch = track.mode.resultCache)
+                observe(mutant, full, selected, baselineFailures, track.faults, builds, fromScratch = track.mode.resultCache)
             }
             if (observation != null) track.observations += observation
         } finally {
@@ -149,7 +150,7 @@ internal class RecallHarness(
         }
         val inPrior = track.ready.touches(mutant)
         return lines.mapNotNull { (task, line) ->
-            track.mode.expect(line, inPrior)?.let { "${mutant.id}: harness fault, $task $it" }
+            (track.mode.expect(line, inPrior) ?: track.ready.expect(line))?.let { "${mutant.id}: harness fault, $task $it" }
         }
     }
 
@@ -181,9 +182,9 @@ internal class RecallHarness(
         return found
     }
 
-    /** Runs [block] with [mutant] applied on top of the file as it is now, null when it does not apply; the file is put back. */
-    private fun <T> withMutant(mutant: Mutant, block: () -> T): T? {
-        val file = project.resolve(mutant.path)
+    /** Runs [block] with [mutant] applied in [root] on top of the file as it is now, null when it does not apply; the file is put back. */
+    private fun <T> withMutant(mutant: Mutant, root: Path = project, block: () -> T): T? {
+        val file = root.resolve(mutant.path)
         val original = Files.readAllBytes(file)
         val mutated = SourceMutator.apply(String(original, StandardCharsets.ISO_8859_1), mutant) ?: return null
         Files.write(file, mutated.toByteArray(StandardCharsets.ISO_8859_1))
@@ -200,6 +201,7 @@ internal class RecallHarness(
         selected: SelectedRun,
         baselineFailures: Set<String>,
         mismatches: MutableList<String>,
+        rechecks: BuildRuns = runs,
         fromScratch: Boolean = false,
     ): MutantObservation {
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
@@ -212,7 +214,7 @@ internal class RecallHarness(
         val missed = broken - selected.executed
         val holders = full.results.filterValues { result -> result.failing.any { it in broken } }.keys
         val fallbacks = holders.mapNotNull { selected.records[it] }.filter { it.isFull }
-        val reproduced = missed.isEmpty() || (runs.full().failing - baselineFailures).any { it in missed }
+        val reproduced = missed.isEmpty() || (rechecks.full().failing - baselineFailures).any { it in missed }
         val keys = full.results.keys + selected.results.keys + selected.records.keys
         val candidates = keys.sumOf { key ->
             selected.records[key]?.candidates ?: full.results[key]?.executed?.size ?: selected.results[key]?.executed?.size ?: 0
