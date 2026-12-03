@@ -70,14 +70,32 @@ With `order` on (see [Configuration](Configuration.md)) the task starts the clas
 - **A damaged or foreign-version file** is ignored with one warning per build and overwritten by the next run; the report shows `durations: damaged, ignored`. Without history the order is the previous one.
 - **`clean`** deletes the file with the rest of the build directory. A file of one machine is not shared with another.
 
+## Fork count from durations
+
+With `autoForks` on (see [Configuration](Configuration.md)) a `Test` task that keeps the default `maxParallelForks` of 1 gets a fork count computed from the recorded durations of the classes it is about to run: the selected ones, or every recorded class when the whole task runs. Without a usable duration file, or with the setting off, the task keeps its own count. A task that sets `maxParallelForks` above 1 itself keeps it (`own-setting`). The count is set after the task's inputs were fingerprinted, so it never changes the cache key, and Gradle still caps the forks at `--max-workers`. Which classes run never changes.
+
+The rules, in this order:
+
+1. A class that holds at least 50% of the summed times bounds the run, more forks cannot shorten it: the task keeps its own count (`long-pole-bound`).
+2. Otherwise forks = the smallest of `ceil(total / longest)`, `total / 5000 ms` (a fork must have at least 5 seconds of recorded work), the number of classes, the cores of the machine and the idle cores (`ceil(cores * (1 - cpu load))`, at least 1). A result that does not exceed the own count keeps it (`too-short`, or `no-free-cores` when only the idle cores held it back).
+3. With more than one fork the classes start red first, then longest first, inside each fork: Gradle deals the classes to the forks round-robin, so this orders a fork's own work and does not shorten the fork. An orderer of your own still wins, see above.
+
+The classes counted are the ones the run executes: the selected ones, or every recorded class when the selection does not apply (`--tests`, an IDE filter, `-x` of the selection task) or the task owes a full run after a red quick phase. The report counts the same set, but only the classes the plugin selected: it cannot see a `--tests` or IDE filter of a later run, so for such a run the report's `forks:` line may differ from what the task logs.
+
+The task logs one info line with the count and the reason: `computed`, `own-setting`, `no-history`, `long-pole-bound`, `too-short`, `no-free-cores`, `not-fork-safe` or `recheck`. The report shows the same rules with every core counted as idle (`forks:` line, `durations.forks` in the JSON).
+
+**Not fork-safe.** A class that failed in a run with more than one fork and passed in a later run with one fork is named `not fork-safe` in the report (`durations.notForkSafe`). After a forked run that left a class red, the next run uses the own count (`recheck`), which tells a real failure from a forking problem. While a class is named, the task keeps its own count (`not-fork-safe`). To clear the name run `clean` or delete `build/testimpact/durations/<task>.txt`; fix the class first, otherwise the next forked run names it again.
+
 ### File format
 
 The file is plain text and may be read by other tools, for example to balance shards of a test run. Lines are separated by `\n`:
 
 ```
-testimpact-durations 1
+testimpact-durations 2
 run=<n>
-<class>\t<millis>\t<green|red|skipped>\t<run>
+<class>\t<millis>\t<green|red|skipped>\t<run>\t<forks>\t<runs>\t<minMs>\t<maxMs>\t<forkedRedRun>\t<singleGreenRun>
 ```
 
-`<class>` is the binary name of the top-level class (a nested class counts under its outer class, the longest suite wins), `<millis>` the milliseconds it took in run `<run>`, and the lines are sorted by class name. A class that did not run keeps its earlier line; when the file would pass 1 MiB or 10,000 classes the oldest runs are dropped first. A file with another header is not read. The layout is version 1; a new version changes the header.
+`<class>` is the binary name of the top-level class (a nested class counts under its outer class, the longest suite wins), `<millis>` the milliseconds it took in run `<run>`, and the lines are sorted by class name. A class that did not run keeps its earlier line; when the file would pass 1 MiB or 10,000 classes the oldest runs are dropped first. A file with another header is not read.
+
+The columns after `<run>` are new in version 2: `<forks>` is the peak number of test JVMs that ran at once (Gradle test executors counted +1 at start and -1 at end; JVMs one after another, as with `forkEvery` or one worker, count 1; 0 when unknown), not the configured `maxParallelForks`, `<runs>` how many runs timed the class (a skipped class is not timed: it neither counts nor seeds the range), `<minMs>` and `<maxMs>` the fastest and slowest time recorded so far, `<forkedRedRun>` the latest run in which the class failed with more than one fork and `<singleGreenRun>` the latest run in which it passed with one fork (0 for never). Times above 1,000,000,000,000 ms, or a latest time of a timed class outside `<minMs>`..`<maxMs>`, make the file damaged. A version 1 file (`testimpact-durations 1`, four columns) is still read, with `<runs>` 1, `<minMs>` and `<maxMs>` equal to `<millis>` and the rest 0 (a skipped line reads as `<runs>` 0 with range 0), and the next run writes it as version 2 without a warning. The layout is version 2; a new version changes the header.

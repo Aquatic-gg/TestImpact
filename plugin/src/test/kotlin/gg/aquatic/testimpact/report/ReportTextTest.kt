@@ -6,6 +6,10 @@ import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.durations.AlwaysRunCost
+import gg.aquatic.testimpact.durations.AlwaysRunEntry
+import gg.aquatic.testimpact.durations.LongPole
+import gg.aquatic.testimpact.durations.Spread
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.select.Selection
@@ -115,6 +119,48 @@ class ReportTextTest {
         assertEquals(
             listOf("slowest: b.Slow 5123 ms, a.Fast 7 ms"),
             ReportText.durationLines(known.copy(ordering = false, order = emptyList())),
+        )
+    }
+
+    @Test
+    fun `long pole, always run cost and spread lines of a dominant class`() {
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            false,
+            emptyList(),
+            listOf(ImpactReport.Slowest("c.Slow", 7100, "green")),
+            longPole = LongPole("c.Slow", 7100, 10000, 71),
+            alwaysRun = AlwaysRunCost(150, listOf(AlwaysRunEntry("c.A", 100, 3), AlwaysRunEntry("c.B", 50, 1))),
+            spread = listOf(Spread("c.Slow", 2000, 7100, 3)),
+        )
+
+        assertEquals(
+            listOf(
+                "slowest: c.Slow 7100 ms",
+                "long pole: c.Slow 7100 ms = 71% of 10000 ms",
+                "alwaysRun: 150 ms per run (c.A 100 ms, 3 runs, c.B 50 ms, 1 runs)",
+                "spread: c.Slow 2000..7100 ms over 3 runs",
+            ),
+            ReportText.durationLines(known),
+        )
+        assertEquals(listOf("durations: none"), ReportText.durationLines(ImpactReport.RunDurations.NONE))
+    }
+
+    @Test
+    fun `the fork line shows only when the setting is on and the not fork safe classes are named`() {
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            false,
+            emptyList(),
+            emptyList(),
+            forks = ImpactReport.Forks(true, 1, 3, "computed", 8),
+            notForkSafe = listOf("c.A", "c.B"),
+        )
+
+        assertEquals(listOf("forks: 3 of 8 cores (computed)", "not fork-safe: c.A, c.B"), ReportText.durationLines(known))
+        assertEquals(
+            listOf("not fork-safe: c.A, c.B"),
+            ReportText.durationLines(known.copy(forks = known.forks?.copy(enabled = false))),
         )
     }
 

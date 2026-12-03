@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.durations.ApplyForks
 import gg.aquatic.testimpact.durations.OrderClasses
 import gg.aquatic.testimpact.durations.OrdererJarTask
 import gg.aquatic.testimpact.durations.RecordDurations
@@ -35,6 +36,8 @@ internal object TestTaskWiring {
     private const val INCREMENTAL_ENVIRONMENT = "TEST_IMPACT_INCREMENTAL"
     private const val ORDER_PROPERTY = "testImpact.order"
     private const val ORDER_ENVIRONMENT = "TEST_IMPACT_ORDER"
+    private const val AUTO_FORKS_PROPERTY = "testImpact.autoForks"
+    private const val AUTO_FORKS_ENVIRONMENT = "TEST_IMPACT_AUTO_FORKS"
     private const val TESTS_OPTION = "--tests"
 
     fun wire(
@@ -48,10 +51,12 @@ internal object TestTaskWiring {
         if (mode == TestImpactMode.OFF) return
         val userTests = userTests(project)
         val incremental = incremental(project, extension) && mode == TestImpactMode.AUTO
-        val ordererJar = if (order(project, extension)) ordererJar(project) else null
+        val order = order(project, extension)
+        val autoForks = autoForks(project, extension)
+        val ordererJar = if (order || autoForks) ordererJar(project) else null
         for (name in project.tasks.withType(Test::class.java).names.toList()) {
             try {
-                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental, ordererJar)
+                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental, order, autoForks, ordererJar)
             } catch (e: Exception) {
                 project.logger.warn(
                     "TestImpact: could not wire task '{}' in {}, it runs as without the plugin ({}: {})",
@@ -79,6 +84,8 @@ internal object TestTaskWiring {
         mode: TestImpactMode,
         userTests: Boolean,
         incremental: Boolean,
+        order: Boolean,
+        autoForks: Boolean,
         ordererJar: Provider<RegularFile>?,
     ) {
         val testTask = project.tasks.named(name, Test::class.java)
@@ -146,7 +153,12 @@ internal object TestTaskWiring {
                 // Gradle fingerprints the classpath once and does not read it again, so the jar is on it from the start;
                 // the provider carries the task that writes it, which therefore runs before the fingerprint.
                 test.classpath += project.files(ordererJar)
-                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs))
+                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs, order, autoForks))
+            }
+            if (autoForks) {
+                // Added last, so it runs first: the listener and the orderer read the fork count it sets.
+                val owed = if (escalation != null) EscalationWiring.stateFile(project, name) else null
+                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline, owed))
             }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)
@@ -207,6 +219,25 @@ internal object TestTaskWiring {
                 providers.gradleProperty(ORDER_PROPERTY).orNull,
                 providers.environmentVariable(ORDER_ENVIRONMENT).orNull,
                 extension.order.orNull,
+            )
+        } catch (e: IllegalArgumentException) {
+            throw InvalidUserDataException("testImpact: ${e.message}", e)
+        }
+    }
+
+    /**
+     * Whether Test tasks derive their fork count from the recorded durations: the Gradle property, then the
+     * environment, then the `testImpact` block, then off.
+     *
+     * @throws InvalidUserDataException naming where an invalid value came from
+     */
+    internal fun autoForks(project: Project, extension: TestImpactExtension): Boolean {
+        val providers = project.providers
+        return try {
+            AutoForksResolution.resolve(
+                providers.gradleProperty(AUTO_FORKS_PROPERTY).orNull,
+                providers.environmentVariable(AUTO_FORKS_ENVIRONMENT).orNull,
+                extension.autoForks.orNull,
             )
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)

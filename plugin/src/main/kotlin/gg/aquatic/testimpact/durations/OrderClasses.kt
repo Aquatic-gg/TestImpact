@@ -13,18 +13,24 @@ import org.gradle.api.tasks.testing.Test
  * before. The orderer jar is on the task's classpath from configuration on, written by [OrdererJarTask] before the
  * task starts, since Gradle does not read the classpath again after it fingerprinted it; this action only checks that
  * it is there. It runs after the fingerprint, so the order file and the system properties do not change the cache key.
- * A task that has no history, or whose build already chose a Jupiter class orderer, runs as before. When the order
- * cannot be applied the task runs unordered and the build says so once.
+ * It orders when `order` is on, and also when `autoForks` is on and the task runs with several forks, then slowest
+ * first. A task that has no history, or whose build already chose a Jupiter class orderer, runs as before. When the
+ * order cannot be applied the task runs unordered and the build says so once.
  */
 internal class OrderClasses(
     private val history: Provider<RegularFile>,
     private val orderFile: Provider<RegularFile>,
     private val ordererJar: Provider<RegularFile>,
     private val service: Provider<SelectionInputsService>,
+    private val order: Boolean = true,
+    private val autoForks: Boolean = false,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
         val logger = task.logger
+        // With the fork count derived from the durations, several forks start the slowest classes first.
+        val longestFirst = autoForks && test.maxParallelForks > 1
+        if (!order && !longestFirst) return
         val read = DurationFile.read(history.get().asFile.toPath())
         val known = (read as? DurationRead.Known)?.takeIf { it.entries.isNotEmpty() }
         if (known == null) {
@@ -38,7 +44,7 @@ internal class OrderClasses(
         }
         try {
             val path = orderFile.get().asFile.toPath()
-            AtomicFile.write(path, RunOrder.order(known.entries.keys.sorted(), read).joinToString("\n", postfix = "\n"))
+            AtomicFile.write(path, RunOrder.order(known.entries.keys.sorted(), read, longestFirst).joinToString("\n", postfix = "\n"))
             val jar = ordererJar.get().asFile
             check(jar.isFile) { "the orderer jar ${jar.name} is missing" }
             check(test.classpath.files.any { it.name == jar.name }) { "the orderer jar is not on the test classpath" }
