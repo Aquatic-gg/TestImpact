@@ -68,7 +68,7 @@ class ResultCacheKeysTest {
     private fun keys(
         tests: ClassGraphResult = known(facts("t.ATest", "m.Main")),
         others: ClassGraphResult = known(facts("m.Main")),
-        scanned: SeedResult = seeds("t.ATest", "m.Main"),
+        scanned: SeedResult = seeds("t.ATest", "m.Main", "m.Listener"),
         onPath: Set<File> = setOf(library()),
         request: ResultCacheRequest = this.request,
         filter: String = "f",
