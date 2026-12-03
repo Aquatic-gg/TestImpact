@@ -11,7 +11,9 @@ import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.gradle.CachedEntry
+import gg.aquatic.testimpact.gradle.internal.ClassMiss
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.MissReason
 import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.gradle.internal.Tainting
 import gg.aquatic.testimpact.graph.UnreadableClass
@@ -67,6 +69,11 @@ class ReportSchemaTest {
             resultCache = mapOf(
                 ":c:test" to ResultCacheOutcome(
                     1, null, mapOf(KeyRefusal.NONDETERMINISTIC to 2), blocked = 1, misses = 3,
+                    missed = listOf(
+                        ClassMiss("c.BlockedTest", MissReason.RED),
+                        ClassMiss("c.FewTest", MissReason.FEW_RUNS, 2),
+                        ClassMiss("c.NewTest", MissReason.NO_ENTRY),
+                    ),
                     tainting = listOf(
                         Tainting(
                             Taint(
@@ -162,6 +169,17 @@ class ReportSchemaTest {
         for ((path, entry) in documented) {
             assertEquals(path in observed.nullable, entry.second, "nullable marker of $path")
         }
+    }
+
+    @Test
+    fun `the missed classes carry their reason and runs only for few-runs`() {
+        val json = JsonSlurper().parseText(ReportJson.render(populated())) as Map<*, *>
+        val task = (json["tasks"] as List<*>).map { it as Map<*, *> }.first { it["resultCache"] != null }
+        val missed = ((task["resultCache"] as Map<*, *>)["missed"] as List<*>).map { it as Map<*, *> }
+
+        assertEquals(listOf("red", "few-runs", "no-entry"), missed.map { it["reason"] })
+        assertEquals(listOf(false, true, false), missed.map { it.containsKey("runs") })
+        assertEquals(2, (missed[1]["runs"] as Number).toInt())
     }
 
     @Test
