@@ -243,7 +243,7 @@ class FallbackRulesTest {
     @Test
     fun `a data file in a source tree is left to the selection and any other unknown file is not`() {
         val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
-        for (path in listOf("m/src/test/data/x.json", "m/src/main/docs/n.md", "m/src/main/docs/n.adoc", "m/src/x/y.rst", "m/src/x/y.txt", "m/src/x/y.csv")) {
+        for (path in listOf("m/src/test/data/x.json", "m/src/main/docs/n.md", "m/src/main/docs/n.adoc", "m/src/x/y.rst", "m/src/x/y.txt", "m/src/test/y.csv", "m/src/x/y.md")) {
             assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
         }
         for (path in listOf("m/src/main/proto/a.proto", "m/src/main/groovy/X.groovy", "m/src/main/docs/n.pdf", "scripts/Tool.java")) {
@@ -257,6 +257,21 @@ class FallbackRulesTest {
         for (path in listOf("m/src/main/openapi/schema.json", "m/src/main/graphql/data.csv", "m/src/main/x/Y.JSON")) {
             assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
         }
+    }
+
+    @Test
+    fun `json and csv are narrowed only in known test source sets`() {
+        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        for (path in listOf(
+            "m/src/test/resources/x.json", "m/src/integrationTest/resources/x.json", "m/src/functionalTest/x.csv",
+            "m/src/jmh/data/x.json", "m/src/fooTest/resources/x.json",
+        )) {
+            assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
+        }
+        for (path in listOf("m/src/debug/resources/x.json", "m/src/free/x.csv", "m/src/custom/x.json", "m/src/testFixtures/x.json")) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+        assertNull(verdictOf(reach, file("m/src/debug/docs/n.md", FileKind.OTHER)))
     }
 
     @Test

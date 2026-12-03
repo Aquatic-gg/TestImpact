@@ -7,21 +7,24 @@ package gg.aquatic.testimpact.change
 internal object DataFiles {
     private val DOCUMENTS = setOf("md", "adoc", "rst", "txt")
 
-    /** Structured data that a code generator may read in the main source set, where nothing in the classes names it. */
+    /** Structured data that a code generator may read in a production set, where nothing in the classes names it. */
     private val STRUCTURED = setOf("json", "csv")
 
     /**
-     * True for a file inside `src/<set>/` whose full-run rule is narrowed: a document in any set, json or csv outside
-     * a main set. The set is the segment after the last `src/<set>/`, so a module nested under `src` is read as its own;
-     * `main` and a `*Main` set (Kotlin Multiplatform `commonMain`, `jvmMain`) are main sets, and so is the file when any
-     * `src/<set>/` above it names one, which keeps a folder named `src` inside a main set main.
+     * True for a file inside `src/<set>/` whose full-run rule is narrowed: a document in any set, json or csv only in a
+     * known test set (`test`, `jmh`, `integrationTest`, `functionalTest` or a name ending in `Test`). The set is the
+     * segment after the last `src/<set>/`, so a module nested under `src` is read as its own; a file below a main set
+     * (`main`, or a `*Main` such as `commonMain`) stays in it even when a folder named `src` follows. Every other set
+     * (Android variants such as `debug`, custom names) is production and keeps the full run.
      */
     fun isNarrowed(path: String): Boolean {
         val normal = path.replace('\\', '/')
         if (!inSourceTree(normal)) return false
         val extension = normal.substringAfterLast('/').substringAfterLast('.', "").lowercase()
         if (extension in DOCUMENTS) return true
-        return extension in STRUCTURED && sets(normal).none(::isMain)
+        if (extension !in STRUCTURED) return false
+        val sets = sets(normal)
+        return sets.none(::isMain) && sets.lastOrNull()?.let(::isTest) == true
     }
 
     /** The segment after each `src` that has a set and something inside it, outermost first. */
@@ -32,6 +35,10 @@ internal object DataFiles {
 
     private fun isMain(set: String): Boolean = set == MAIN || set.endsWith(MAIN_SUFFIX)
 
+    private fun isTest(set: String): Boolean = set in TEST_SETS || set.endsWith(TEST_SUFFIX)
+
+    private val TEST_SETS = setOf("test", "jmh", "integrationTest", "functionalTest")
+    private const val TEST_SUFFIX = "Test"
     private const val SRC = "src"
     private const val MAIN = "main"
     private const val MAIN_SUFFIX = "Main"
