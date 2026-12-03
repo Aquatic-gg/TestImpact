@@ -155,7 +155,6 @@ internal object TestTaskWiring {
                 .optional()
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
-            val path = test.path
             val taskKey = TaskKey.of(project.buildTreePath, test.name)
             test.inputs.property("testImpactSelectionRan", selectionInputs.map { it.hasSelected(taskKey) })
             val baseline = test.filter.includePatterns.toSet()
@@ -172,13 +171,13 @@ internal object TestTaskWiring {
                 RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline, taskKey), cachedRun, capture, taskKey),
             )
             val durations = durationsFile(project, name)
-            test.doFirst(RecordDurations(durations, selectionInputs, path))
+            test.doFirst(RecordDurations(durations, selectionInputs, taskKey))
             if (ordererJar != null) {
                 val orderFile = project.layout.buildDirectory.file("testimpact/order/${FallbackCapture.fileName(name)}.txt")
                 // Gradle fingerprints the classpath once and does not read it again, so the jar is on it from the start;
                 // the provider carries the task that writes it, which therefore runs before the fingerprint.
                 test.classpath += project.files(ordererJar)
-                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs, order, autoForks))
+                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs, taskKey, order, autoForks))
             }
             if (autoForks) {
                 // Added after them, so it runs before them: the listener and the orderer read the fork count it sets.

@@ -19,12 +19,13 @@ internal class EscalatedAction(
     private val service: Provider<EscalationService>,
     private val baseline: Set<String>,
     private val quickPath: String,
+    private val taskKey: String,
     private val delegate: Action<Task>,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return delegate.execute(task)
         if (!EscalatedState.isEscalated(test, state, baseline)) return delegate.execute(task)
-        val outcome = service.get().quickOutcome(task.path)
+        val outcome = service.get().quickOutcome(taskKey)
         if (outcome != null && outcome.red) {
             throw GradleException(message(task.path, outcome.failures, outcome.unknown, outcome.notRun))
         }

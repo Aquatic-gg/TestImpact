@@ -21,19 +21,20 @@ internal class Escalation(
     private val service: Provider<EscalationService>,
     private val quick: TaskProvider<Test>,
     private val quickPath: String,
+    private val taskKey: String,
 ) {
     /** The `onlyIf` of the task: a run owed in full is never skipped for an empty selection. */
     fun spec(delegate: Spec<Task>, baseline: Set<String>): Spec<Task> = EscalatedSpec(state, baseline, delegate)
 
     /** The selection hook of the task, wrapped: it stops on a red quick phase, and leaves the task unnarrowed. */
     fun action(delegate: Action<Task>, baseline: Set<String>): Action<Task> =
-        EscalatedAction(state, service, baseline, quickPath, delegate)
+        EscalatedAction(state, service, baseline, quickPath, taskKey, delegate)
 
     /** Orders the quick task first, records the run, and keeps a task with red memory out of up-to-date and the cache. */
     fun configure(test: Test, baseline: Set<String>) {
         test.dependsOn(quick)
         test.usesService(service)
-        test.doFirst(RedRecorder(state, service, test.path, null, baseline))
+        test.doFirst(RedRecorder(state, service, taskKey, null, baseline))
         val notEscalated = NotEscalated(state, baseline)
         test.outputs.upToDateWhen(notEscalated)
         test.outputs.cacheIf("TestImpact: no red run is waiting for a full run", notEscalated)

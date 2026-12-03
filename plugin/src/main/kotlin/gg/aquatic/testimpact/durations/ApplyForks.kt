@@ -50,7 +50,7 @@ internal class ApplyForks(
                 running.maxOfOrNull { it.millis } ?: 0L, cores, free,
             )
         } catch (e: Exception) {
-            if (service.get().warnOnce("forks:${task.path}")) {
+            if (service.get().warnOnce("forks:$taskKey")) {
                 logger.warn("TestImpact {}: the fork count could not be derived, the task keeps its own ({}: {})", task.path, e.javaClass.name, e.message)
             }
         }
