@@ -57,6 +57,8 @@ internal object ResultCacheLookup {
     class Result(val decision: TaskSelection, val outcome: ResultCacheOutcome, val keys: Map<String, String> = emptyMap())
 
     /**
+     * @param fired every fallback rule the change set triggers, see [gg.aquatic.testimpact.fallback.FallbackRules.firedBy]:
+     * the decision names only the first, and one rule outside the cacheable set is enough to refuse.
      * @param keys computed only when every other check passed, because it reads the class graph.
      */
     fun apply(
@@ -64,9 +66,10 @@ internal object ResultCacheLookup {
         mode: TestImpactMode,
         red: RedState,
         store: ResultStore,
+        fired: Set<FullRunRule> = emptySet(),
         keys: () -> Keys,
     ): Result {
-        refusal(decision, mode, red)?.let { return Result(decision, ResultCacheOutcome(0, it)) }
+        refusal(decision, mode, red, fired)?.let { return Result(decision, ResultCacheOutcome(0, it)) }
         val available = when (val found = keys()) {
             is Keys.Unavailable -> return Result(decision, ResultCacheOutcome(0, found.reason))
             is Keys.Available -> found
@@ -103,11 +106,13 @@ internal object ResultCacheLookup {
         return Result(without(decision, available, reused), outcome, running)
     }
 
-    private fun refusal(decision: TaskSelection, mode: TestImpactMode, red: RedState): String? = when {
+    private fun refusal(decision: TaskSelection, mode: TestImpactMode, red: RedState, fired: Set<FullRunRule>): String? = when {
         mode != TestImpactMode.AUTO -> "mode is not auto"
         decision.outcome == TaskOutcome.EMPTY -> "no class is selected"
         decision.outcome == TaskOutcome.FULL && decision.fullRule !in FULL_RULES ->
             "the run is full because of ${decision.fullRule}"
+        fired.any { it.id !in FULL_RULES } ->
+            "the change set triggers ${fired.first { it.id !in FULL_RULES }.id}"
         red.isCorrupt() || red.fullRunRequired || red.unknownFailure || red.red.isNotEmpty() ||
             (red.lastResult != null && red.lastResult != RunResult.GREEN) ->
             "an earlier run of the task failed or was not finished"

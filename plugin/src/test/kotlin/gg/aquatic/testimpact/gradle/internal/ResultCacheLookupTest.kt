@@ -71,7 +71,8 @@ class ResultCacheLookupTest {
         keys: ResultCacheLookup.Keys,
         red: RedState = RedState.NONE,
         mode: TestImpactMode = TestImpactMode.AUTO,
-    ) = ResultCacheLookup.apply(decision, mode, red, store("now"), { keys })
+        fired: Set<FullRunRule> = emptySet(),
+    ) = ResultCacheLookup.apply(decision, mode, red, store("now"), fired) { keys }
 
     @Test
     fun `a class that passed three builds is left out of a selection`() {
@@ -186,6 +187,43 @@ class ResultCacheLookupTest {
         }
         val unknown = apply(full("mode-full"), keys(listOf("a.ATest")))
         assertTrue(unknown.outcome.refusal != null)
+    }
+
+    @Test
+    fun `one fired rule outside the cacheable set refuses a full run that names a cacheable one`() {
+        passed("a.ATest", builds = 3)
+        val decision = full(FullRunRule.BUILD_LOGIC.id)
+
+        val both = apply(decision, keys(listOf("a.ATest")), fired = setOf(FullRunRule.BUILD_LOGIC, FullRunRule.UNKNOWN_FILE_TYPE))
+        assertSame(decision, both.decision)
+        assertTrue(both.outcome.refusal.orEmpty().contains(FullRunRule.UNKNOWN_FILE_TYPE.id), both.outcome.refusal)
+
+        val only = apply(decision, keys(listOf("a.ATest")), fired = setOf(FullRunRule.BUILD_LOGIC, FullRunRule.DEPENDENCY_CHANGE))
+        assertEquals(1, only.outcome.reused)
+    }
+
+    @Test
+    fun `a data file change refuses a selection too`() {
+        passed("a.ATest", builds = 3)
+        val decision = selected("a.ATest")
+
+        val result = apply(decision, keys(listOf("a.ATest")), fired = setOf(FullRunRule.UNKNOWN_FILE_TYPE))
+
+        assertSame(decision, result.decision)
+        assertTrue(result.outcome.refusal != null)
+    }
+
+    @Test
+    fun `classes that use the network, a random source or a container are never left out of a full run`() {
+        passed("a.NetTest", "a.RandomTest", "a.ContainerTest", "a.PureTest", builds = 5)
+        val names = listOf("a.NetTest", "a.RandomTest", "a.ContainerTest", "a.PureTest")
+        val refused = names.take(3).associateWith { KeyRefusal.NONDETERMINISTIC }
+
+        val result = apply(full(), keys(names, refused = refused))
+
+        assertEquals(listOf("a.ContainerTest", "a.NetTest", "a.RandomTest"), result.decision.runClasses.sorted())
+        assertEquals(listOf("a.PureTest"), result.decision.cached.map { it.className })
+        assertTrue(result.keys.isEmpty(), "a class without a key is never recorded")
     }
 
     @Test
