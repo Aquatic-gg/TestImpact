@@ -33,9 +33,10 @@ import java.util.concurrent.atomic.AtomicReference
  * class suite finished green before the stop; the failures and these green classes together decide what stays red.
  *
  * @param phase decides what the run covers; asked once, when the run starts.
- * @param testPath the build-tree path of the Test task the outcome belongs to, also for a quick run.
+ * @param testPath the project path of the Test task, only for log lines.
  * @param service receives the outcome of a [RunPhase.QUICK] run.
  * @param stops whether the task stops at its first failure (`failFast`).
+ * @param taskKey the build-tree path of the Test task the outcome belongs to, also for a quick run.
  */
 internal class RedListener(
     private val stateFile: Path,
@@ -44,6 +45,7 @@ internal class RedListener(
     private val service: EscalationService?,
     private val warn: (String) -> Unit,
     private val stops: Boolean = false,
+    private val taskKey: String = testPath,
 ) : TestListener {
     private val failures: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val finishedGreen: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -97,7 +99,7 @@ internal class RedListener(
         try {
             write(next)
         } finally {
-            if (start.phase == RunPhase.QUICK) service?.quickFinished(testPath, recorded, unknown, next.quickNotRun)
+            if (start.phase == RunPhase.QUICK) service?.quickFinished(taskKey, recorded, unknown, next.quickNotRun)
         }
     }
 

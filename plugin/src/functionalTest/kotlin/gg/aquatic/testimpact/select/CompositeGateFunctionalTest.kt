@@ -5,11 +5,13 @@ import gg.aquatic.testimpact.gradle.GitFixture
 import gg.aquatic.testimpact.gradle.ImpactFixture
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
+import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -62,7 +64,9 @@ class CompositeGateFunctionalTest {
         val second = run(configurationCache = true, "test")
 
         assertTrue(Files.exists(report(projectDir, "app.OtherTest")), "the root build must not apply a selection its select task did not mark")
-        assertFalse(Files.exists(report(included, "app.OtherTest")), second.output)
+        assertEquals(TaskOutcome.SUCCESS, second.task(":incl:test")?.outcome, second.output)
+        assertTrue(Files.exists(report(included, "app.CalcTest")), second.output)
+        assertFalse(Files.exists(report(included, "app.OtherTest")), "the included build keeps the selection its own select task marked")
     }
 
     private fun prepare(changeRoot: Boolean = true, changeIncluded: Boolean = true) {

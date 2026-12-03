@@ -11,14 +11,14 @@ import org.gradle.api.tasks.testing.Test
 
 /**
  * Attaches a [RedListener] to a Test task just before it runs. The listener is created at execution time, so the task
- * action holds only values the configuration cache can store: the state file, the service, the test path and the
+ * action holds only values the configuration cache can store: the state file, the service, the task key and the
  * build script's own include patterns. A fixed [phase] is for the quick task; without one the phase is read from the
  * filter when the run starts, after the selection has narrowed it.
  */
 internal class RedRecorder(
     private val state: Provider<RegularFile>,
     private val service: Provider<EscalationService>,
-    private val testPath: String,
+    private val taskKey: String,
     private val phase: RunPhase?,
     private val baseline: Set<String>,
 ) : Action<Task> {
@@ -32,7 +32,7 @@ internal class RedRecorder(
         }
         val stops = (testTask as? Test)?.failFast == true
         testTask.addTestListener(
-            RedListener(state.get().asFile.toPath(), phaseOf, testPath, service.get(), { logger.warn(it) }, stops),
+            RedListener(state.get().asFile.toPath(), phaseOf, task.path, service.get(), { logger.warn(it) }, stops, taskKey),
         )
     }
 }

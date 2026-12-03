@@ -113,7 +113,7 @@ class RecordSnapshotTest {
     @kotlin.test.Test
     fun `an offer of the same task path in another build does not hold the snapshot back`() {
         arrange()
-        inputs.get().offerResults(":incl:test", ResultOffer("", mapOf("a.ATest" to "a".repeat(64)), 1))
+        inputs.get().offerResults(":test", ResultOffer("", mapOf("a.ATest" to "a".repeat(64)), 1))
 
         assertNull(promote())
     }

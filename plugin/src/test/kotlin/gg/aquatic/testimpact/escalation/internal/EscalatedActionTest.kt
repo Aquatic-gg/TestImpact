@@ -10,6 +10,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class EscalatedActionTest {
+    private companion object {
+        const val KEY = ":test"
+    }
+
     @TempDir
     lateinit var temp: Path
 
@@ -28,13 +32,9 @@ class EscalatedActionTest {
     @kotlin.test.Test
     fun `a red quick phase of another build with the same task path does not stop the task`() {
         val delegate = Counting()
-        fixture.service.get().quickFinished(":incl:test", setOf("app.CalcTest"), false)
-        action(EscalationTestProject.REQUIRED, delegate).execute(fixture.task())
+        fixture.service.get().quickFinished(":test", setOf("app.CalcTest"), false)
+        action(EscalationTestProject.REQUIRED, delegate, ":incl:test").execute(fixture.task())
         assertEquals(0, delegate.calls)
-    }
-
-    private companion object {
-        const val KEY = ":test"
     }
 
     @kotlin.test.Test
@@ -64,7 +64,7 @@ class EscalatedActionTest {
     fun `a red quick phase stops the build naming the classes and the way out`() {
         val delegate = Counting()
         val task = fixture.task()
-        fixture.service.get().quickFinished(KEY,setOf("app.CalcTest", "app.AdderTest"), false)
+        fixture.service.get().quickFinished(KEY, setOf("app.CalcTest", "app.AdderTest"), false)
         val failure = assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, delegate).execute(task) }
         assertTrue("app.AdderTest, app.CalcTest" in failure.message.orEmpty(), failure.message)
         assertTrue("-x testImpactQuickTest" in failure.message.orEmpty(), failure.message)
@@ -74,7 +74,7 @@ class EscalatedActionTest {
     @kotlin.test.Test
     fun `a stopped quick phase says how many red classes did not run`() {
         val task = fixture.task()
-        fixture.service.get().quickFinished(KEY,setOf("app.CalcTest"), false, 2)
+        fixture.service.get().quickFinished(KEY, setOf("app.CalcTest"), false, 2)
         val failure = assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, Counting()).execute(task) }
         assertTrue("it stopped at the first failure, 2 red classes did not run" in failure.message.orEmpty(), failure.message)
         assertTrue("-x testImpactQuickTest" in failure.message.orEmpty(), failure.message)
@@ -83,7 +83,7 @@ class EscalatedActionTest {
     @kotlin.test.Test
     fun `a quick phase that was not stopped does not mention a stop`() {
         val task = fixture.task()
-        fixture.service.get().quickFinished(KEY,setOf("app.CalcTest"), false)
+        fixture.service.get().quickFinished(KEY, setOf("app.CalcTest"), false)
         val failure = assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, Counting()).execute(task) }
         assertTrue("stopped" !in failure.message.orEmpty(), failure.message)
     }
@@ -91,7 +91,7 @@ class EscalatedActionTest {
     @kotlin.test.Test
     fun `more than ten classes are counted`() {
         val task = fixture.task()
-        fixture.service.get().quickFinished(KEY,(1..12).map { "app.T%02d".format(it) }.toSet(), false)
+        fixture.service.get().quickFinished(KEY, (1..12).map { "app.T%02d".format(it) }.toSet(), false)
         val failure = assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, Counting()).execute(task) }
         assertTrue("and 2 more" in failure.message.orEmpty(), failure.message)
     }
@@ -99,14 +99,14 @@ class EscalatedActionTest {
     @kotlin.test.Test
     fun `a failure without a class also stops the build`() {
         val task = fixture.task()
-        fixture.service.get().quickFinished(KEY,emptySet(), true)
+        fixture.service.get().quickFinished(KEY, emptySet(), true)
         assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, Counting()).execute(task) }
     }
 
     @kotlin.test.Test
     fun `a green quick phase lets the full run start`() {
         val task = fixture.task()
-        fixture.service.get().quickFinished(KEY,emptySet(), false)
+        fixture.service.get().quickFinished(KEY, emptySet(), false)
         action(EscalationTestProject.REQUIRED, Counting()).execute(task)
     }
 
@@ -115,7 +115,7 @@ class EscalatedActionTest {
         val delegate = Counting()
         val task = fixture.task()
         task.setTestNameIncludePatterns(listOf("app.OtherTest"))
-        fixture.service.get().quickFinished(KEY,setOf("app.CalcTest"), false)
+        fixture.service.get().quickFinished(KEY, setOf("app.CalcTest"), false)
         action(EscalationTestProject.REQUIRED, delegate).execute(task)
         assertEquals(1, delegate.calls)
     }
