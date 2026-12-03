@@ -47,6 +47,14 @@ class DurationFileTest {
     }
 
     @Test
+    fun `a skipped line of a version 1 file reads as no timed run and seeds no range`() {
+        val old = assertIs<DurationRead.Known>(read(header + "a.A\t0\tskipped\t1\n"))
+        assertEquals(DurationEntry("a.A", 0, DurationResult.SKIPPED, 1, 0, 0, 0, 0, 0, 0), old.entries["a.A"])
+        val after = DurationFile.merge(old, listOf(entry("a.A", 400)), 1)
+        assertEquals(DurationEntry("a.A", 400, DurationResult.GREEN, 3, 1, 1, 400, 400, 0, 3), after.entries["a.A"])
+    }
+
+    @Test
     fun `merge counts runs and folds the time range`() {
         var known = DurationFile.merge(null, listOf(entry("a.A", 500)))
         known = DurationFile.merge(known, listOf(entry("a.A", 100)))

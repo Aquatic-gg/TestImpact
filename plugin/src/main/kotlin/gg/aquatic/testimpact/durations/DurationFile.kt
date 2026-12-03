@@ -21,7 +21,8 @@ import java.nio.file.Path
  * Lines end with LF; entries are sorted by class name, each with its milliseconds, result, the number of the run that
  * measured it, the forks of that run, the number of runs that timed it (a skipped class is not timed), the smallest and
  * largest time, and the latest run that failed forked and that passed single. Times stay within about 31 years and the
- * latest time of a timed class lies between the smallest and the largest. A version 1 file (the first four columns) is still read and is rewritten as version 2.
+ * latest time of a timed class lies between the smallest and the largest. A version 1 file (the first four columns) is still read and is rewritten as version 2; its
+ * skipped lines read as 0 runs with range 0, like a skipped line of version 2.
  * The file is untrusted input: a foreign header, an unparsable or duplicate line, an inconsistent value, a refused class
  * name (see [ClassNames.isValid]) or a size over the limits reads as [DurationRead.Damaged].
  */
@@ -145,7 +146,13 @@ internal object DurationFile {
         val result = DurationResult.fromText(parts[2]) ?: return null
         val run = number(parts[3]) ?: return null
         if (run < 1 || run > fileRun) return null
-        if (version == 1) return DurationEntry(name, millis, result, run)
+        if (version == 1) {
+            return if (result == DurationResult.SKIPPED) {
+                DurationEntry(name, millis, result, run, runs = 0, minMs = 0, maxMs = 0)
+            } else {
+                DurationEntry(name, millis, result, run)
+            }
+        }
 
         val forks = number(parts[4]) ?: return null
         val runs = number(parts[5]) ?: return null

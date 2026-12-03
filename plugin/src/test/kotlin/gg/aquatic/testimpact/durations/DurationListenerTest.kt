@@ -83,11 +83,14 @@ class DurationListenerTest {
     }
 
     @Test
-    fun `the executors that ran are the fork count of the run`() {
+    fun `overlapping executors make the peak the fork count of the run`() {
         val l = listener()
         val first = descriptor(null, root, "Gradle Test Executor 1")
         val second = descriptor(null, root, "Gradle Test Executor 2")
         val third = descriptor(null, root, "Gradle Test Executor 3")
+        l.beforeSuite(first)
+        l.beforeSuite(second)
+        l.beforeSuite(third)
         l.afterSuite(descriptor("app.RedTest", first), result(bad, 40))
         l.afterSuite(first, result(bad, 40))
         l.afterSuite(descriptor("app.OkTest", second), result(ok, 40))
@@ -98,6 +101,38 @@ class DurationListenerTest {
         assertEquals(3, entries.getValue("app.RedTest").forks)
         assertEquals(1, entries.getValue("app.RedTest").forkedRedRun)
         assertEquals(0, entries.getValue("app.OkTest").forkedRedRun)
+    }
+
+    @Test
+    fun `executors running one after another peak at one, so a red class is not forked red`() {
+        val l = listener()
+        for (n in 1..3) {
+            val executor = descriptor(null, root, "Gradle Test Executor $n")
+            l.beforeSuite(executor)
+            if (n == 1) l.afterSuite(descriptor("app.RedTest", executor), result(bad, 40))
+            l.afterSuite(executor, result(ok, 1))
+        }
+        l.afterSuite(root, result(bad, 80))
+        val entry = known().entries.getValue("app.RedTest")
+        assertEquals(1, entry.forks)
+        assertEquals(0, entry.forkedRedRun)
+    }
+
+    @Test
+    fun `a partial overlap peaks at two`() {
+        val l = listener()
+        val first = descriptor(null, root, "Gradle Test Executor 1")
+        val second = descriptor(null, root, "Gradle Test Executor 2")
+        val third = descriptor(null, root, "Gradle Test Executor 3")
+        l.beforeSuite(first)
+        l.beforeSuite(second)
+        l.afterSuite(first, result(ok, 1))
+        l.beforeSuite(third)
+        l.afterSuite(descriptor("app.RedTest", third), result(bad, 40))
+        l.afterSuite(second, result(ok, 1))
+        l.afterSuite(third, result(ok, 1))
+        l.afterSuite(root, result(bad, 80))
+        assertEquals(2, known().entries.getValue("app.RedTest").forks)
     }
 
     @Test

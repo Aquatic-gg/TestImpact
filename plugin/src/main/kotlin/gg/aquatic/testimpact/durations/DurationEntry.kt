@@ -3,8 +3,8 @@ package gg.aquatic.testimpact.durations
 /**
  * One class of the duration file: [millis] it took in the run numbered [run], and how it ended.
  *
- * @property forks the effective `maxParallelForks` of that run, 0 when unknown (a version 1 file).
- * @property runs how many runs measured the class; [minMs] and [maxMs] bound its recorded times.
+ * @property forks the peak number of test JVMs that ran at once in that run, 0 when unknown (a version 1 file).
+ * @property runs how many runs timed the class (a skipped run is not counted); [minMs] and [maxMs] bound its recorded times.
  * @property forkedRedRun the latest run in which the class failed with more than one fork, 0 for never.
  * @property singleGreenRun the latest run in which the class passed with a single fork, 0 for never.
  */

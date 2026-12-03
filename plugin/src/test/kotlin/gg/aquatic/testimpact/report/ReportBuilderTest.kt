@@ -331,6 +331,44 @@ class ReportBuilderTest {
     private fun history(vararg entries: DurationEntry) =
         DurationRead.Known(3, entries.associateBy { it.className })
 
+    private fun evenHistory() = history(
+        DurationEntry("c.ServiceTest", 10_000, DurationResult.GREEN, 3),
+        DurationEntry("c.B", 10_000, DurationResult.GREEN, 3),
+        DurationEntry("c.C", 10_000, DurationResult.GREEN, 3),
+        DurationEntry("c.D", 10_000, DurationResult.GREEN, 3),
+    )
+
+    @Test
+    fun `the fork rule counts every recorded class while the task owes a full run`() {
+        val selections = listOf(ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest())))
+        val setting = ForkSetting(true, mapOf(":c:test" to 1), 8)
+
+        val narrowed = ReportFixtures.report(selections, durations = mapOf(":c:test" to evenHistory()), forkSetting = setting)
+        val owed = ReportFixtures.report(
+            selections,
+            memory = mapOf(":c:test" to RedState(true, setOf("c.B"), false, RunPhase.FULL, RunResult.RED)),
+            durations = mapOf(":c:test" to evenHistory()),
+            forkSetting = setting,
+        )
+
+        assertEquals(1, narrowed.tasks.single().durations.forks?.computed)
+        val shown = owed.tasks.single()
+        assertTrue(shown.redMemory.fullRunRequired)
+        assertEquals(ImpactReport.Forks(true, 1, 4, "computed", 8), shown.durations.forks)
+    }
+
+    @Test
+    fun `a task without a duration history shows no fork rule`() {
+        val report = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest()))),
+            forkSetting = ForkSetting(true, mapOf(":c:test" to 1), 8),
+        )
+
+        val durations = report.tasks.single().durations
+        assertEquals(ImpactReport.DurationState.NONE, durations.state)
+        assertNull(durations.forks)
+    }
+
     @Test
     fun `durations show the slowest classes first and order the selected classes when ordering is on`() {
         val read = history(
