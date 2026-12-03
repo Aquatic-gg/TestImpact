@@ -61,6 +61,30 @@ class ModeEnvironmentTest {
         assertTrue(Files.exists(project.resolve("A.java")))
     }
 
+    private class Recording(private val head: MutableList<String>, private val root: Path) : BuildRuns {
+        override fun full(): FullRun = FullRun(true, emptyMap())
+        override fun selecting(): SelectedRun = SelectedRun(emptyMap(), emptyMap(), emptyList())
+        override fun recording(): SelectedRun {
+            head += RecallGit.run(root, "symbolic-ref", "-q", "--short", "HEAD").trim()
+            return selecting()
+        }
+        override fun lastNotes(): List<String> = listOf("core:test SKIPPED")
+    }
+
+    @Test
+    fun `the second work tree sits on a branch that is gone after close, and the prime says what it did`() {
+        val project = project(repository = true)
+        val heads = mutableListOf<String>()
+        val other = Recording(heads, sibling)
+        ModeEnvironment(project, Builds(other), "A.java").use { environment ->
+            assertEquals(emptyMap(), environment.snapshotsInWorktree("W"))
+            assertEquals(listOf("core:test SKIPPED"), environment.primeNotes("W", worktree = true))
+            assertEquals(emptyList(), environment.primeNotes("W", worktree = false))
+        }
+        assertEquals(1, heads.size)
+        assertFalse(RecallGit.run(project, "branch", "--list").contains(heads.single()), "the branch of the work tree must be deleted")
+    }
+
     @Test
     fun `a project whose builds cannot make a second work tree creates nothing`() {
         val project = project(repository = true)

@@ -17,6 +17,8 @@ internal object RecallGate {
             if (mode.measured != mode.planned) failures += "$id: measured ${mode.measured} of ${mode.planned} mutants"
             if (mode.score.total.killed == 0) failures += "$id: no mutant was killed, so the mode says nothing about recall"
         }
+        val unexplained = run.mismatches.size - run.perMode.values.sumOf { it.faults.size }
+        if (unexplained > 0) failures += "$unexplained selection file or executed class mismatch(es) outside the mode faults"
         return failures
     }
 }

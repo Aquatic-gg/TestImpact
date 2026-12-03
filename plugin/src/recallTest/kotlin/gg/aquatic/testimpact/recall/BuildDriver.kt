@@ -40,6 +40,7 @@ internal class BuildDriver(
 ) : BuildRuns {
     private val projectDirectories: Path = testKitDir.resolve("recall-projects.txt")
     private val initScript: Path = writeInitScript(cacheDir)
+    private var lastNotes: List<String> = emptyList()
 
     override fun full(): FullRun {
         clear(RESULTS)
@@ -67,11 +68,14 @@ internal class BuildDriver(
 
     override fun selecting(): SelectedRun = selecting(incremental = false)
 
-    override fun selecting(incremental: Boolean): SelectedRun {
+    override fun selecting(incremental: Boolean): SelectedRun = selecting(incremental, buildCache = true)
+
+    private fun selecting(incremental: Boolean, buildCache: Boolean): SelectedRun {
         clear(RESULTS)
         clear(SELECTION)
         clear(ESCALATION)
-        val execution = execute("auto", incremental = incremental)
+        val execution = execute("auto", buildCache = buildCache, incremental = incremental)
+        lastNotes = execution.notes
         val results = readResults()
         val problems = mutableListOf<String>()
         problems += execution.unreadableIncremental.map { "unreadable incremental line of $it" }
@@ -87,6 +91,13 @@ internal class BuildDriver(
             problems += "$task failed without a failing test$why$record"
         }
         return SelectedRun(results, records, problems)
+    }
+
+    override fun lastNotes(): List<String> = lastNotes
+
+    override fun recording(): SelectedRun {
+        clear(HISTORY)
+        return selecting(incremental = true, buildCache = false)
     }
 
     override fun forWorktree(root: Path): BuildRuns =
@@ -121,11 +132,13 @@ internal class BuildDriver(
         val reasons: Map<String, String>,
         val incremental: Map<String, IncrementalLine> = emptyMap(),
         val unreadableIncremental: List<String> = emptyList(),
+        val notes: List<String> = emptyList(),
     )
 
     private fun execute(mode: String, buildCache: Boolean = true, incremental: Boolean = false): Execution {
         val arguments = buildList {
             addAll(listOf("test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain"))
+            if (incremental) add("--info")
             add("-PtestImpact=$mode")
             if (incremental) add("-PtestImpact.incremental=true")
             addAll(listOf("--init-script", initScript.toString()))
@@ -149,8 +162,11 @@ internal class BuildDriver(
         val reasons = failureReasons(result.output).mapKeys { resultKey(it.key, directories) }
         val unreadable = mutableListOf<String>()
         val lines = IncrementalLine.fromConsole(result.output, unreadable).mapKeys { resultKey(it.key, directories) }
+        val outcomes = result.tasks.filter { it.path.substringAfterLast(':').contains("test", ignoreCase = true) }
+            .map { "${resultKey(it.path, directories)} ${it.outcome}" }
+        val notes = outcomes + SNAPSHOT_NOTE.findAll(result.output).map { it.value.trim() }.toList()
         return Execution(
-            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable,
+            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable, notes,
         )
     }
 
@@ -300,10 +316,12 @@ internal class BuildDriver(
         private const val RESULTS = "test-results"
         private const val SELECTION = "testimpact/selection"
         private const val ESCALATION = "testimpact/escalation"
-        private const val SNAPSHOTS = "testimpact/incremental"
+        private const val HISTORY = "testimpact/history"
+        private const val SNAPSHOTS ="testimpact/incremental"
         private const val SNAPSHOT_SUFFIX = ".snapshot"
         private const val NANOS_PER_MINUTE = 60_000_000_000L
         private const val MAX_REASON = 200
+        private val SNAPSHOT_NOTE = Regex("(?m)^.*TestImpact \\S+: (?:no snapshot recorded|snapshot recorded|the snapshot could not).*$")
         private val SKIPPED = setOf(".git", ".gradle", "node_modules", "src", ".idea")
 
         /** Where the snapshot [relative] to [root] goes: a `.snapshot` file in `testimpact/incremental` of a build directory of the project. */

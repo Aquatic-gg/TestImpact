@@ -58,7 +58,13 @@ internal class IncrementalPreparation private constructor(
                 scenario == IncrementalScenario.OTHER_BASE -> rebased(environment.snapshotsAt(tag))
                 else -> environment.snapshotsAt(tag)
             }
-            val fault = if (tag != null && snapshots.isEmpty()) "the priming build for ${scenario.id} left no snapshot" else null
+            val fault = if (tag != null && snapshots.isEmpty()) {
+                val notes = environment.primeNotes(tag, scenario == IncrementalScenario.OTHER_WORKTREE)
+                val said = if (notes.isEmpty()) "" else ": " + notes.joinToString("; ")
+                "the priming build for ${scenario.id} left no snapshot$said"
+            } else {
+                null
+            }
             return IncrementalPreparation(project, runs, scenario, prior, snapshots, fault)
         }
 

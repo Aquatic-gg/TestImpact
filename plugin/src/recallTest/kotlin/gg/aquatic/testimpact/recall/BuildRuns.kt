@@ -25,6 +25,15 @@ internal interface BuildRuns {
         return selecting()
     }
 
+    /**
+     * The incremental build that records snapshots: every task runs its whole suite (no run history, no build cache), so a green
+     * one records a snapshot even for a task the prior edit alone selects nothing for, or one another checkout already cached.
+     */
+    fun recording(): SelectedRun = selecting(true)
+
+    /** What the last selecting build said about its test tasks and their snapshots: outcome and the plugin's reason, for a fault text. */
+    fun lastNotes(): List<String> = emptyList()
+
     /** The same builds in another checkout of the project at [root], or null when this run cannot build one. */
     fun forWorktree(root: Path): BuildRuns? = null
 

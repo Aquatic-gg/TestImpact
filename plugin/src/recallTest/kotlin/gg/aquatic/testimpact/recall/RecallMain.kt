@@ -94,6 +94,12 @@ internal object RecallMain {
             }
             out.print(report.text(aggregateOnly = external) + mismatchNote)
             out.println("measured ${run.measured} of ${run.planned} planned mutants")
+            val gate = RecallGate.failures(run)
+            if (gate.isNotEmpty()) {
+                out.println("the recall gate failed (${gate.size}):")
+                gate.forEach { out.println("  $it") }
+                return RUN_ERROR
+            }
         }
         return 0
     }

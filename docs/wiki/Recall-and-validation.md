@@ -40,8 +40,10 @@ Every way the plugin can skip tests has a harness mode, and a run measures all o
 | `incremental-fresh` | `incremental` on, the snapshot was recorded from this tree: the mutant differs from it, plus at most the one file that consumes it (1 or 2 changed files). |
 | `incremental-stale` | The snapshot is older than the tree: the prior edit and the mutant both count as changed. |
 | `incremental-absent` | `incremental` on without a snapshot. |
-| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project; it is refused only for its toolchain, settings or filter, otherwise it is used. |
+| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project (on a branch of its own, as a detached HEAD has no base and runs everything); the plugin keys nothing on the path, so the snapshot is used like a fresh one (1 or 2 changed files). |
 | `incremental-other-base` | The snapshot names another base commit and has to be refused. |
+
+The snapshots come from a real green incremental build of the tree with the prior edit, run without run history and without the build cache: every task then runs its whole suite and records a snapshot. With a history a task the prior edit selects nothing for is skipped and records none, and a task restored from the cache or found up to date runs no recording step either, so the prime would leave only some tasks a snapshot. A prime that still leaves none is a harness fault that carries the outcome of the test tasks and the plugin's reason (`no snapshot recorded (...)`).
 
 The incremental modes measure the first 8 planned mutants (the kinds take turns, so every kind is in it) and up to 2 more in the file of the prior edit. The state a task reports on its console line has to be the one the mode promises; any other state, or no incremental line at all, is a harness fault. A task a change rule ran in full (build logic, resource, unknown file type) never reaches the snapshot and promises nothing, except `wide-change`. So that this exemption cannot hide a broken harness, a mode in which no sampled mutant had a task that promises a state is a fault too, and a mode cannot pass without having checked a state.
 

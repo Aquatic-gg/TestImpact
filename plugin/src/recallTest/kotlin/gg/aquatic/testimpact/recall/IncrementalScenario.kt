@@ -17,7 +17,7 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
     /** There is no snapshot. */
     ABSENT("absent", null, "A"),
 
-    /** The snapshot was recorded in another worktree of the same project. */
+    /** The snapshot was recorded in another worktree of the same project (on a branch of its own); the plugin uses it, as it keys nothing on the path. */
     OTHER_WORKTREE("other-worktree", "W", "A"),
 
     /** The snapshot names another base commit, so it must be refused. */
@@ -34,8 +34,7 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
             FRESH -> if (mutantInPrior) usedWith(line, 1) else usedWithin(line, 1..2)
             STALE -> usedWith(line, files)
             ABSENT -> if (line.state == State.NONE) null else "$id: expected no snapshot, saw ${describe(line)}"
-            OTHER_WORKTREE ->
-                if (line.state == State.IGNORED && line.reason in ENVIRONMENT_REASONS) null else usedWith(line, files)
+            OTHER_WORKTREE -> if (mutantInPrior) usedWith(line, 1) else usedWithin(line, 1..2)
             OTHER_BASE ->
                 if (line.state == State.IGNORED && line.reason == BASE_REASON) null else "$id: expected a snapshot refused for its base, saw ${describe(line)}"
         }
@@ -57,8 +56,5 @@ internal enum class IncrementalScenario(val id: String, val snapshotTag: String?
 
     private companion object {
         const val BASE_REASON = SnapshotDelta.BASE
-
-        /** The reasons a snapshot of another worktree is refused: its toolchain, settings or filter differ from this tree's. */
-        val ENVIRONMENT_REASONS = setOf(SnapshotDelta.TOOLCHAIN, SnapshotDelta.SETTINGS, SnapshotDelta.FILTER)
     }
 }

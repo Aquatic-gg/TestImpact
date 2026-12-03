@@ -16,23 +16,27 @@ internal class ModeEnvironment(
 ) : AutoCloseable {
     private val inProject = HashMap<String, Map<String, ByteArray>>()
     private val inWorktree = HashMap<String, Map<String, ByteArray>>()
+    private val notes = HashMap<String, List<String>>()
     private var worktree: Path? = null
     private var worktreeRuns: BuildRuns? = null
 
     /** The snapshots a green incremental build of this project leaves with the prior edit [tag] in place; empty when it left none. */
-    fun snapshotsAt(tag: String): Map<String, ByteArray> = inProject.getOrPut(tag) { record(project, runs, tag) }
+    fun snapshotsAt(tag: String): Map<String, ByteArray> = inProject.getOrPut(tag) { record(project, runs, tag, tag) }
 
     /** Like [snapshotsAt], recorded in a second work tree of the project; empty when the run cannot build one. */
     fun snapshotsInWorktree(tag: String): Map<String, ByteArray> = inWorktree.getOrPut(tag) {
         val other = worktreeRuns ?: open() ?: return emptyMap()
-        record(checkNotNull(worktree), other, tag)
+        record(checkNotNull(worktree), other, tag, "worktree:$tag")
     }
+
+    /** What the build that recorded [tag] said about its test tasks and snapshots; empty when none ran. */
+    fun primeNotes(tag: String, worktree: Boolean): List<String> = notes[if (worktree) "worktree:$tag" else tag].orEmpty()
 
     private fun open(): BuildRuns? {
         val path = project.resolveSibling(project.fileName.toString() + "-worktree")
         val other = runs.forWorktree(path) ?: return null
         try {
-            RecallGit.run(project, "worktree", "add", "--detach", path.toString(), "HEAD")
+            RecallGit.run(project, "worktree", "add", "-b", BRANCH, path.toString(), "HEAD")
             worktree = path
             other.prime()
         } catch (_: IllegalStateException) {
@@ -56,17 +60,30 @@ internal class ModeEnvironment(
             // git itself could not start
         }
         Workspace.deleteTree(path)
+        dropBranch()
         worktree = null
     }
 
-    private fun record(root: Path, builds: BuildRuns, tag: String): Map<String, ByteArray> {
+    /** The work tree sits on a branch of its own: on a detached HEAD the plugin knows no base and runs everything. */
+    private fun dropBranch() {
+        try {
+            RecallGit.run(project, "branch", "-D", BRANCH)
+        } catch (_: IllegalStateException) {
+            // never created
+        } catch (_: IOException) {
+            // git itself could not start
+        }
+    }
+
+    private fun record(root: Path, builds: BuildRuns, tag: String, noteKey: String): Map<String, ByteArray> {
         val prior = priorFile ?: return emptyMap()
         val file = root.resolve(prior)
         val original = Files.readAllBytes(file)
         Files.write(file, PriorEdit.apply(original, tag))
         try {
             builds.restoreSnapshots(emptyMap())
-            builds.selecting(true)
+            builds.recording()
+            notes[noteKey] = builds.lastNotes()
             return builds.snapshots()
         } finally {
             Files.write(file, original)
@@ -82,6 +99,11 @@ internal class ModeEnvironment(
             // best effort: the tree is deleted below, and the whole project goes with its workspace
         }
         Workspace.deleteTree(path)
+        dropBranch()
         worktree = null
+    }
+
+    private companion object {
+        const val BRANCH = "recall-other-worktree"
     }
 }

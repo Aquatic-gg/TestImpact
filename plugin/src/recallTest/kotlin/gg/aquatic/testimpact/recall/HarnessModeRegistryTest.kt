@@ -74,8 +74,10 @@ class HarnessModeRegistryTest {
         assertNotNull(IncrementalScenario.STALE.expect(used(1), false))
         assertNull(IncrementalScenario.ABSENT.expect(IncrementalLine(State.NONE), false))
         assertNotNull(IncrementalScenario.ABSENT.expect(used(1), false))
-        assertNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = "toolchain"), false))
+        assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = "toolchain"), false))
         assertNull(IncrementalScenario.OTHER_WORKTREE.expect(used(2), false))
+        assertNull(IncrementalScenario.OTHER_WORKTREE.expect(used(1), true))
+        assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(used(2), true))
         assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.NONE), false))
         assertNull(IncrementalScenario.OTHER_BASE.expect(IncrementalLine(State.IGNORED, reason = "base"), false))
         assertNotNull(IncrementalScenario.OTHER_BASE.expect(IncrementalLine(State.IGNORED, reason = "filter"), false))
@@ -93,11 +95,8 @@ class HarnessModeRegistryTest {
     }
 
     @Test
-    fun `another worktree is refused only for its toolchain, settings or filter`() {
-        for (reason in listOf("toolchain", "settings", "filter")) {
-            assertNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = reason), false), reason)
-        }
-        for (reason in listOf("left-diff", "red-memory", "selection-unknown", "base", "task", "plugin-version", "rule", null)) {
+    fun `a snapshot of another worktree is used, never refused`() {
+        for (reason in listOf("toolchain", "settings", "filter", "left-diff", "red-memory", "selection-unknown", "base", "task", "plugin-version", "rule", null)) {
             assertNotNull(IncrementalScenario.OTHER_WORKTREE.expect(IncrementalLine(State.IGNORED, reason = reason), false), "$reason")
         }
     }
