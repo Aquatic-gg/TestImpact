@@ -2,6 +2,9 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
+import gg.aquatic.testimpact.durations.DurationEntry
+import gg.aquatic.testimpact.durations.DurationRead
+import gg.aquatic.testimpact.durations.RunOrder
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
@@ -27,11 +30,15 @@ internal object ReportBuilder {
         outcomes: List<SelectionOutcome>,
         scrubber: PathScrubber,
         memory: Map<String, RedState> = emptyMap(),
+        durations: Map<String, DurationRead> = emptyMap(),
+        ordering: Boolean = false,
     ): ImpactReport {
         val sorted = outcomes.sortedBy { it.decision.taskPath }
         val tasks = sorted.map { outcome ->
             val shown = memory[outcome.decision.taskPath]?.let(RedMemory::of) ?: RedMemory.NONE
-            task(outcome, scrubber).copy(redMemory = shown)
+            val built = task(outcome, scrubber)
+            val recorded = durations[outcome.decision.taskPath] ?: DurationRead.None
+            built.copy(redMemory = shown, durations = runDurations(built, recorded, ordering))
         }
         val known = tasks.filter { it.result == ImpactReport.Result.SELECTED }
         val first = sorted.firstOrNull { it.detection != null }
@@ -53,6 +60,25 @@ internal object ReportBuilder {
             ),
             durations = ImpactReport.Durations(detectionMs, selection, detectionMs + selection),
         )
+    }
+
+    private fun runDurations(task: ImpactReport.Task, read: DurationRead, ordering: Boolean): ImpactReport.RunDurations {
+        val known = (read as? DurationRead.Known)?.takeIf { it.entries.isNotEmpty() }
+        val state = when {
+            read is DurationRead.Damaged -> ImpactReport.DurationState.DAMAGED
+            known != null -> ImpactReport.DurationState.KNOWN
+            else -> ImpactReport.DurationState.NONE
+        }
+        val order = if (ordering && known != null && task.result == ImpactReport.Result.SELECTED) {
+            RunOrder.order(task.tests.map { it.className }, known)
+        } else {
+            emptyList()
+        }
+        val slowest = known?.entries?.values.orEmpty()
+            .sortedWith(compareByDescending<DurationEntry> { it.millis }.thenBy { it.className })
+            .take(ImpactReport.RunDurations.SLOWEST_LIMIT)
+            .map { ImpactReport.Slowest(it.className, it.millis, it.result.text) }
+        return ImpactReport.RunDurations(state, ordering, order, slowest)
     }
 
     private fun changes(

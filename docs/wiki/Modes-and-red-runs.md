@@ -58,3 +58,26 @@ The value is trimmed and not case-sensitive; an empty value counts as not set, a
 - **`clean`** deletes the snapshot with the rest of the build directory, so the next build is `first-run`. A snapshot of one machine is not shared with another.
 
 `testImpactQuick<Name>` is a `Test` task that copies the settings of the task it follows through public API: JVM arguments, system properties, environment, heap size, classpath and test classes, test framework and its options, includes, excludes, filters, forks and the Java launcher, and the task's `dependsOn`. It does not copy `doFirst` or `doLast` actions, listeners, services or properties set through build-specific code, so a test that needs one of those can fail in the quick phase only; the verdict always comes from the task itself, and `-x testImpactQuick<Name>` skips the quick phase. A `useJUnitPlatform()` that the build script applies to the task after the quick task was created is not seen by the quick task, which is created when the task graph is made.
+
+## Run order and durations
+
+Every `Test` task records how long each test class took and how it ended. The file is `build/testimpact/durations/<task>.txt`, written once when the task's root suite ends; classes that finished before a crash are still written. It is recorded whatever `mode` and `order` are, except in mode `off`, and never for `testImpactQuick<Name>`.
+
+With `order` on (see [Configuration](Configuration.md)) the task starts the classes of the last run that were red first, then the known ones from the fastest to the slowest, then the classes without history in their usual order; ties go by name. The set of classes is the one the selection chose, only the order changes, and a task without a usable file runs as before. The report shows the order and the ten slowest classes ([Report](Report-and-JSON-schema.md#report)).
+
+- **Mechanism.** With `order` on, the plugin adds a small jar with a JUnit Jupiter class orderer to the task's test classpath. The task `testImpactOrdererJar` (one per project, only registered with `order` on) copies it to `build/testimpact/orderer/` before any `Test` task of the project starts, so the jar is in place when Gradle fingerprints the classpath, also after `clean` and with a reused configuration cache entry. Just before the tests start the plugin sets `junit.jupiter.testclass.order.default` and `testimpact.order.file`, after the task's inputs were fingerprinted, so the order itself never changes the cache key. With `order` on the key and the up-to-date check therefore see one more classpath entry, compared by its content, which is the same on every machine for one plugin version: the key differs from a build with `order` off (and from a plugin version with another orderer), but not between runs with `order` on, whether or not the jar was on disk before the build. The duration and order files are not outputs of the task in the build cache sense: a task taken from the build cache neither restores nor updates them, so the local files stay as they were (none after `clean`).
+- **Your own orderer wins.** When the task already sets `junit.jupiter.testclass.order.default` (system property or JVM argument), or a `junit-platform.properties` on the test classpath sets it, the order is left alone and the build logs one info line. The same happens when that search cannot be finished: more than 1000 classpath entries, or a `junit-platform.properties` over 64 KiB or of unknown size. If Gradle refuses the change, the task runs unordered and warns once.
+- **A damaged or foreign-version file** is ignored with one warning per build and overwritten by the next run; the report shows `durations: damaged, ignored`. Without history the order is the previous one.
+- **`clean`** deletes the file with the rest of the build directory. A file of one machine is not shared with another.
+
+### File format
+
+The file is plain text and may be read by other tools, for example to balance shards of a test run. Lines are separated by `\n`:
+
+```
+testimpact-durations 1
+run=<n>
+<class>\t<millis>\t<green|red|skipped>\t<run>
+```
+
+`<class>` is the binary name of the top-level class (a nested class counts under its outer class, the longest suite wins), `<millis>` the milliseconds it took in run `<run>`, and the lines are sorted by class name. A class that did not run keeps its earlier line; when the file would pass 1 MiB or 10,000 classes the oldest runs are dropped first. A file with another header is not read. The layout is version 1; a new version changes the header.
