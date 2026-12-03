@@ -8,6 +8,8 @@ Next to the selection it shows the red memory of each task, read from the task's
 
 With `incremental` on (see [Incremental runs](Modes-and-red-runs.md#incremental-runs)) each task also says which snapshot its selection was compared with, or why none was used, and how many test classes the plain git diff would select. The report resolves `incremental` and the test filter like the selection task, so it names the snapshot the next build will use, and it never writes one. A task decided by a full-run rule before the snapshot could matter has no `incremental` entry (`null`); without the setting no task has one, and `report.json` stays the same apart from that key.
 
+With `resultCache` on, each task also says which classes the result cache would leave out of the run, from which build their green result comes, and how many classes always run or have not passed often enough. The report resolves the setting and the test run like the selection task and writes nothing to the store. Without the setting no task has a `resultCache` entry (`null`).
+
 ```
 ./gradlew testImpactReport
 ./gradlew testImpactReport --base main
@@ -106,6 +108,19 @@ tasks[].incremental.snapshot.writtenAt | string | when the snapshot was written,
 tasks[].incremental.changedSinceSnapshot | array | changed files that differ from the snapshot; empty unless `used`
 tasks[].incremental.changedSinceSnapshot[] | string | repository-relative path
 tasks[].incremental.gitDiffSelected | number? | test classes the full git diff alone selects; `null` when that selection did not run to the end
+tasks[].resultCache | object? | what the result cache did; `null` when `resultCache` is off or the task was decided before the cache could matter
+tasks[].resultCache.state | string | `reused` (classes were left out), `none` (nothing was left out) or `refused` (the cache did not look at the classes)
+tasks[].resultCache.refusal | string? | why the cache did not look at the classes; set when `state` is `refused`
+tasks[].resultCache.reused | array | the classes left out of the run, sorted by name
+tasks[].resultCache.reused[].className | string | binary class name
+tasks[].resultCache.reused[].run | string | id of the build that last recorded its green result
+tasks[].resultCache.reused[].at | string | when that result was recorded, an ISO instant in UTC
+tasks[].resultCache.reused[].runs | number | distinct builds that passed with the same key
+tasks[].resultCache.notCacheable | array | classes that always run, counted by the reason they have no key
+tasks[].resultCache.notCacheable[].reason | string | lower-case reason code
+tasks[].resultCache.notCacheable[].count | number | classes with that reason
+tasks[].resultCache.blocked | number | classes that run because they failed lately
+tasks[].resultCache.misses | number | classes with a key that has not passed often enough
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks
 totals.fullRunTasks | number | tasks that run in full

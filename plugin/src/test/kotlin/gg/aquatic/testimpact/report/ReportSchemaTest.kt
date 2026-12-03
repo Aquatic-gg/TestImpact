@@ -7,13 +7,17 @@ import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import groovy.json.JsonSlurper
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,6 +54,11 @@ class ReportSchemaTest {
             selectionMs = mapOf(":c:test" to 4L),
             memory = mapOf(":c:test" to red, ":f:test" to RedState.CORRUPT),
             incremental = incremental,
+            resultCache = mapOf(
+                ":c:test" to ResultCacheOutcome(1, null, mapOf(KeyRefusal.NONDETERMINISTIC to 2), blocked = 1, misses = 3),
+                ":f:test" to ResultCacheOutcome(0, "mode is not auto"),
+            ),
+            cached = mapOf(":c:test" to listOf(CachedEntry("c.ServiceTest", "run-1", Instant.parse("2026-01-01T00:00:00Z"), 3))),
         )
     }
 

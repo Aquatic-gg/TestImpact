@@ -1,5 +1,7 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import java.io.Serializable
+
 /**
  * How a Test task runs its tests, as far as the result cache cares and the filter fingerprint does not cover.
  *
@@ -11,4 +13,4 @@ internal data class ResultCacheRequest(
     val jvmArgs: List<String>,
     val environment: Map<String, String>,
     val workingDir: String,
-)
+) : Serializable

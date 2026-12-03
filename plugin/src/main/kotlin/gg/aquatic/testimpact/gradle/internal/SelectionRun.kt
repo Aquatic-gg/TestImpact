@@ -230,7 +230,7 @@ internal class SelectionRun private constructor(
         } else {
             result.decision.copy(analysisMillis = millisSince(started))
         }
-        return outcome.copy(decision = decision, resultCache = result.outcome)
+        return outcome.copy(decision = decision, resultCache = result.outcome, resultKeys = result.keys)
     }
 
     private fun candidate(

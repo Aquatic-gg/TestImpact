@@ -9,6 +9,7 @@ import gg.aquatic.testimpact.gradle.TaskSelection
 import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.ResultStore
 import java.util.EnumMap
+import java.util.TreeMap
 
 /**
  * Decides which classes of a decision the result cache leaves out. It only ever removes classes from what would run,
@@ -51,8 +52,9 @@ internal object ResultCacheLookup {
 
     /**
      * @property decision the decision without the reused classes; the same instance when nothing was reused.
+     * @property keys the key of every keyed class that is not reused and may run: what a green run records.
      */
-    class Result(val decision: TaskSelection, val outcome: ResultCacheOutcome)
+    class Result(val decision: TaskSelection, val outcome: ResultCacheOutcome, val keys: Map<String, String> = emptyMap())
 
     /**
      * @param keys computed only when every other check passed, because it reads the class graph.
@@ -72,6 +74,7 @@ internal object ResultCacheLookup {
         val full = decision.outcome == TaskOutcome.FULL
         val wanted = if (full) available.cacheable else decision.selected.map { it.className }.distinct().sorted()
         val reused = ArrayList<CachedEntry>()
+        val running = TreeMap<String, String>()
         val notCacheable = EnumMap<KeyRefusal, Int>(KeyRefusal::class.java)
         var blocked = 0
         var misses = 0
@@ -80,16 +83,24 @@ internal object ResultCacheLookup {
             val key = if (why == null) available.keyOf(name) else null
             when {
                 key == null -> notCacheable.merge(why ?: KeyRefusal.NO_CONTENT_KEY, 1, Int::plus)
-                store.isRed(name) -> blocked++
+                store.isRed(name) -> {
+                    blocked++
+                    running[name] = key
+                }
                 else -> {
                     val entry = store.green(key)
-                    if (entry == null || entry.runs < MIN_RUNS) misses++ else reused.add(CachedEntry(name, entry.runId, entry.at, entry.runs))
+                    if (entry == null || entry.runs < MIN_RUNS) {
+                        misses++
+                        running[name] = key
+                    } else {
+                        reused.add(CachedEntry(name, entry.runId, entry.at, entry.runs))
+                    }
                 }
             }
         }
         val outcome = ResultCacheOutcome(reused.size, null, notCacheable.toMap(), blocked, misses)
-        if (reused.isEmpty()) return Result(decision, outcome)
-        return Result(without(decision, available, reused), outcome)
+        if (reused.isEmpty()) return Result(decision, outcome, running)
+        return Result(without(decision, available, reused), outcome, running)
     }
 
     private fun refusal(decision: TaskSelection, mode: TestImpactMode, red: RedState): String? = when {

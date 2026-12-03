@@ -6,6 +6,7 @@ internal object ReportText {
     const val MAX_LISTED_FILES = 50
     const val MAX_LISTED_RED = 50
     const val MAX_LISTED_UNREADABLE = 20
+    const val MAX_LISTED_REUSED = 20
 
     fun render(report: ImpactReport): String {
         val lines = ArrayList<String>()
@@ -41,6 +42,11 @@ internal object ReportText {
             if (hidden > 0) lines.add("  and $hidden more unreadable class files")
             lines.add("  ${memoryLine(task.redMemory)}")
             task.incremental?.let { lines.add("  ${incrementalLine(it, changedCount)}") }
+            task.resultCache?.let { cache ->
+                lines.add("  ${resultCacheLine(cache)}")
+                cache.reused.take(MAX_LISTED_REUSED).forEach { lines.add("    ${reusedLine(it)}") }
+                if (cache.reused.size > MAX_LISTED_REUSED) lines.add("    and ${cache.reused.size - MAX_LISTED_REUSED} more")
+            }
         }
         val durations = report.durations
         lines.add(
@@ -104,6 +110,23 @@ internal object ReportText {
 
         else -> "incremental: no snapshot, measured from the git base"
     }
+
+    /** `result cache: ...`, one line per task. */
+    fun resultCacheLine(cache: ImpactReport.ResultCache): String {
+        if (cache.state == "refused") return oneLine("result cache: not used (${cache.refusal})")
+        val parts = ArrayList<String>()
+        parts.add("${cache.reused.size} reused")
+        if (cache.misses > 0) parts.add("${cache.misses} not passed often enough")
+        if (cache.blocked > 0) parts.add("${cache.blocked} failed lately")
+        val unkeyed = cache.notCacheable.values.sum()
+        if (unkeyed > 0) {
+            parts.add("$unkeyed not cacheable (${cache.notCacheable.entries.joinToString(", ") { "${it.key}: ${it.value}" }})")
+        }
+        return oneLine("result cache: ${parts.joinToString(", ")}")
+    }
+
+    fun reusedLine(reused: ImpactReport.Reused): String =
+        oneLine("reused ${reused.className}: passed in ${reused.runs} builds, last build ${reused.run} at ${reused.at}")
 
     fun describe(rule: ImpactReport.Rule): String {
         val detail = if (rule.detail.isBlank()) "" else ": ${rule.detail}"

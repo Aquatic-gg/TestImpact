@@ -46,6 +46,8 @@ internal object ReportTasks {
             report.configure { task ->
                 val mode = TestTaskWiring.mode(project, extension)
                 val incremental = TestTaskWiring.incremental(project, extension) && mode == TestImpactMode.AUTO
+                val resultCache = TestTaskWiring.resultCache(project, extension) && mode == TestImpactMode.AUTO
+                if (resultCache) task.resultCache.set(true)
                 task.mode.set(mode.name)
                 task.userTests.set(TestTaskWiring.userTests(project))
                 if (incremental) task.incremental.set(true)
@@ -53,9 +55,10 @@ internal object ReportTasks {
                     if (EscalationWiring.isQuick(test)) continue
                     val run = SelectionRun.of(project, test)
                     task.runs.add(run)
-                    if (incremental) {
+                    if (incremental || resultCache) {
                         task.filterFingerprints.put(run.taskPath, project.providers.provider { FilterFingerprint.of(test) })
                     }
+                    if (resultCache) task.resultCacheRequests.put(run.taskPath, TestTaskWiring.resultCacheRequest(project, test))
                     task.states.put(run.taskPath, EscalationWiring.stateFile(project, test.name))
                     task.runtimeFiles.from(test.testClassesDirs, test.classpath)
                 }

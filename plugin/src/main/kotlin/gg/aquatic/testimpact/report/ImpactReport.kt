@@ -66,6 +66,8 @@ internal data class ImpactReport(
      * change makes the run full, empty when the analysis never got that far.
      * @property incremental how the snapshot of the last green run was used; null when `incremental` is off or the run
      * was decided before the snapshot could matter.
+     * @property resultCache what the result cache did; null when the setting is off or the run was decided before the
+     * cache could matter.
      */
     data class Task(
         val path: String,
@@ -77,6 +79,32 @@ internal data class ImpactReport(
         val redMemory: RedMemory = RedMemory.NONE,
         val unreadable: List<Unreadable> = emptyList(),
         val incremental: Incremental? = null,
+        val resultCache: ResultCache? = null,
+    )
+
+    /**
+     * @property state reused (classes were left out), none (the cache looked and left nothing out) or refused.
+     * @property refusal why the cache did not look at the classes, set when [state] is refused.
+     * @property reused the classes left out, sorted by name.
+     * @property notCacheable classes that always run, counted by the reason they have no key.
+     * @property blocked classes that run because they failed lately.
+     * @property misses classes with a key that has not passed often enough.
+     */
+    data class ResultCache(
+        val state: String,
+        val refusal: String?,
+        val reused: List<Reused>,
+        val notCacheable: Map<String, Int>,
+        val blocked: Int,
+        val misses: Int,
+    )
+
+    /** @property run the build that recorded the result. @property at when. @property runs distinct builds that passed. */
+    data class Reused(
+        val className: String,
+        val run: String,
+        val at: String,
+        val runs: Int,
     )
 
     /**

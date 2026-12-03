@@ -7,7 +7,9 @@ import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.fallback.FallbackRules
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionDecision
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionSettings
@@ -85,19 +87,26 @@ internal object ReportFixtures {
         changeRule: FallbackRules.Verdict? = null,
         memory: Map<String, RedState> = emptyMap(),
         incremental: Map<String, IncrementalOutcome> = emptyMap(),
+        resultCache: Map<String, ResultCacheOutcome> = emptyMap(),
+        cached: Map<String, List<CachedEntry>> = emptyMap(),
     ): ImpactReport {
         val first = selections.minOfOrNull { it.taskPath }
         val outcomes = selections.map { selection ->
             val detected = if (selection.taskPath == first) detectionMs else 0L
             val millis = detected + (selectionMs[selection.taskPath] ?: 0L)
             val outcome = incremental[selection.taskPath]
-            if (changeRule != null) {
+            val decided = if (changeRule != null) {
                 val decision = SelectionDecision.fallback(selection.taskPath, TestImpactMode.AUTO, changeRule, detection, millis)
                 SelectionOutcome(decision, detection, detectionMillis = detected, changeRule = changeRule.rule, incremental = outcome)
             } else {
                 val decision = SelectionDecision.decide(selection, detection, settings, TestImpactMode.AUTO, false, millis)
                 SelectionOutcome(decision, detection, seeds, selection, detected, incremental = outcome)
             }
+            val reuse = resultCache[selection.taskPath] ?: return@map decided
+            decided.copy(
+                decision = decided.decision.copy(cached = cached[selection.taskPath].orEmpty()),
+                resultCache = reuse,
+            )
         }
         return ReportBuilder.build(project, outcomes, scrubber, memory)
     }

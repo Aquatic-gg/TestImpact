@@ -3,8 +3,10 @@ package gg.aquatic.testimpact.report
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.escalation.state.RedState
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.select.SelectedTest
 import gg.aquatic.testimpact.select.Selection
@@ -106,6 +108,7 @@ internal object ReportBuilder {
             ImpactReport.Unreadable(it.name, scrubber.scrub(it.location), scrubber.scrub(it.message))
         }
         val incremental = outcome.incremental?.let { incremental(it, scrubber) }
+        val resultCache = outcome.resultCache?.let { resultCache(it, decision.cached, scrubber) }
         if (decision.outcome != TaskOutcome.FULL && selection is Selection.Known) {
             return ImpactReport.Task(
                 path = decision.taskPath,
@@ -116,6 +119,21 @@ internal object ReportBuilder {
                 durationMs = durationMs,
                 unreadable = unreadable,
                 incremental = incremental,
+                resultCache = resultCache,
+            )
+        }
+        if (decision.outcome == TaskOutcome.EMPTY) {
+            // A full run whose every class the result cache left out: nothing runs, and no rule forces anything.
+            return ImpactReport.Task(
+                path = decision.taskPath,
+                result = ImpactReport.Result.SELECTED,
+                rule = null,
+                counts = ImpactReport.Counts(0, 0, 0),
+                tests = emptyList(),
+                durationMs = durationMs,
+                unreadable = unreadable,
+                incremental = incremental,
+                resultCache = resultCache,
             )
         }
         val rule = ReportRules.decisionRule(decision.fullRule.orEmpty(), scrubber.scrub(decision.fullDetail.orEmpty()))
@@ -128,8 +146,23 @@ internal object ReportBuilder {
             durationMs = durationMs,
             unreadable = unreadable,
             incremental = incremental,
+            resultCache = resultCache,
         )
     }
+
+    private fun resultCache(outcome: ResultCacheOutcome, cached: List<CachedEntry>, scrubber: PathScrubber) =
+        ImpactReport.ResultCache(
+            state = when {
+                outcome.refusal != null -> "refused"
+                outcome.reused > 0 -> "reused"
+                else -> "none"
+            },
+            refusal = outcome.refusal?.let(scrubber::scrub),
+            reused = cached.map { ImpactReport.Reused(it.className, it.runId, it.at.toString(), it.runs) },
+            notCacheable = outcome.notCacheable.entries.sortedBy { it.key.name }.associate { it.key.name.lowercase() to it.value },
+            blocked = outcome.blocked,
+            misses = outcome.misses,
+        )
 
     private fun incremental(outcome: IncrementalOutcome, scrubber: PathScrubber) = ImpactReport.Incremental(
         state = outcome.state.name.lowercase(),

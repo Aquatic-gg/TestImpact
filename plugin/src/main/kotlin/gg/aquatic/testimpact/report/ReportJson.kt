@@ -74,6 +74,18 @@ internal object ReportJson {
             "red" to task.redMemory.red,
         ),
         "incremental" to task.incremental?.let(::incremental),
+        "resultCache" to task.resultCache?.let(::resultCache),
+    )
+
+    private fun resultCache(cache: ImpactReport.ResultCache) = linkedMapOf(
+        "state" to cache.state,
+        "refusal" to cache.refusal,
+        "reused" to cache.reused.map {
+            linkedMapOf("className" to it.className, "run" to it.run, "at" to it.at, "runs" to it.runs)
+        },
+        "notCacheable" to cache.notCacheable.map { linkedMapOf("reason" to it.key, "count" to it.value) },
+        "blocked" to cache.blocked,
+        "misses" to cache.misses,
     )
 
     private fun incremental(incremental: ImpactReport.Incremental) = linkedMapOf(

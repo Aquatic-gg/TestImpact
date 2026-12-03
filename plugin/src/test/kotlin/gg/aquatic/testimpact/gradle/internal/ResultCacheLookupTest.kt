@@ -83,6 +83,7 @@ class ResultCacheLookupTest {
         assertEquals(listOf("a.ATest"), result.decision.cached.map { it.className })
         assertEquals(3, result.decision.cached.single().runs)
         assertEquals(ResultCacheOutcome(1, misses = 1), result.outcome)
+        assertEquals(mapOf("a.BTest" to key("a.BTest")), result.keys, "only the class that still runs is offered for recording")
         assertEquals(TaskOutcome.SELECTED, result.decision.outcome)
     }
 

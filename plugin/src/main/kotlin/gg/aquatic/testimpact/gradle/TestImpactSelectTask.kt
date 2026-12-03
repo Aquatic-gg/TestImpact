@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.incremental.ContentHash
+import gg.aquatic.testimpact.results.ResultOffer
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
@@ -140,6 +141,10 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
                 run.snapshotFile.toPath(),
                 outcome.candidate?.withSelection(ContentHash.sha256(selectionText)),
             )
+        }
+        if (isResultCache) {
+            val offer = ResultOffer(filterFingerprint.getOrElse(""), outcome.resultKeys, decision.cached.size)
+            selectionInputs.get().offerResults(taskPath, offer.takeIf { outcome.resultCache?.refusal == null })
         }
         selectionInputs.get().markSelected(taskPath)
         val incrementalLine = outcome.incremental?.let { "; incremental: " + it.describe(decision.changedFiles?.size) }.orEmpty()
