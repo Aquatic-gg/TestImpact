@@ -2,6 +2,9 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.durations.DurationEntry
+import gg.aquatic.testimpact.durations.DurationRead
+import gg.aquatic.testimpact.durations.DurationResult
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
@@ -15,6 +18,7 @@ import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.results.KeyRefusal
 import gg.aquatic.testimpact.results.Taint
 import gg.aquatic.testimpact.seed.NondeterministicCall
+import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
@@ -74,6 +78,21 @@ class ReportSchemaTest {
                 ":f:test" to ResultCacheOutcome(0, "mode is not auto"),
             ),
             cached = mapOf(":c:test" to listOf(CachedEntry("c.ServiceTest", "run-1", Instant.parse("2026-01-01T00:00:00Z"), 3))),
+            durations = mapOf(
+                ":c:test" to DurationRead.Known(
+                    2,
+                    mapOf(
+                        "c.ServiceTest" to DurationEntry(
+                            "c.ServiceTest", 4000, DurationResult.GREEN, 2, forks = 1, runs = 2, minMs = 1500, maxMs = 4000,
+                            forkedRedRun = 1, singleGreenRun = 2,
+                        ),
+                    ),
+                ),
+                ":f:test" to DurationRead.Damaged,
+            ),
+            ordering = true,
+            durationRules = SeedRules.of(emptyList(), listOf("c.*Test")),
+            forkSetting = ForkSetting(true, mapOf(":c:test" to 1), 4),
         )
     }
 

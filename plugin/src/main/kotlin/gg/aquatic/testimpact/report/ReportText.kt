@@ -7,6 +7,7 @@ internal object ReportText {
     const val MAX_LISTED_RED = 50
     const val MAX_LISTED_UNREADABLE = 20
     const val MAX_LISTED_REUSED = 20
+    const val MAX_LISTED_ORDER = 50
 
     fun render(report: ImpactReport): String {
         val lines = ArrayList<String>()
@@ -48,6 +49,7 @@ internal object ReportText {
                 if (cache.reused.size > MAX_LISTED_REUSED) lines.add("    and ${cache.reused.size - MAX_LISTED_REUSED} more")
                 taintingLine(cache)?.let { lines.add("    $it") }
             }
+            durationLines(task.durations).forEach { lines.add("  $it") }
         }
         val durations = report.durations
         lines.add(
@@ -91,6 +93,42 @@ internal object ReportText {
             }
             "red memory: ${parts.joinToString(", ")}"
         }
+    }
+
+    /** `durations: none|damaged, ignored`, or `run order: ...` and `slowest: ...` of a known history. */
+    fun durationLines(durations: ImpactReport.RunDurations): List<String> {
+        if (durations.state == ImpactReport.DurationState.DAMAGED) return listOf("durations: damaged, ignored")
+        if (durations.state == ImpactReport.DurationState.NONE) return listOf("durations: none")
+        val lines = ArrayList<String>()
+        if (durations.order.isNotEmpty()) {
+            val shown = durations.order.take(MAX_LISTED_ORDER).joinToString(", ") { oneLine(it) }
+            val more = durations.order.size - MAX_LISTED_ORDER
+            lines.add("run order: $shown" + if (more > 0) " and $more more" else "")
+        }
+        if (durations.slowest.isNotEmpty()) {
+            lines.add("slowest: " + durations.slowest.joinToString(", ") { "${oneLine(it.className)} ${it.durationMs} ms" })
+        }
+        durations.longPole?.let {
+            lines.add("long pole: ${oneLine(it.className)} ${it.durationMs} ms = ${it.sharePercent}% of ${it.totalMs} ms")
+        }
+        durations.alwaysRun?.let { cost ->
+            val shown = cost.entries.joinToString(", ") { "${oneLine(it.className)} ${it.durationMs} ms, ${it.runs} runs" }
+            lines.add("alwaysRun: ${cost.totalMsPerRun} ms per run ($shown)")
+        }
+        if (durations.spread.isNotEmpty()) {
+            lines.add(
+                "spread: " + durations.spread.joinToString(", ") {
+                    "${oneLine(it.className)} ${it.minMs}..${it.maxMs} ms over ${it.runs} runs"
+                },
+            )
+        }
+        durations.forks?.takeIf { it.enabled }?.let {
+            lines.add("forks: ${it.computed} of ${it.cores} cores (${it.reason})")
+        }
+        if (durations.notForkSafe.isNotEmpty()) {
+            lines.add("not fork-safe: " + durations.notForkSafe.joinToString(", ") { oneLine(it) })
+        }
+        return lines
     }
 
     /** `incremental: ...`; [changed] is the size of the full diff, null when the changes are unknown. */

@@ -87,6 +87,30 @@ public abstract class TestImpactExtension {
     public abstract val resultCacheTrust: SetProperty<String>
 
     /**
+     * Whether a Test task starts its classes in the order of the last run's durations: the classes that were red
+     * first, then the fastest to the slowest, classes without history last. The plugin records the durations of every
+     * run; this setting only decides whether they are used. It adds a small JUnit Jupiter class orderer to the test
+     * classpath and does nothing for a task that already sets `junit.jupiter.testclass.order.default`, in a
+     * `junit-platform.properties` or elsewhere. Defaults to `false`. The Gradle property `-PtestImpact.order=true` and
+     * the environment variable `TEST_IMPACT_ORDER` take precedence over this value; an invalid value there fails the
+     * build with a message naming where it came from.
+     */
+    public abstract val order: Property<Boolean>
+
+    /**
+     * Whether a Test task derives its `maxParallelForks` from the recorded class durations, the longest class, the sum
+     * of all classes, the cores of the machine and how many of them are idle. The fork count never exceeds the cores
+     * and never changes which classes run. A task that sets `maxParallelForks` above 1 itself, a task without a duration
+     * file, a task whose longest class takes half of the total or more, and a task with a class that fails only when
+     * forked keep the fork count the build script set. With more than one fork the classes start red first, then the
+     * longest first inside each fork: Gradle hands the classes to the forks round-robin, so this orders a fork's work
+     * and does not shorten it. Defaults to `false`. The Gradle property `-PtestImpact.autoForks=true` and the environment variable
+     * `TEST_IMPACT_AUTO_FORKS` take precedence over this value; an invalid value there fails the build with a message
+     * naming where it came from.
+     */
+    public abstract val autoForks: Property<Boolean>
+
+    /**
      * Largest share of the test classes, in percent, that a partial selection may hold. A selection above it
      * runs the full task because a change that wide is not worth analysing. 1 to 100; defaults to 60.
      */

@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.change.ChangeStatus
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
+import gg.aquatic.testimpact.durations.DurationRead
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.gradle.CachedEntry
@@ -17,6 +18,7 @@ import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.graph.Edge
 import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.select.ReachPath
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.SelectReason
@@ -89,6 +91,10 @@ internal object ReportFixtures {
         incremental: Map<String, IncrementalOutcome> = emptyMap(),
         resultCache: Map<String, ResultCacheOutcome> = emptyMap(),
         cached: Map<String, List<CachedEntry>> = emptyMap(),
+        durations: Map<String, DurationRead> = emptyMap(),
+        ordering: Boolean = false,
+        durationRules: SeedRules = settings.rules,
+        forkSetting: ForkSetting = ForkSetting.OFF,
     ): ImpactReport {
         val first = selections.minOfOrNull { it.taskPath }
         val outcomes = selections.map { selection ->
@@ -108,6 +114,6 @@ internal object ReportFixtures {
                 resultCache = reuse,
             )
         }
-        return ReportBuilder.build(project, outcomes, scrubber, memory)
+        return ReportBuilder.build(project, outcomes, scrubber, memory, durations, ordering, durationRules, forkSetting)
     }
 }

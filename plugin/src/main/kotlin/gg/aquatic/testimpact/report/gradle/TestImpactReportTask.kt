@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.report.gradle
 
+import gg.aquatic.testimpact.durations.DurationFile
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
@@ -8,6 +9,7 @@ import gg.aquatic.testimpact.gradle.internal.ResultCacheRequest
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.report.Explain
+import gg.aquatic.testimpact.report.ForkSetting
 import gg.aquatic.testimpact.report.PathScrubber
 import gg.aquatic.testimpact.report.ReportBuilder
 import gg.aquatic.testimpact.report.ReportJson
@@ -54,6 +56,22 @@ internal abstract class TestImpactReportTask : DefaultTask() {
     /** The red memory file of each Test task, by task path; the report only reads them. */
     @get:Internal
     abstract val states: MapProperty<String, RegularFile>
+
+    /** The duration file of each Test task, by task path; the report only reads them. */
+    @get:Internal
+    abstract val durationFiles: MapProperty<String, RegularFile>
+
+    /** Whether the `order` setting is on. */
+    @get:Input
+    abstract val ordering: Property<Boolean>
+
+    /** Whether the `autoForks` setting is on. */
+    @get:Input
+    abstract val autoForks: Property<Boolean>
+
+    /** The `maxParallelForks` each Test task has, by task path, read when the report is wired. */
+    @get:Input
+    abstract val ownForks: MapProperty<String, Int>
 
     @get:Internal
     abstract val settingsDir: DirectoryProperty
@@ -163,7 +181,10 @@ internal abstract class TestImpactReportTask : DefaultTask() {
             ignoreCase = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
         )
         val memory = states.get().mapValues { (_, file) -> RedStateFile.read(file.asFile.toPath()) }
-        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory)
+        val recorded = durationFiles.get().mapValues { (_, file) -> DurationFile.read(file.asFile.toPath()) }
+        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory, recorded, ordering.getOrElse(false), settings.rules,
+            ForkSetting(autoForks.getOrElse(false), ownForks.getOrElse(emptyMap()), Runtime.getRuntime().availableProcessors()),
+        )
 
         val directory = reportDir.get().asFile.toPath()
         Files.createDirectories(directory)

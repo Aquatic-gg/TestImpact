@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.escalation.internal
 
 import gg.aquatic.testimpact.escalation.EscalationService
+import gg.aquatic.testimpact.escalation.state.ClassNames
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.escalation.state.RunPhase
@@ -100,9 +101,5 @@ internal class RedListener(
         }
     }
 
-    private fun outerClass(name: String): String {
-        val simpleStart = name.lastIndexOf('.') + 1
-        val dollar = name.indexOf('$', simpleStart + 1)
-        return if (dollar > 0) name.substring(0, dollar) else name
-    }
+    private fun outerClass(name: String): String = ClassNames.outer(name)
 }

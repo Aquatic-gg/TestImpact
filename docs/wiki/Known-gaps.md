@@ -56,3 +56,18 @@ What keeps the cache from reusing classes it could reuse. On a Kotlin project wi
 - Reflection by name or service loading (`Class.forName`, `ClassLoader.loadClass`, `ServiceLoader`) refuses every class above it, and it cannot be trusted. A data source that loads its JDBC driver by name held 196 test classes, a driver class 67, and a server adapter that looks up a version-specific class 39.
 - A helper inside the test roots that reads the clock or a random source refuses every test that uses it, because trust never reaches the test roots. Four such fixtures held 41, 29, 29 and 17 test classes.
 - Taint is counted per class, not per method. An interface whose companion calls `Class.forName` in one function taints every class that mentions the interface type, even when none of them calls that function.
+- With `order` or `autoForks` on, the orderer jar the plugin puts on the test classpath counts as a library in the keys, so switching either setting makes every class wait for three builds again.
+
+## Known gaps in run order
+
+- Ordering works for JUnit Jupiter 5.8 or newer only. JUnit 4, TestNG and older Jupiter keep their order, and durations are recorded for the engines that report classes.
+- The order applies inside one test JVM. With `maxParallelForks` above 1 or `forkEvery` each fork orders its own classes, and Gradle decides which fork gets which class.
+- `testImpactQuick<Name>` neither records nor orders; the red classes are the first thing it runs anyway.
+- An orderer you configure yourself wins over `order`; the plugin then leaves the run alone.
+
+## Known gaps in the fork count
+
+- The fork count is computed from the classes' recorded times, not from a plan of which class goes to which fork. Gradle hands the classes to the forks round-robin in the order it scans them, so two long classes can land in the same fork and the run is shorter only on average. Longest-first ordering applies inside each fork.
+- The idle cores come from one sample of the cpu load taken when the task starts. A machine that gets busy afterwards, or idle only for that moment, is not followed, and a platform that reports no load counts every core as idle.
+- A fix between two runs can look like a fork problem: a class that failed in a forked run and passed alone after being repaired is named not fork-safe. The name stays and the task keeps its own fork count until `clean` or the deletion of `build/testimpact/durations/<task>.txt`.
+- A class without a recorded time counts 0 ms, so a new slow class is not part of the computation until it has run once.
