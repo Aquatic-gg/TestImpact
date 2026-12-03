@@ -89,15 +89,15 @@ class BaselineFunctionalTest {
         val b = checkoutB("feature")
         IncrementalFixture.calc(b, 2)
 
-        val task = report(b, "--info", "-PtestImpact.incremental=true")
+        val cold = run(b, "testImpactReport", "testImpactSelectTest", "--info", "-PtestImpact.incremental=true")
+        assertTrue(Regex("reused [1-9]\\d* shared entries").containsMatchIn(cold.output), cold.output)
+        val task = IncrementalFixture.reportTask(b)
         assertEquals("selected", task["result"])
         assertNull(task["rule"], "the baseline stands in for the history marker")
         val baseline = (task["incremental"] as Map<*, *>)["baseline"] as Map<*, *>
         assertEquals(mergeBase(), baseline["commit"])
 
-        val second = run(b, "test", "--info", "-PtestImpact.incremental=true")
-        assertContains(second.output, "shared entries")
-        assertTrue(Regex("reused \\d+ shared entries").containsMatchIn(second.output), second.output)
+        run(b, "test", "-PtestImpact.incremental=true")
         assertEquals(setOf("app.CalcTest"), IncrementalFixture.ran(b))
     }
 
