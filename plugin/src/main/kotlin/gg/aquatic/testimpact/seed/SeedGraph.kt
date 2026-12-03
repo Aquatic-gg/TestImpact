@@ -60,6 +60,12 @@ internal class SeedGraph private constructor(
     /** True when [name] was scanned and either calls reflection APIs or lies under a `dynamicPackages` entry. */
     fun isDynamic(name: String): Boolean = name in dynamicNames
 
+    /** The `NondeterministicApis` groups [name] reads outside its inputs, as bits; 0 when none or when it was not scanned. */
+    fun nondeterministicGroups(name: String): Int = byName[name]?.nondeterministic ?: 0
+
+    /** The first call of each group [name] reads, sorted by group; empty when none. */
+    fun nondeterministicCalls(name: String): List<NondeterministicCall> = byName[name]?.nondeterministicCalls.orEmpty()
+
     /**
      * Whether every consumer of [node] is known: a scanned class holds the full resource path as a literal and
      * nothing else in the task may name the file, or the resource is a services file whose interface was scanned.
@@ -230,6 +236,9 @@ internal class SeedGraph private constructor(
                 mentions = group.flatMap { it.mentions }.distinct().sorted(),
                 dynamic = group.any { it.dynamic },
                 loadsResources = group.any { it.loadsResources },
+                nondeterministic = group.fold(0) { bits, facts -> bits or facts.nondeterministic },
+                nondeterministicCalls = group.flatMap { it.nondeterministicCalls }.sortedWith(compareBy({ it.group }, { it.api }))
+                    .distinctBy { it.group },
                 provides = group.flatMap { it.provides }.groupBy { it.service }
                     .map { (service, parts) -> ServiceProvision(service, parts.flatMap { it.providers }.distinct().sorted()) }
                     .sortedBy { it.service },

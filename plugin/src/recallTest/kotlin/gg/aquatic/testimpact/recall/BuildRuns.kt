@@ -31,6 +31,14 @@ internal interface BuildRuns {
      */
     fun recording(): SelectedRun = selecting(true)
 
+    /**
+     * The build under test with the result cache on, started as a first run: without run history every class is a candidate, so
+     * the cache alone decides which of them run, and without the build cache a class it lets through really runs. The run history
+     * the other builds rely on is left as it was. [trust] is passed as `resultCacheTrust`. A run that cannot switch the cache on
+     * must not pretend to measure it, so the default refuses.
+     */
+    fun cached(trust: List<String> = emptyList()): SelectedRun = error("${this::class.simpleName} cannot run with the result cache")
+
     /** What the last selecting build said about its test tasks and their snapshots: outcome and the plugin's reason, for a fault text. */
     fun lastNotes(): List<String> = emptyList()
 

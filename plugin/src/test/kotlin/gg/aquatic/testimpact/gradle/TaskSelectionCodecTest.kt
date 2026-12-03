@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.select.SelectReason
 import java.nio.file.Files
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -95,9 +96,63 @@ class TaskSelectionCodecTest {
 
     @Test
     fun `a wrong version throws`() {
-        val text = TaskSelectionCodec.write(sample()).replaceFirst("testimpact-selection\t1", "testimpact-selection\t2")
+        val current = TaskSelection.FORMAT_VERSION
+        val text = TaskSelectionCodec.write(sample()).replaceFirst("testimpact-selection\t$current", "testimpact-selection\t${current + 1}")
 
         assertFailsWith<IllegalArgumentException> { TaskSelectionCodec.read(text) }
+    }
+
+    @Test
+    fun `a file of the first version is refused`() {
+        val text = TaskSelectionCodec.write(sample()).replaceFirst("testimpact-selection\t${TaskSelection.FORMAT_VERSION}", "testimpact-selection\t1")
+
+        assertFailsWith<IllegalArgumentException> { TaskSelectionCodec.read(text) }
+    }
+
+    private fun reused(name: String) = CachedEntry(name, "run-$name", Instant.parse("2026-03-04T05:06:07Z"), 4)
+
+    @Test
+    fun `reused classes of a selection round trip`() {
+        val selection = sample().copy(cached = listOf(reused("a.AnotherTest"), reused(hostile)))
+
+        assertEquals(selection, TaskSelectionCodec.read(TaskSelectionCodec.write(selection)))
+    }
+
+    @Test
+    fun `a full run with reused classes round trips its remaining classes`() {
+        val selection = TaskSelection(
+            taskPath = ":test",
+            mode = TestImpactMode.AUTO,
+            outcome = TaskOutcome.FULL,
+            changedFiles = null,
+            candidateCount = 3,
+            selected = emptyList(),
+            fullRule = "first-run",
+            fullDetail = null,
+            analysisMillis = 1,
+            cached = listOf(reused("a.ATest")),
+            runClasses = listOf("a.BTest", hostile),
+        )
+
+        assertEquals(selection, TaskSelectionCodec.read(TaskSelectionCodec.write(selection)))
+    }
+
+    @Test
+    fun `an inconsistent or malformed reused entry throws`() {
+        val text = TaskSelectionCodec.write(sample().copy(cached = listOf(reused("a.ATest"))))
+
+        assertFailsWith<IllegalArgumentException> { TaskSelectionCodec.read(text.replace("2026-03-04T05:06:07Z", "yesterday")) }
+        assertFailsWith<IllegalArgumentException> { TaskSelectionCodec.read(text.replace("reused\ta.ATest\trun-a.ATest\t2026-03-04T05:06:07Z\t4", "reused\ta.ATest\trun-a.ATest\t2026-03-04T05:06:07Z\tmany")) }
+        assertFailsWith<IllegalArgumentException> { TaskSelectionCodec.read(text.replace("runClasses\t0", "runClasses\t1\nrunClass\ta.X")) }
+        assertFailsWith<IllegalArgumentException> { TaskSelectionCodec.read(text.replace("cached\t1", "cached\t2000000000")) }
+    }
+
+    @Test
+    fun `a selection without reused classes writes empty counts`() {
+        val text = TaskSelectionCodec.write(sample())
+
+        assertEquals(1, text.lines().count { it == "cached\t0" })
+        assertEquals(1, text.lines().count { it == "runClasses\t0" })
     }
 
     @Test

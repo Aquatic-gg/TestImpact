@@ -70,6 +70,8 @@ internal data class ImpactReport(
      * change makes the run full, empty when the analysis never got that far.
      * @property incremental how the snapshot of the last green run was used; null when `incremental` is off or the run
      * was decided before the snapshot could matter.
+     * @property resultCache what the result cache did; null when the setting is off or the run was decided before the
+     * cache could matter.
      * @property durations what the task recorded of the classes' run times and the order it starts them in.
      */
     data class Task(
@@ -82,14 +84,58 @@ internal data class ImpactReport(
         val redMemory: RedMemory = RedMemory.NONE,
         val unreadable: List<Unreadable> = emptyList(),
         val incremental: Incremental? = null,
+        val resultCache: ResultCache? = null,
         val durations: RunDurations = RunDurations.NONE,
+    )
+
+    /**
+     * @property state reused (classes were left out), none (the cache looked and left nothing out) or refused.
+     * @property refusal why the cache did not look at the classes, set when [state] is refused.
+     * @property reused the classes left out, sorted by name.
+     * @property notCacheable classes that always run, counted by the reason they have no key.
+     * @property blocked classes that run because they failed lately.
+     * @property misses classes with a key that has not passed often enough.
+     * @property tainting the classes that keep the most classes from having a key, largest count first, at most 5.
+     */
+    data class ResultCache(
+        val state: String,
+        val refusal: String?,
+        val reused: List<Reused>,
+        val notCacheable: Map<String, Int>,
+        val blocked: Int,
+        val misses: Int,
+        val tainting: List<Tainting> = emptyList(),
+    )
+
+    /**
+     * @property className the class that carries the reason itself.
+     * @property reason `nondeterministic` or `dynamic`.
+     * @property groups the groups of what it reads outside its inputs (`duration`, `clock`, `random`, `network`,
+     * `container`) that block reuse; empty for `dynamic`.
+     * @property apis the first call of each of those groups, as `owner.name`, in the order of [groups].
+     * @property classes how many classes of the task it keeps from having a key.
+     */
+    data class Tainting(
+        val className: String,
+        val reason: String,
+        val groups: List<String>,
+        val apis: List<String>,
+        val classes: Int,
+    )
+
+    /** @property run the build that recorded the result. @property at when. @property runs distinct builds that passed. */
+    data class Reused(
+        val className: String,
+        val run: String,
+        val at: String,
+        val runs: Int,
     )
 
     /**
      * @property state none (no file), known or damaged (the file is ignored).
      * @property ordering whether the `order` setting is on.
      * @property order the selected test classes in the order they start, empty unless [ordering] is on, the run is
-     * selected and the history is known.
+     * selected and the history is known; it leaves out the classes the result cache reuses, as they do not start.
      * @property slowest the slowest recorded classes, slowest first, at most [SLOWEST_LIMIT].
      * @property longPole the slowest recorded class and its share of the summed times, null unless the history is known.
      * @property alwaysRun the recorded cost of the classes matching `alwaysRun`, null when none matches.

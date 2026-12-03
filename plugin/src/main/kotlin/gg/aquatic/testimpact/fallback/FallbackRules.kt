@@ -36,6 +36,9 @@ internal object FallbackRules {
     )
     private val TOOLCHAIN_NAMES = setOf(".java-version", ".tool-versions", ".sdkmanrc", "mise.toml", ".mise.toml", "gradlew", "gradlew.bat")
     private val SOURCE_EXTENSIONS = setOf("java", "kt", "groovy", "scala")
+    private val DOCUMENTATION_EXTENSIONS = setOf("md", "adoc", "rst")
+    private val DOCUMENTATION_NAMES = setOf("LICENSE", "NOTICE", "CODEOWNERS", ".gitignore", ".gitattributes")
+    private val DOCUMENTATION_DIRECTORIES = setOf("docs", ".github", ".idea")
 
     fun beforeSelection(detection: ChangeDetection, facts: FallbackFacts): Verdict? =
         forChanges(detection) ?: forHistory(facts)
@@ -86,14 +89,40 @@ internal object FallbackRules {
         return Verdict(rule, "${paths.first()}$more", true)
     }
 
-    private fun ruleOf(file: ChangedFile): FullRunRule? {
+    private fun ruleOf(file: ChangedFile): FullRunRule? = rulesOf(file).minByOrNull { CHANGE_RULES.indexOf(it) }
+
+    private fun rulesOf(file: ChangedFile): List<FullRunRule> {
         val sides = listOfNotNull(file.before, file.after)
         val rules = sides.mapNotNull(::ruleOf).toMutableList()
         if (sides.any { it.kind == FileKind.SOURCE } && unmapped(file)) rules.add(FullRunRule.NO_INDEX)
         if (sides.any { it.kind == FileKind.RESOURCE } && sides.any { it.kind != FileKind.RESOURCE }) {
             rules.add(FullRunRule.RESOURCE_CHANGE)
         }
-        return rules.minByOrNull { CHANGE_RULES.indexOf(it) }
+        return rules
+    }
+
+    /**
+     * Every rule the changed files trigger, not only the one that wins by precedence, plus [FullRunRule.UNKNOWN_FILE_TYPE]
+     * for a file outside every source tree that may be test data (anything but documentation and repository metadata):
+     * the selection ignores such a file, but a recorded green result cannot vouch for it. Empty when nothing fired.
+     */
+    fun firedBy(detection: ChangeDetection): Set<FullRunRule> = when (detection) {
+        is ChangeDetection.Unknown -> setOfNotNull(forChanges(detection)?.rule)
+        is ChangeDetection.Known -> detection.files.flatMapTo(LinkedHashSet()) { file ->
+            val rules = rulesOf(file)
+            if (rules.isEmpty() && listOfNotNull(file.before, file.after).any { it.kind == FileKind.OTHER && mayBeData(it.path) }) {
+                listOf(FullRunRule.UNKNOWN_FILE_TYPE)
+            } else {
+                rules
+            }
+        }
+    }
+
+    private fun mayBeData(path: String): Boolean {
+        val segments = path.split('/')
+        val name = segments.last()
+        return segments.first() !in DOCUMENTATION_DIRECTORIES && name !in DOCUMENTATION_NAMES &&
+            name.substringAfterLast('.', "") !in DOCUMENTATION_EXTENSIONS
     }
 
     private fun ruleOf(side: FileSnapshot): FullRunRule? {

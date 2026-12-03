@@ -22,9 +22,18 @@ internal interface PreparedMode : AutoCloseable {
     /** Why what a task printed breaks a promise only this prepared state can make (the commit of its baseline), or null. */
     fun expect(line: IncrementalLine): String? = null
 
+    /** The `resultCacheTrust` entries every build of a [HarnessMode.resultCache] mode passes; empty for the others. */
+    val trust: List<String> get() = emptyList()
+
     fun enter()
 
     fun exit()
+
+    /** What the state of the mode failed to show for [mutant], whose full run broke [broken]; one `<id>: harness fault, ...` each. */
+    fun faults(mutant: Mutant, broken: Set<String>): List<String> = emptyList()
+
+    /** What the state of the mode failed to show over all measured mutants; one `harness fault, ...` each. */
+    fun unchecked(): List<String> = emptyList()
 
     /** Releases what [HarnessMode.prepare] created, such as a second work tree. */
     override fun close()

@@ -19,6 +19,10 @@ import gg.aquatic.testimpact.gradle.internal.TestImpactMode
  * [gg.aquatic.testimpact.fallback.FullRunRule].
  * @property fullDetail human-readable detail of [fullRule], at most [MAX_DETAIL] characters.
  * @property analysisMillis wall-clock time spent selecting.
+ * @property cached the classes the result cache left out of the run, sorted by name; empty when the setting is off
+ * or nothing was reused. They are not in [selected].
+ * @property runClasses for a [TaskOutcome.FULL] outcome with [cached] entries: the classes that still run, sorted;
+ * empty otherwise.
  */
 internal data class TaskSelection(
     val taskPath: String,
@@ -31,9 +35,14 @@ internal data class TaskSelection(
     val fullDetail: String?,
     val analysisMillis: Long,
     val formatVersion: Int = FORMAT_VERSION,
+    val cached: List<CachedEntry> = emptyList(),
+    val runClasses: List<String> = emptyList(),
 ) {
     init {
         require(formatVersion == FORMAT_VERSION) { "unsupported selection format version $formatVersion" }
+        require(runClasses.isEmpty() || (outcome == TaskOutcome.FULL && cached.isNotEmpty())) {
+            "runClasses is set only for a full outcome with cached classes"
+        }
         require((outcome == TaskOutcome.FULL) == (fullRule != null)) { "fullRule is set exactly for a full outcome" }
         require((fullDetail?.length ?: 0) <= MAX_DETAIL) { "fullDetail is longer than $MAX_DETAIL characters" }
     }
@@ -54,11 +63,12 @@ internal data class TaskSelection(
         }
         val detail = if (fullDetail.isNullOrEmpty()) "" else ": $fullDetail"
         val full = if (fullRule == null) "" else ", full: $fullRule$detail"
-        return "changed $changed, $middle$full"
+        val reused = if (cached.isEmpty()) "" else ", reused ${cached.size} from the result cache"
+        return "changed $changed, $middle$full$reused"
     }
 
     companion object {
-        const val FORMAT_VERSION: Int = 1
+        const val FORMAT_VERSION: Int = 2
         const val MAX_DETAIL: Int = 500
 
         /** Cuts [detail] to [MAX_DETAIL] characters and replaces line breaks so it stays on one log line. */

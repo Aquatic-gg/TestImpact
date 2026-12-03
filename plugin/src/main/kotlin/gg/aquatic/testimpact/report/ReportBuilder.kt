@@ -9,8 +9,11 @@ import gg.aquatic.testimpact.durations.ForkPlan
 import gg.aquatic.testimpact.durations.ForkSafety
 import gg.aquatic.testimpact.durations.RunOrder
 import gg.aquatic.testimpact.escalation.state.RedState
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.select.SelectedTest
 import gg.aquatic.testimpact.seed.SeedRules
@@ -82,8 +85,9 @@ internal object ReportBuilder {
             known != null -> ImpactReport.DurationState.KNOWN
             else -> ImpactReport.DurationState.NONE
         }
+        val reused = if (owesFullRun) emptySet() else reusedClasses(task)
         val order = if (ordering && known != null && task.result == ImpactReport.Result.SELECTED) {
-            RunOrder.order(task.tests.map { it.className }, known)
+            RunOrder.order(task.tests.map { it.className }.filter { it !in reused }, known)
         } else {
             emptyList()
         }
@@ -99,7 +103,7 @@ internal object ReportBuilder {
             longPole = known?.let(DurationSummary::longPole),
             alwaysRun = known?.let { DurationSummary.alwaysRun(it, rules) },
             spread = known?.let(DurationSummary::spread).orEmpty(),
-            forks = known?.let { forks(task, it, forkSetting, owesFullRun) },
+            forks = known?.let { forks(task, it, forkSetting, owesFullRun, reused) },
             notForkSafe = known?.let(ForkSafety::notForkSafe).orEmpty(),
         )
     }
@@ -109,15 +113,21 @@ internal object ReportBuilder {
         known: DurationRead.Known,
         setting: ForkSetting,
         owesFullRun: Boolean,
+        reused: Set<String>,
     ): ImpactReport.Forks {
         val narrowed = task.result == ImpactReport.Result.SELECTED && !owesFullRun
         val running = ForkPlan.running(known, if (narrowed) task.tests.map { it.className } else emptyList())
+            .filter { it.className !in reused }
         val own = setting.own[task.path] ?: 1
         val decision = ForkPlan.decide(
             running, own, setting.cores, setting.cores, ForkSafety.notForkSafe(known), ForkSafety.lastRunForkedRed(known),
         )
         return ImpactReport.Forks(setting.enabled, own, decision.forks, decision.reason.label, setting.cores)
     }
+
+    /** The classes the result cache leaves out of [task]: the selection gate drops them, so they neither start nor fork. */
+    private fun reusedClasses(task: ImpactReport.Task): Set<String> =
+        task.resultCache?.reused.orEmpty().mapTo(HashSet()) { it.className }
 
     private fun changes(
         detection: ChangeDetection?,
@@ -170,6 +180,7 @@ internal object ReportBuilder {
             ImpactReport.Unreadable(it.name, scrubber.scrub(it.location), scrubber.scrub(it.message))
         }
         val incremental = outcome.incremental?.let { incremental(it, scrubber) }
+        val resultCache = outcome.resultCache?.let { resultCache(it, decision.cached, scrubber) }
         if (decision.outcome != TaskOutcome.FULL && selection is Selection.Known) {
             return ImpactReport.Task(
                 path = decision.taskPath,
@@ -180,6 +191,21 @@ internal object ReportBuilder {
                 durationMs = durationMs,
                 unreadable = unreadable,
                 incremental = incremental,
+                resultCache = resultCache,
+            )
+        }
+        if (decision.outcome == TaskOutcome.EMPTY) {
+            // A full run whose every class the result cache left out: nothing runs, and no rule forces anything.
+            return ImpactReport.Task(
+                path = decision.taskPath,
+                result = ImpactReport.Result.SELECTED,
+                rule = null,
+                counts = ImpactReport.Counts(0, 0, 0),
+                tests = emptyList(),
+                durationMs = durationMs,
+                unreadable = unreadable,
+                incremental = incremental,
+                resultCache = resultCache,
             )
         }
         val rule = ReportRules.decisionRule(decision.fullRule.orEmpty(), scrubber.scrub(decision.fullDetail.orEmpty()))
@@ -192,8 +218,32 @@ internal object ReportBuilder {
             durationMs = durationMs,
             unreadable = unreadable,
             incremental = incremental,
+            resultCache = resultCache,
         )
     }
+
+    private fun resultCache(outcome: ResultCacheOutcome, cached: List<CachedEntry>, scrubber: PathScrubber) =
+        ImpactReport.ResultCache(
+            state = when {
+                outcome.refusal != null -> "refused"
+                outcome.reused > 0 -> "reused"
+                else -> "none"
+            },
+            refusal = outcome.refusal?.let(scrubber::scrub),
+            reused = cached.map { ImpactReport.Reused(it.className, it.runId, it.at.toString(), it.runs) },
+            notCacheable = outcome.notCacheable.entries.sortedBy { it.key.name }.associate { it.key.name.lowercase() to it.value },
+            blocked = outcome.blocked,
+            misses = outcome.misses,
+            tainting = outcome.tainting.map { found ->
+                ImpactReport.Tainting(
+                    className = found.taint.source,
+                    reason = found.taint.reason.name.lowercase(),
+                    groups = found.taint.calls.map { NondeterministicApis.names(it.group).first() },
+                    apis = found.taint.calls.map { it.api },
+                    classes = found.classes,
+                )
+            },
+        )
 
     private fun incremental(outcome: IncrementalOutcome, scrubber: PathScrubber) = ImpactReport.Incremental(
         state = outcome.state.name.lowercase(),

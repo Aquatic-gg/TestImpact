@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.seed.internal
 
 import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
+import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
@@ -24,6 +25,13 @@ class SeedFactsReaderTest {
             val ownerRef = b.classRef(owner)
             b.member(tag, ownerRef, b.nameAndType(name, "()V"))
         }
+        return b.classFile(self)
+    }
+
+    private fun classCallingWith(owner: String, name: String, descriptor: String): ByteArray {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.member(ClassBytes.METHOD_REF, b.classRef(owner), b.nameAndType(name, descriptor))
         return b.classFile(self)
     }
 
@@ -241,6 +249,90 @@ class SeedFactsReaderTest {
 
         assertFalse(facts.dynamic)
         assertFalse(facts.loadsResources)
+        assertEquals(0, facts.nondeterministic)
+    }
+
+    @Test
+    fun `a duration, clock or network call sets its group without touching the other flags`() {
+        val facts = SeedFactsReader.read(classCalling(method("java/lang/System", "nanoTime"), method("java/util/List", "size")))
+
+        assertEquals(NondeterministicApis.DURATION, facts.nondeterministic)
+        assertFalse(facts.dynamic)
+        assertFalse(facts.loadsResources)
+        val viaInterface = classCalling(Triple(ClassBytes.INTERFACE_METHOD_REF, "okhttp3/Call", "execute"))
+        assertEquals(NondeterministicApis.NETWORK, SeedFactsReader.read(viaInterface).nondeterministic)
+    }
+
+    @Test
+    fun `the first call of each group is kept for diagnostics`() {
+        val facts = SeedFactsReader.read(
+            classCalling(
+                method("java/lang/System", "nanoTime"),
+                method("java/lang/System", "currentTimeMillis"),
+                method("java/time/Instant", "now"),
+            ),
+        )
+
+        assertEquals(NondeterministicApis.DURATION or NondeterministicApis.CLOCK, facts.nondeterministic)
+        assertEquals(
+            listOf(
+                NondeterministicCall(NondeterministicApis.DURATION, "java.lang.System.nanoTime"),
+                NondeterministicCall(NondeterministicApis.CLOCK, "java.lang.System.currentTimeMillis"),
+            ),
+            facts.nondeterministicCalls,
+        )
+    }
+
+    @Test
+    fun `a seeded random source alone reads nothing outside its inputs`() {
+        val facts = SeedFactsReader.read(classCallingWith("java/util/Random", "<init>", "(J)V"))
+
+        assertEquals(0, facts.nondeterministic)
+        assertTrue(facts.nondeterministicCalls.isEmpty())
+    }
+
+    @Test
+    fun `a seeded random source next to a duration may be seeded from the time`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/util/Random"), b.nameAndType("<init>", "(J)V"))
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/lang/System"), b.nameAndType("nanoTime", "()J"))
+
+        assertEquals(
+            NondeterministicApis.DURATION or NondeterministicApis.RANDOM,
+            SeedFactsReader.read(b.classFile(self)).nondeterministic,
+        )
+    }
+
+    @Test
+    fun `a seeded random source next to a clock read counts as random`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/util/Random"), b.nameAndType("<init>", "(J)V"))
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/lang/System"), b.nameAndType("currentTimeMillis", "()J"))
+
+        val facts = SeedFactsReader.read(b.classFile(self))
+
+        assertEquals(NondeterministicApis.CLOCK or NondeterministicApis.RANDOM, facts.nondeterministic)
+        assertEquals(NondeterministicApis.RANDOM, facts.nondeterministicCalls.last().group)
+    }
+
+    @Test
+    fun `an unseeded random source and a seeded one in one class are random`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/util/Random"), b.nameAndType("<init>", "(J)V"))
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/util/Random"), b.nameAndType("<init>", "()V"))
+
+        assertEquals(NondeterministicApis.RANDOM, SeedFactsReader.read(b.classFile(self)).nondeterministic)
+    }
+
+    @Test
+    fun `a reflection call alone reads nothing outside its inputs`() {
+        val facts = SeedFactsReader.read(classCalling(method("java/lang/Class", "forName")))
+
+        assertTrue(facts.dynamic)
+        assertEquals(0, facts.nondeterministic)
     }
 
     private fun moduleInfo(truncateBy: Int = 0): ByteArray {

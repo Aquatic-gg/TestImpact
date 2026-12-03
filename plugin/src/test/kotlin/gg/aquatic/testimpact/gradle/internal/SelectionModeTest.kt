@@ -12,10 +12,20 @@ class SelectionModeTest {
     }
 
     @Test
+    fun `auto leaves classes out of the result cache only when it is on`() {
+        assertEquals(setOf(SelectionMode.GIT_DIFF, SelectionMode.RESULT_CACHE), SelectionMode.of(TestImpactMode.AUTO, false, true))
+        assertEquals(
+            setOf(SelectionMode.GIT_DIFF, SelectionMode.INCREMENTAL, SelectionMode.RESULT_CACHE),
+            SelectionMode.of(TestImpactMode.AUTO, true, true),
+        )
+    }
+
+    @Test
     fun `off and full never skip a test class`() {
         for (mode in listOf(TestImpactMode.OFF, TestImpactMode.FULL)) {
             assertEquals(emptySet(), SelectionMode.of(mode, true))
             assertEquals(emptySet(), SelectionMode.of(mode, false))
+            assertEquals(emptySet(), SelectionMode.of(mode, true, true))
         }
     }
 }
