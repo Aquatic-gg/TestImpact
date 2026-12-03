@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.results
 
 import gg.aquatic.testimpact.cache.ContentKey
 import gg.aquatic.testimpact.graph.DependencyGraph
+import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.seed.SeedGraph
 import java.util.Arrays
 
@@ -20,11 +21,19 @@ import java.util.Arrays
  * without a content key, has no key and a [KeyRefusal] instead. Each component also keeps one witness per reason: the
  * smallest class name that carries the reason itself, else the smallest witness of the components below, so a refusal
  * can name a class to look at. It is one sample: fixing it can reveal the next.
+ *
+ * Taint follows only the edges along which code can run. A [EdgeKind.CONSTANT] or [EdgeKind.TYPEALIAS] edge exists only
+ * when the user's class file has no trace of the definer: the constant was folded (reading it does not initialise the
+ * definer) or the alias was erased (the aliased type shows as its own reference). Such an edge carries a value, never a
+ * call, so it stays in the hash and in the missing content check (the value sits in the definer's bytes) but is left out
+ * of a second condensation that collects the nondeterministic and dynamic flags and their witnesses. A static final
+ * that is not a compile time constant is read with getstatic or a getter, so it is a reference and its taint flows.
+ * The hash path is the same as before the split, so keys of classes that were keyed stay byte-identical.
  */
 internal class ClosureKeys private constructor(
     private val names: List<String>,
-    private val component: Map<String, Int>,
-    private val hashes: List<ContentKey>,
+    private val index: Map<String, Int>,
+    private val hashes: Array<ContentKey>,
     private val flags: IntArray,
     private val nondeterministicWitness: IntArray,
     private val dynamicWitness: IntArray,
@@ -34,24 +43,24 @@ internal class ClosureKeys private constructor(
      * null when [name] has no such reason.
      */
     fun witness(name: String, reason: KeyRefusal): String? {
-        val id = component[name] ?: return null
-        val index = when (reason) {
+        val id = index[name] ?: return null
+        val found = when (reason) {
             KeyRefusal.NONDETERMINISTIC -> nondeterministicWitness[id]
             KeyRefusal.DYNAMIC -> dynamicWitness[id]
             KeyRefusal.NO_CONTENT_KEY -> -1
         }
-        return if (index < 0) null else names[index]
+        return if (found < 0) null else names[found]
     }
 
     /** The key of [name], or null when it has a [refusal] or was not part of the graph. */
     fun key(name: String): ContentKey? {
-        val id = component[name] ?: return null
+        val id = index[name] ?: return null
         return if (flags[id] == 0) hashes[id] else null
     }
 
     /** Why [name] has no key; null when it has one. A name outside the graph has no content key. */
     fun refusal(name: String): KeyRefusal? {
-        val id = component[name] ?: return KeyRefusal.NO_CONTENT_KEY
+        val id = index[name] ?: return KeyRefusal.NO_CONTENT_KEY
         val bits = flags[id]
         return when {
             bits and NONDETERMINISTIC != 0 -> KeyRefusal.NONDETERMINISTIC
@@ -104,9 +113,32 @@ internal class ClosureKeys private constructor(
                 if (name !in scanned || name !in contents) bits = bits or NO_CONTENT
                 bits
             }
-            val adjacency = adjacency(graph, seeds, names, index, own)
-            return condense(names, adjacency, own, contents)
+            val edges = adjacency(graph, seeds, names, index, own)
+            val full = components(edges.full)
+            val behaviour = components(edges.behaviour)
+            val keys = hashes(names, edges.full, full, contents)
+            val noContent = missing(edges.full, full, own)
+            val taint = taint(names, edges.behaviour, behaviour, own)
+            return ClosureKeys(
+                names,
+                index,
+                Array(count) { keys[full.of[it]] },
+                IntArray(count) { taint.flags[behaviour.of[it]] or noContent[full.of[it]] },
+                IntArray(count) { taint.nondeterministicWitness[behaviour.of[it]] },
+                IntArray(count) { taint.dynamicWitness[behaviour.of[it]] },
+            )
         }
+
+        /** [full] holds every edge; [behaviour] leaves out the constant and typealias edges, along which no code runs. */
+        private class Edges(val full: Array<IntArray>, val behaviour: Array<IntArray>)
+
+        /**
+         * Strongly connected components: [of] maps a class to its component, [members] lists each component's classes in
+         * ascending order. Ids follow the order Tarjan closes them, so every component points only to lower ids.
+         */
+        private class Components(val of: IntArray, val members: Array<IntArray>)
+
+        private class Taint(val flags: IntArray, val nondeterministicWitness: IntArray, val dynamicWitness: IntArray)
 
         private fun adjacency(
             graph: DependencyGraph,
@@ -114,26 +146,28 @@ internal class ClosureKeys private constructor(
             names: List<String>,
             index: Map<String, Int>,
             own: IntArray,
-        ): Array<IntArray> {
-            val buffers = Array(names.size) { IntBuffer() }
+        ): Edges {
+            val full = Array(names.size) { IntBuffer() }
+            val behaviour = Array(names.size) { IntBuffer() }
+            fun link(from: Int, to: Int, runs: Boolean) {
+                full[from].add(to)
+                if (runs) behaviour[from].add(to)
+            }
             for ((from, name) in names.withIndex()) {
-                for (edge in graph.dependencies(name)) index[edge.to]?.let { if (it != from) buffers[from].add(it) }
-                for (member in graph.ownedBy(name)) index[member]?.let { if (it != from) buffers[from].add(it) }
+                for (edge in graph.dependencies(name)) {
+                    index[edge.to]?.let { if (it != from) link(from, it, edge.kind < EdgeKind.CONSTANT) }
+                }
+                for (member in graph.ownedBy(name)) index[member]?.let { if (it != from) link(from, it, runs = true) }
                 for (edge in seeds.dependents(name)) {
                     val dependent = index[edge.from] ?: continue
-                    if (dependent != from && own[dependent] and DYNAMIC == 0) buffers[dependent].add(from)
+                    if (dependent != from && own[dependent] and DYNAMIC == 0) link(dependent, from, runs = true)
                 }
             }
-            return Array(names.size) { buffers[it].distinctSorted() }
+            return Edges(Array(names.size) { full[it].distinctSorted() }, Array(names.size) { behaviour[it].distinctSorted() })
         }
 
-        private fun condense(
-            names: List<String>,
-            adjacency: Array<IntArray>,
-            own: IntArray,
-            contents: Map<String, ContentKey>,
-        ): ClosureKeys {
-            val count = names.size
+        private fun components(adjacency: Array<IntArray>): Components {
+            val count = adjacency.size
             val order = IntArray(count) { -1 }
             val low = IntArray(count)
             val onStack = BooleanArray(count)
@@ -144,13 +178,7 @@ internal class ClosureKeys private constructor(
             val callEdge = IntArray(count)
             var calls = 0
             var counter = 0
-            val hashes = ArrayList<ContentKey>()
-            val flags = ArrayList<Int>()
-            val nondeterministicWitness = ArrayList<Int>()
-            val dynamicWitness = ArrayList<Int>()
-
-            fun smaller(best: Int, candidate: Int): Int =
-                if (candidate < 0) best else if (best < 0 || names[candidate] < names[best]) candidate else best
+            var closed = 0
 
             fun enter(v: Int) {
                 order[v] = counter
@@ -164,43 +192,12 @@ internal class ClosureKeys private constructor(
             }
 
             fun close(root: Int) {
-                val id = hashes.size
-                val start = run {
-                    var at = openSize
-                    do at-- while (open[at] != root)
-                    at
-                }
-                val members = open.copyOfRange(start, openSize)
-                openSize = start
-                for (m in members) {
+                do {
+                    val m = open[--openSize]
                     onStack[m] = false
-                    component[m] = id
-                }
-                members.sort()
-                var bits = 0
-                var ownNondeterministic = -1
-                var ownDynamic = -1
-                var belowNondeterministic = -1
-                var belowDynamic = -1
-                val children = IntBuffer()
-                for (m in members) {
-                    bits = bits or own[m]
-                    if (own[m] and NONDETERMINISTIC != 0) ownNondeterministic = smaller(ownNondeterministic, m)
-                    if (own[m] and DYNAMIC != 0) ownDynamic = smaller(ownDynamic, m)
-                    for (w in adjacency[m]) {
-                        val c = component[w]
-                        if (c != id) {
-                            children.add(c)
-                            bits = bits or flags[c]
-                            belowNondeterministic = smaller(belowNondeterministic, nondeterministicWitness[c])
-                            belowDynamic = smaller(belowDynamic, dynamicWitness[c])
-                        }
-                    }
-                }
-                hashes.add(hashOf(names, members, contents, children.distinctSorted().map { hashes[it] }))
-                flags.add(bits)
-                nondeterministicWitness.add(if (ownNondeterministic >= 0) ownNondeterministic else belowNondeterministic)
-                dynamicWitness.add(if (ownDynamic >= 0) ownDynamic else belowDynamic)
+                    component[m] = closed
+                } while (m != root)
+                closed++
             }
 
             for (start in 0 until count) {
@@ -224,14 +221,82 @@ internal class ClosureKeys private constructor(
                     }
                 }
             }
-            return ClosureKeys(
-                names,
-                names.indices.associateBy({ names[it] }, { component[it] }),
-                hashes,
-                flags.toIntArray(),
-                nondeterministicWitness.toIntArray(),
-                dynamicWitness.toIntArray(),
-            )
+            val sizes = IntArray(closed)
+            for (c in component) sizes[c]++
+            val members = Array(closed) { IntArray(sizes[it]) }
+            val filled = IntArray(closed)
+            for (v in 0 until count) {
+                val c = component[v]
+                members[c][filled[c]++] = v
+            }
+            return Components(component, members)
+        }
+
+        /** The Merkle hash of every component over [adjacency], children first. */
+        private fun hashes(
+            names: List<String>,
+            adjacency: Array<IntArray>,
+            parts: Components,
+            contents: Map<String, ContentKey>,
+        ): List<ContentKey> {
+            val hashes = ArrayList<ContentKey>(parts.members.size)
+            for ((id, members) in parts.members.withIndex()) {
+                val children = IntBuffer()
+                for (m in members) for (w in adjacency[m]) parts.of[w].let { if (it != id) children.add(it) }
+                hashes.add(hashOf(names, members, contents, children.distinctSorted().map { hashes[it] }))
+            }
+            return hashes
+        }
+
+        /** [NO_CONTENT] for a component that holds or reaches a class without a content key over [adjacency], else 0. */
+        private fun missing(adjacency: Array<IntArray>, parts: Components, own: IntArray): IntArray {
+            val missing = IntArray(parts.members.size)
+            for ((id, members) in parts.members.withIndex()) {
+                var bits = 0
+                for (m in members) {
+                    bits = bits or (own[m] and NO_CONTENT)
+                    for (w in adjacency[m]) bits = bits or missing[parts.of[w]]
+                }
+                missing[id] = bits
+            }
+            return missing
+        }
+
+        /** The nondeterministic and dynamic flags of every component over [adjacency], with one witness per reason. */
+        private fun taint(names: List<String>, adjacency: Array<IntArray>, parts: Components, own: IntArray): Taint {
+            val size = parts.members.size
+            val flags = IntArray(size)
+            val nondeterministicWitness = IntArray(size)
+            val dynamicWitness = IntArray(size)
+
+            fun smaller(best: Int, candidate: Int): Int =
+                if (candidate < 0) best else if (best < 0 || names[candidate] < names[best]) candidate else best
+
+            for ((id, members) in parts.members.withIndex()) {
+                var bits = 0
+                var ownNondeterministic = -1
+                var ownDynamic = -1
+                var belowNondeterministic = -1
+                var belowDynamic = -1
+                for (m in members) {
+                    val mine = own[m] and (NONDETERMINISTIC or DYNAMIC)
+                    bits = bits or mine
+                    if (mine and NONDETERMINISTIC != 0) ownNondeterministic = smaller(ownNondeterministic, m)
+                    if (mine and DYNAMIC != 0) ownDynamic = smaller(ownDynamic, m)
+                    for (w in adjacency[m]) {
+                        val c = parts.of[w]
+                        if (c != id) {
+                            bits = bits or flags[c]
+                            belowNondeterministic = smaller(belowNondeterministic, nondeterministicWitness[c])
+                            belowDynamic = smaller(belowDynamic, dynamicWitness[c])
+                        }
+                    }
+                }
+                flags[id] = bits
+                nondeterministicWitness[id] = if (ownNondeterministic >= 0) ownNondeterministic else belowNondeterministic
+                dynamicWitness[id] = if (ownDynamic >= 0) ownDynamic else belowDynamic
+            }
+            return Taint(flags, nondeterministicWitness, dynamicWitness)
         }
 
         private fun hashOf(

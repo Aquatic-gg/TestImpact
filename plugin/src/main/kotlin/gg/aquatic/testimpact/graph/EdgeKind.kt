@@ -23,9 +23,16 @@ internal enum class EdgeKind {
     /** An inline function body of the target was copied into the source class (Kotlin source map). */
     INLINE,
 
-    /** The target owns a constant that is visible to the source class and may have been folded into it. */
+    /**
+     * The target owns a constant that is visible to the source class and may have been folded into it. It carries the
+     * value into the result cache key, never a refusal: a folded read does not initialise the target, so none of its
+     * code runs in the source class.
+     */
     CONSTANT,
 
-    /** The target declares a Kotlin typealias that is visible to the source class and may have been erased. */
+    /**
+     * The target declares a Kotlin typealias that is visible to the source class and may have been erased. Like
+     * [CONSTANT] it carries the target into the result cache key, never a refusal: the aliased type is its own reference.
+     */
     TYPEALIAS,
 }

@@ -3,6 +3,7 @@ package gg.aquatic.testimpact.results
 import gg.aquatic.testimpact.cache.ContentKey
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.DependencyGraph
+import gg.aquatic.testimpact.graph.ReachScope
 import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.SeedGraph
@@ -20,7 +21,14 @@ class ClosureKeysTest {
     private fun content(text: String): ContentKey =
         ContentKey.of(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
 
-    private fun facts(name: String, vararg references: String, outer: String? = null) = ClassFacts(
+    private fun facts(
+        name: String,
+        vararg references: String,
+        outer: String? = null,
+        constantScope: ReachScope? = null,
+        typeAliasScope: ReachScope? = null,
+        isKotlin: Boolean = false,
+    ) = ClassFacts(
         name = name,
         access = 0,
         sourceFile = null,
@@ -28,11 +36,13 @@ class ClosureKeysTest {
         outer = outer,
         references = references.toList().sorted(),
         inlineSources = emptyList(),
-        constantScope = null,
+        constantScope = constantScope,
         constantFields = emptyList(),
-        isKotlin = false,
-        typeAliasScope = null,
+        isKotlin = isKotlin,
+        typeAliasScope = typeAliasScope,
     )
+
+    private fun hex(key: ContentKey?): String = assertNotNull(key).toBytes().joinToString("") { "%02x".format(it) }
 
     private val clock = NondeterministicApis.CLOCK
 
@@ -250,6 +260,84 @@ class ClosureKeysTest {
         assertEquals("p.B", keys.witness("p.A", KeyRefusal.DYNAMIC))
         assertEquals("p.C", keys.witness("p.A", KeyRefusal.NONDETERMINISTIC))
         assertNull(keys.witness("p.A", KeyRefusal.NO_CONTENT_KEY))
+    }
+
+    private val constantOnly = listOf(facts("p.U"), facts("p.K", constantScope = ReachScope.ALL))
+
+    @Test
+    fun `a clock definer reached only through a folded constant leaves the user keyed and its value in the key`() {
+        val seeds = listOf(seed("p.U"), seed("p.K", nondeterministic = clock))
+        val before = project(constantOnly, seeds).keys()
+        val after = project(constantOnly, seeds, versions = mapOf("p.K" to "2")).keys()
+
+        assertNotNull(before.key("p.U"))
+        assertNull(before.refusal("p.U"))
+        assertNull(before.witness("p.U", KeyRefusal.NONDETERMINISTIC))
+        assertEquals(KeyRefusal.NONDETERMINISTIC, before.refusal("p.K"))
+        assertNotNull(after.key("p.U"))
+        assertNotEquals(before.key("p.U"), after.key("p.U"))
+    }
+
+    @Test
+    fun `a constant definer that is also referenced refuses the user and is its witness`() {
+        val classes = listOf(facts("p.U", "p.K"), facts("p.K", constantScope = ReachScope.ALL))
+        val keys = project(classes, listOf(seed("p.U"), seed("p.K", nondeterministic = clock))).keys()
+
+        assertNull(keys.key("p.U"))
+        assertEquals(KeyRefusal.NONDETERMINISTIC, keys.refusal("p.U"))
+        assertEquals("p.K", keys.witness("p.U", KeyRefusal.NONDETERMINISTIC))
+    }
+
+    @Test
+    fun `a constant definer that references its user back leaves the user keyed and refuses itself`() {
+        val classes = listOf(facts("p.U"), facts("p.K", "p.U", constantScope = ReachScope.ALL))
+        val seeds = listOf(seed("p.U"), seed("p.K", nondeterministic = clock))
+        val keys = project(classes, seeds).keys()
+
+        assertNotNull(keys.key("p.U"))
+        assertNull(keys.witness("p.U", KeyRefusal.NONDETERMINISTIC))
+        assertNull(keys.key("p.K"))
+        assertEquals("p.K", keys.witness("p.K", KeyRefusal.NONDETERMINISTIC))
+        assertNotEquals(keys.key("p.U"), project(classes, seeds, versions = mapOf("p.K" to "2")).keys().key("p.U"))
+    }
+
+    @Test
+    fun `a dynamic definer reached only through an erased typealias leaves the user keyed`() {
+        val classes = listOf(facts("p.U", isKotlin = true), facts("p.L", typeAliasScope = ReachScope.ALL, isKotlin = true))
+        val seeds = listOf(seed("p.U"), seed("p.L", dynamic = true))
+        val keys = project(classes, seeds).keys()
+
+        assertNotNull(keys.key("p.U"))
+        assertNull(keys.witness("p.U", KeyRefusal.DYNAMIC))
+        assertEquals(KeyRefusal.DYNAMIC, keys.refusal("p.L"))
+        assertNotEquals(keys.key("p.U"), project(classes, seeds, versions = mapOf("p.L" to "2")).keys().key("p.U"))
+    }
+
+    @Test
+    fun `a constant definer without a content key still refuses the user`() {
+        val keys = project(constantOnly, missing = setOf("p.K")).keys()
+
+        assertNull(keys.key("p.U"))
+        assertEquals(KeyRefusal.NO_CONTENT_KEY, keys.refusal("p.U"))
+    }
+
+    @Test
+    fun `keys stay byte-identical to the keys before taint left the constant edges`() {
+        val plain = listOf(
+            facts("p.A", "p.B"), facts("p.B", "p.C"), facts("p.C"), facts("p.D"),
+            facts("p.E", "p.F"), facts("p.F", "p.E", "p.C"),
+        )
+        val keys = project(plain).keys()
+        assertEquals("89e5224908b5208b97c75c8b2b27cd8d7d2428540580a413d15c61e7ee73b6ff", hex(keys.key("p.A")))
+        assertEquals("00565e04d00d7926d56bc42cd7b3939b8f9038cb6ce34b2c302a972683e02e84", hex(keys.key("p.B")))
+        assertEquals("5a8e1fede4b38cb79fc9b27ddd5cb09fdd85a1bacc4741a549fd7b67cdb3ae51", hex(keys.key("p.C")))
+        assertEquals("d48892cef7f2d127baa9fdb22d95e1a3075591edbcca60589b572093a49d7e08", hex(keys.key("p.D")))
+        assertEquals("2eaab68334d751d26c5eacced6eb27f4f00c56e152c134f2b4c4dd155a037576", hex(keys.key("p.E")))
+        assertEquals(keys.key("p.E"), keys.key("p.F"))
+
+        val folded = project(constantOnly).keys()
+        assertEquals("a1a21f4e89b818a1e8d8fe6f5cf9abf9b7d7f27018409adf57fcdcf143b56914", hex(folded.key("p.K")))
+        assertEquals("63dc677f5f8303ffdfd77a70e82994fc133db1bae46e42959505073fb28f5830", hex(folded.key("p.U")))
     }
 
     @Test
