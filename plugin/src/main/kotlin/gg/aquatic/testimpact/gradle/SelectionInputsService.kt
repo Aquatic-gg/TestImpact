@@ -7,8 +7,10 @@ import gg.aquatic.testimpact.change.internal.GitRead
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.incremental.GreenRunListener
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
+import gg.aquatic.testimpact.results.ClassOutcomeListener
 import gg.aquatic.testimpact.results.LibraryDigest
 import gg.aquatic.testimpact.results.RepositoryId
+import gg.aquatic.testimpact.results.ResultOffer
 import gg.aquatic.testimpact.results.ResultStore
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedScanner
@@ -78,6 +80,26 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     private val repositoryIds = OncePerKey<Path, Optional<String>> { top -> Optional.ofNullable(RepositoryId.of(top)) }
 
     private val resultStores = ConcurrentHashMap<Pair<Path, String>, ResultStore>()
+
+    private val resultOffers = ConcurrentHashMap<String, ResultOffer>()
+
+    private val resultWatches = ConcurrentHashMap<String, ClassOutcomeListener>()
+
+    /** Keeps the keys the selection of the Test task [taskPath] offers to its run; null drops an earlier offer. */
+    fun offerResults(taskPath: String, offer: ResultOffer?) {
+        if (offer == null) resultOffers.remove(taskPath) else resultOffers[taskPath] = offer
+    }
+
+    /** The offer of this build for [taskPath], null when the selection made none. */
+    fun resultOffer(taskPath: String): ResultOffer? = resultOffers[taskPath]
+
+    /** Keeps the listener that watches the run of [taskPath]. */
+    fun watchResults(taskPath: String, listener: ClassOutcomeListener) {
+        resultWatches[taskPath] = listener
+    }
+
+    /** The listener of the run of [taskPath] in this build, null when none started. */
+    fun watchedResults(taskPath: String): ClassOutcomeListener? = resultWatches[taskPath]
 
     /** Remembers library digests across the tasks of the build. */
     internal val libraryDigests = LibraryDigest()
@@ -168,6 +190,8 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         watches.clear()
         repositoryIds.clear()
         resultStores.clear()
+        resultOffers.clear()
+        resultWatches.clear()
     }
 
     private fun keys(roots: List<Path>): List<String> = roots.map { normal(it).toString() }.distinct().sorted()

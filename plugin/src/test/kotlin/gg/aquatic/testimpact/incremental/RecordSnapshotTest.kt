@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TestImpactPlugin
 import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
+import gg.aquatic.testimpact.results.ResultOffer
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.TestResult
@@ -82,6 +83,23 @@ class RecordSnapshotTest {
         val written = assertNotNull(SnapshotFile.read(snapshotPath))
         assertEquals("2026-12-02T10:00:00Z", written.writtenAt)
         assertEquals(listOf("a.txt"), written.entries.map { it.newPath })
+    }
+
+    @kotlin.test.Test
+    fun `a run that reused classes from the result cache writes nothing`() {
+        arrange()
+        inputs.get().offerResults(":test", ResultOffer("", mapOf("a.ATest" to "a".repeat(64)), 1))
+
+        assertEquals("classes were reused from the result cache", promote())
+        assertNull(SnapshotFile.read(snapshotPath))
+    }
+
+    @kotlin.test.Test
+    fun `an offer that reused nothing does not hold the snapshot back`() {
+        arrange()
+        inputs.get().offerResults(":test", ResultOffer("", emptyMap(), 0))
+
+        assertNull(promote())
     }
 
     @kotlin.test.Test

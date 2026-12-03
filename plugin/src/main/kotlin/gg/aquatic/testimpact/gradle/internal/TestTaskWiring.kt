@@ -12,7 +12,9 @@ import gg.aquatic.testimpact.gradle.TestImpactExtension
 import gg.aquatic.testimpact.gradle.TestImpactSelectTask
 import gg.aquatic.testimpact.incremental.AttachGreenRun
 import gg.aquatic.testimpact.incremental.RecordSnapshot
+import gg.aquatic.testimpact.results.AttachResultWatch
 import gg.aquatic.testimpact.results.KeyInputs
+import gg.aquatic.testimpact.results.RecordResults
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
@@ -151,6 +153,11 @@ internal object TestTaskWiring {
                 test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline))
                 test.doLast(RecordSnapshot(selection, selectionInputs, snapshotFile, EscalationWiring.stateFile(project, name).get().asFile))
             }
+            if (resultCache) {
+                val home = project.gradle.gradleUserHomeDir
+                test.doFirst(AttachResultWatch(selectionInputs, home, project.projectDir, baseline))
+                test.doLast(RecordResults(selectionInputs, EscalationWiring.stateFile(project, name).get().asFile))
+            }
         }
     }
 
@@ -208,6 +215,23 @@ internal object TestTaskWiring {
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
         }
+    }
+
+    /** How [test] runs its tests as the result cache keys see it: the same values the selection task gets. */
+    internal fun resultCacheRequest(project: Project, test: Test): Provider<ResultCacheRequest> {
+        val providers = project.providers
+        val projectDir = project.projectDir.toPath()
+        return providers.provider { test.environment }
+            .zip(providers.environmentVariablesPrefixedBy("")) { own, inherited ->
+                KeyInputs.addedEnvironment(own.mapValues { it.value.toString() }, inherited)
+            }
+            .map { added ->
+                ResultCacheRequest(
+                    test.allJvmArgs.toList(),
+                    added.toMap(),
+                    KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
+                )
+            }
     }
 
     /**
