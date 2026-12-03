@@ -5,12 +5,22 @@ package gg.aquatic.testimpact.change
  * by naming it in a string, so a change to one is judged by the strings of the task and not by its kind alone.
  */
 internal object DataFiles {
-    private val EXTENSIONS = setOf("md", "adoc", "rst", "txt", "json", "csv")
+    private val DOCUMENTS = setOf("md", "adoc", "rst", "txt")
 
-    /** True for a file of a listed extension inside `src/<set>/`, the files whose full-run rule is narrowed. */
+    /** Structured data that a code generator may read in the main source set, where nothing in the classes names it. */
+    private val STRUCTURED = setOf("json", "csv")
+
+    /**
+     * True for a file inside `src/<set>/` whose full-run rule is narrowed: a document in any set, json or csv outside
+     * the main set.
+     */
     fun isNarrowed(path: String): Boolean {
         val normal = path.replace('\\', '/')
-        return normal.substringAfterLast('/').substringAfterLast('.', "").lowercase() in EXTENSIONS && inSourceTree(normal)
+        if (!inSourceTree(normal)) return false
+        val extension = normal.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        if (extension in DOCUMENTS) return true
+        val segments = normal.split('/')
+        return extension in STRUCTURED && segments[segments.indexOf("src") + 1] != "main"
     }
 
     /** True for a path `.../src/<set>/<something>`. */

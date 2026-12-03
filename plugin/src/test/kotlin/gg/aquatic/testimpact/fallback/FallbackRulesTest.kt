@@ -252,6 +252,14 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `json and csv in the main source set may feed a code generator and stay unknown`() {
+        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        for (path in listOf("m/src/main/openapi/schema.json", "m/src/main/graphql/data.csv", "m/src/main/x/Y.JSON")) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+    }
+
+    @Test
     fun `without data narrowing a data file in a source tree is unknown`() {
         val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT, dataFiles = false)
         assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file("m/src/test/data/x.json", FileKind.OTHER))?.rule)

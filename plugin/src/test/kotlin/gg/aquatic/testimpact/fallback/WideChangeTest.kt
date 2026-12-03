@@ -50,6 +50,15 @@ class WideChangeTest {
     }
 
     @Test
+    fun `a module nested under a src folder is its own module`() {
+        fun source(path: String) = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot(path, FileKind.SOURCE), FileSnapshot(path, FileKind.SOURCE))
+        assertEquals(2, WideChange.modules(listOf(source("a/src/main/java/A.java"), source("a/src/b/src/main/java/B.java"))))
+        assertEquals(1, WideChange.modules(listOf(source("a/src/b/src/main/java/B.java"), source("a/src/b/src/test/java/C.java"))))
+        assertEquals(1, WideChange.modules(listOf(source("a/src/main/java/A.java"), source("a/src/test/resources/r.txt"))))
+        assertEquals(2, WideChange.modules(listOf(source("src/main/java/A.java"), source("b/src/main/java/B.java"))))
+    }
+
+    @Test
     fun `build logic and other files do not count as modules`() {
         val logic = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot("b/build.gradle", FileKind.BUILD_LOGIC), FileSnapshot("b/build.gradle", FileKind.BUILD_LOGIC))
         val source = ChangedFile(ChangeStatus.MODIFIED, FileSnapshot("a/src/main/java/A.java", FileKind.SOURCE), null)

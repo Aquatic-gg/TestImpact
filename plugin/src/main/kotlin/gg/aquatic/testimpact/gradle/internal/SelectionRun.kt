@@ -27,6 +27,7 @@ import gg.aquatic.testimpact.select.TestSelector
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.plugins.ExtensionAware
@@ -58,6 +59,8 @@ internal class SelectionRun private constructor(
     private val sourceRoots: FileCollection,
     /** Class directories to source roots per source set; the ones the task runs against are picked at execution. */
     private val ownSourceSets: Provider<List<Pair<Set<File>, Set<File>>>>,
+    /** Project directories the runtime class paths resolve; absent when the resolution failed. */
+    private val moduleDirectories: Provider<List<File>>,
     private val resourceRoots: FileCollection,
     private val fallback: FallbackCapture,
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
@@ -218,7 +221,10 @@ internal class SelectionRun private constructor(
         val rootDir = paths.relativize(settingsDir.toPath())
         val projectRel = paths.relativize(projectDir.toPath())
         if (rootDir == null || projectRel == null) return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
-        val roots = (sourceRoots.files.map(File::toPath) + resources + classRoots).mapNotNull(paths::relativize)
+        val modules = moduleDirectories.orNull
+            ?: return TaskReach(dataFiles) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        val roots = (sourceRoots.files.map(File::toPath) + resources + classRoots + modules.map(File::toPath))
+            .mapNotNull(paths::relativize)
         val task = TaskRoots(rootDir, projectRel, roots)
         return TaskReach(dataFiles) { path, base ->
             if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
@@ -271,12 +277,14 @@ internal class SelectionRun private constructor(
             val own = project.providers.provider {
                 sourceSets?.map { it.output.classesDirs.files to sources(it) }.orEmpty()
             }
+            val modules = project.providers.provider { moduleDirectories(project, sourceSets) }
             return SelectionRun(
                 capture,
                 project.projectDir,
                 project.layout.settingsDirectory.asFile,
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::sources).orEmpty() }),
                 own,
+                modules,
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),
@@ -291,6 +299,32 @@ internal class SelectionRun private constructor(
         /** The source roots of the source sets (class directories to sources) whose class output the task runs against. */
         internal fun ownSources(sets: List<Pair<Set<File>, Set<File>>>, onPath: Set<File>): List<File> =
             sets.filter { (classes, _) -> classes.any { it in onPath } }.flatMap { it.second }
+
+        /**
+         * The directories of the projects of this build that the runtime class paths of the source sets resolve, also
+         * those with no source or class output of their own (a platform, an aggregator of `api` dependencies). Absent
+         * when the resolution fails: the caller then keeps the full run.
+         */
+        private fun moduleDirectories(project: Project, sourceSets: SourceSetContainer?): List<File>? {
+            try {
+                val directories = LinkedHashSet<File>()
+                for (set in sourceSets ?: return emptyList()) {
+                    val configuration = project.configurations.findByName(set.runtimeClasspathConfigurationName) ?: continue
+                    if (!configuration.isCanBeResolved) continue
+                    val result = configuration.incoming.resolutionResult
+                    val own = (result.root.id as? ProjectComponentIdentifier)?.build?.buildPath ?: return null
+                    for (component in result.allComponents) {
+                        val id = component.id as? ProjectComponentIdentifier ?: continue
+                        if (id.build.buildPath != own) return null
+                        directories += project.rootProject.findProject(id.projectPath)?.projectDir ?: return null
+                    }
+                }
+                return directories.toList()
+            } catch (e: Exception) {
+                project.logger.info("testImpact: the runtime class path of ${project.path} could not be resolved, build scripts run in full", e)
+                return null
+            }
+        }
 
         private fun sources(sourceSet: SourceSet): Set<File> {
             val kotlin = (sourceSet as ExtensionAware).extensions.findByName(KOTLIN_SOURCES) as? SourceDirectorySet

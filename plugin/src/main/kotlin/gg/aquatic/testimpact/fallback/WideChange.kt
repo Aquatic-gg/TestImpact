@@ -18,7 +18,7 @@ internal object WideChange {
         changedModules >= MIN_MODULES && candidates >= minClasses && selected.toLong() * 100 > percent.toLong() * candidates
 
     /**
-     * How many modules the changed sources and resources lie in: the path before `/src/`, or the directory of a file
+     * How many modules the changed sources and resources lie in: the path before the last `/src/<set>/`, or the directory of a file
      * outside a `src` tree, which counts every such directory on its own and so errs toward wide.
      */
     fun modules(files: List<ChangedFile>): Int =
@@ -29,9 +29,12 @@ internal object WideChange {
 
     private fun moduleOf(path: String): String {
         val normal = "/" + path.replace('\\', '/').trimStart('/')
-        val at = normal.indexOf("/src/")
+        var at = normal.lastIndexOf("/src/")
+        while (at >= 0 && '/' !in normal.substring(at + SRC.length)) at = normal.lastIndexOf("/src/", at - 1)
         return if (at >= 0) normal.substring(0, at) else normal.substringBeforeLast('/')
     }
+
+    private const val SRC = "/src/"
 
     private const val MIN_MODULES = 2
 }

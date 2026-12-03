@@ -64,11 +64,60 @@ class BuildScriptReachTest {
     fun `a dependency on a project is not a cross project access`() {
         assertEquals(Reach.NOT_REACHED, reach("app/build.gradle.kts", "dependencies { api(project(\":api\")) }"))
         assertEquals(Reach.NOT_REACHED, reach("app/build.gradle.kts", "dependencies { implementation(project(path = \":api\")) }"))
+        assertEquals(Reach.NOT_REACHED, reach("app/build.gradle", "dependencies {\n    api project(':api')\n    testImplementation project(':b')\n}"))
+    }
+
+    private fun assertCross(script: String) = assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", script), script)
+
+    @Test
+    fun `a project kept in a variable is a cross project access`() {
+        assertCross("val p = project(\":x\")\np.tasks.register(\"t\")")
+        assertCross("val p =\n    project(\":x\")")
+    }
+
+    @Test
+    fun `a project call that is the argument of another call with a block is a cross project access`() {
+        assertCross("with(project(\":x\")) { version = \"1\" }")
+        assertCross("run(project(\":x\")) { }")
+    }
+
+    @Test
+    fun `the gradle object is a cross project access also after a dot`() {
+        assertCross("project.gradle.taskGraph.whenReady { }")
+        assertCross("val g = this.gradle.startParameter")
+    }
+
+    @Test
+    fun `the parent of a project is a cross project access`() {
+        assertCross("parent!!.tasks")
+        assertCross("project.parent")
+        assertCross("getParent()")
+    }
+
+    @Test
+    fun `the child projects are a cross project access`() {
+        assertCross("childProjects.values")
+        assertCross("getChildProjects()")
+    }
+
+    @Test
+    fun `the getter forms of all and sub projects are a cross project access`() {
+        assertCross("getAllprojects()")
+        assertCross("getSubprojects().forEach { }")
+    }
+
+    @Test
+    fun `a task looked up by path is a cross project access`() {
+        assertCross("tasks.getByPath(\":x:test\")")
+        assertCross("tasks.findByPath(\":x:test\")")
     }
 
     @Test
     fun `words that only contain a token are not the token`() {
-        assertEquals(Reach.NOT_REACHED, reach("app/build.gradle.kts", "val myallprojects = 1\nval sgradle = 2\nfoo.gradle.bar()"))
+        assertEquals(
+            Reach.NOT_REACHED,
+            reach("app/build.gradle.kts", "val myallprojects = 1\nval sgradle = 2\nval parentheses = 3\nval childProjectsX = 4"),
+        )
     }
 
     @Test
