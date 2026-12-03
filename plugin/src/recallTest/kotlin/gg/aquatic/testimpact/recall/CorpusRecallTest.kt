@@ -51,8 +51,8 @@ class CorpusRecallTest {
             )
             val saving = total.saving ?: 0.0
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
-            assertReadmeFigures(total)
             assertNarrowedRules(run.score.results, text)
+            assertReadmeFigures(total)
             for ((kind, metrics) in run.score.perKind) {
                 if (kind in FULL_BY_RULE) continue
                 assertTrue(metrics.killed > metrics.fullFallback, "no killed mutant of $kind was decided by the selection itself:\n$text")
