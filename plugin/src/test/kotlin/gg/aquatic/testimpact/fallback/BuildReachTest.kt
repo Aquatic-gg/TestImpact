@@ -11,8 +11,10 @@ class BuildReachTest {
     private fun logic(texts: Map<String, String>? = emptyMap(), settings: String = "include(\"a\", \"b\")", nested: Map<String, String> = emptyMap()) =
         LogicSources(texts, mapOf("settings.gradle.kts" to settings) + nested)
 
-    private fun beyond(scripts: Map<String, String?>, logic: LogicSources = logic(), rootDir: String = ""): Boolean =
-        BuildReach.reachesBeyond(logic, rootDir, scripts.keys.toList()) { scripts[it] }
+    private fun beyond(scripts: Map<String, String?>, logic: LogicSources = logic(), rootDir: String = ""): Boolean {
+        val directories = scripts.keys.map { it.substringBeforeLast('/', "") }.filter { it != rootDir }
+        return BuildReach.reachesBeyond(logic, rootDir, scripts.keys.toList(), directories) { scripts[it] }
+    }
 
     private val modules = mapOf("build.gradle.kts" to "plugins { base }\n", "a/build.gradle.kts" to plain, "b/build.gradle.kts" to plain)
 
@@ -33,7 +35,7 @@ class BuildReachTest {
 
     @Test
     fun `a project script that is outside the repository or cannot be read reaches beyond`() {
-        assertEquals(true, BuildReach.reachesBeyond(logic(), "", listOf("a/build.gradle.kts", null)) { plain })
+        assertEquals(true, BuildReach.reachesBeyond(logic(), "", listOf("a/build.gradle.kts", null), listOf("a")) { plain })
         assertEquals(true, beyond(modules + ("c/build.gradle.kts" to null)))
     }
 
@@ -126,6 +128,43 @@ class BuildReachTest {
         val scripts = mapOf("tools/a/build.gradle.kts" to "apply(from = rootProject.file(\"gradle/x.gradle.kts\"))\n")
         assertEquals(false, beyond(scripts, nested, rootDir = "tools"))
         assertEquals(true, beyond(scripts, nested, rootDir = ""))
+    }
+
+    @Test
+    fun `a project script that names a module script by path reaches beyond`() {
+        val readers = listOf(
+            "val v = file(\"../a/gradle.properties\").readText()\n", "val v = rootProject.file(\"a/gradle.properties\").readText()\n",
+            "val v = File(rootDir, \"a/build.gradle.kts\").readText()\n", "val v = file(\"\$rootDir/a/gradle.properties\")\n",
+            "val v = rootDir.resolve(\"a\").resolve(\"gradle.properties\")\n", "val v = projectDir.parentFile.resolve(\"a/gradle.properties\")\n",
+        )
+        for (text in readers) assertEquals(true, beyond(modules + ("b/build.gradle.kts" to "$plain$text")), text)
+        assertEquals(true, beyond(modules + ("build.gradle.kts" to "val v = file(\"a/gradle.properties\").readText()\n")))
+        assertEquals(true, beyond(modules + ("build.gradle.kts" to "subprojects {\n    val v = file(\"../a/gradle.properties\")\n}\n")))
+        val own = "val v = file(\"gradle.properties\")\nval c = rootProject.file(\"config/detekt.yml\")\nval l = rootProject.file(\"gradle.properties\")\n"
+        assertEquals(false, beyond(modules + ("b/build.gradle.kts" to "$plain$own")))
+        assertEquals(false, beyond(modules + ("build.gradle.kts" to "val here = rootDir.absoluteFile.normalize().toPath()\n")))
+    }
+
+    @Test
+    fun `build logic and a settings script that name a module script by path reach beyond`() {
+        val reader = "val v = rootProject.file(\"a/gradle.properties\").readText()\n"
+        assertEquals(true, beyond(modules, logic(mapOf("buildSrc/src/main/kotlin/c.gradle.kts" to reader))))
+        assertEquals(true, beyond(modules, logic(mapOf("gradle/shared.gradle" to "def v = file('../a/gradle.properties')\n"))))
+        assertEquals(true, beyond(modules, logic(mapOf("buildSrc/build.gradle.kts" to "val v = file(\"../a/gradle.properties\")\n"))))
+        assertEquals(true, beyond(modules, logic(settings = "include(\"a\", \"b\")\nval v = file(\"a/gradle.properties\").readText()\n")))
+        val catalog = "dependencyResolutionManagement { versionCatalogs { create(\"libs\") { from(files(\"../gradle/libs.versions.toml\")) } } }\n"
+        val nested = logic(
+            mapOf("build-logic/convention/build.gradle.kts" to "plugins { `kotlin-dsl` }\nval t = rootProject.file(\"../gradle/libs.versions.toml\")\n"),
+            nested = mapOf("build-logic/settings.gradle.kts" to catalog),
+        )
+        assertEquals(false, beyond(modules, nested))
+    }
+
+    @Test
+    fun `a compound assignment to a member of the root project is a write`() {
+        val writer = mapOf("buildSrc/src/main/kotlin/c.gradle.kts" to "rootProject.description += project.name\n")
+        assertEquals(true, beyond(modules, logic(writer)))
+        assertEquals(false, beyond(modules, logic(mapOf("buildSrc/src/main/kotlin/c.gradle.kts" to "val root = rootProject.description == null\n"))))
     }
 
     @Test

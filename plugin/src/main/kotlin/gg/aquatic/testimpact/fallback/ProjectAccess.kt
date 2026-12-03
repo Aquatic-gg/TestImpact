@@ -38,7 +38,7 @@ internal object ProjectAccess {
         """\s*(?:\?|!!)?\s*\.\s*(?:name|version|group|path|projectDir|rootDir|buildDir|description|displayName|buildFile""" +
             """|depth|layout|providers|libs|file|files|fileTree|property|findProperty|hasProperty|properties|getName|getVersion""" +
             """|getGroup|getPath|getProjectDir|getRootDir|getBuildDir|getDescription|getDisplayName|getBuildFile|getDepth""" +
-            """|getLayout|getProviders)(?!\w)(?!\s*=(?!=))""",
+            """|getLayout|getProviders)(?!\w)(?!\s*[-+*/%]?=(?!=))""",
     )
     private const val ROOT = "rootProject"
 

@@ -8,16 +8,28 @@ package gg.aquatic.testimpact.fallback
  *
  * - Kotlin: a property at the top level of a `.kt` file, or in the body of an `object`, a `companion object` or an
  *   `enum class`, counts unless it is a `const val`, an extension `val`, a `val` with a getter and no initializer, or a
- *   `val` set to a plain literal. A top-level property of a script (`.kts`) belongs to the script instance of one
- *   project and does not count.
- * - Java and Groovy: a `static` field counts unless it is `final` and set to a plain literal.
+ *   `val` set to a plain literal. The body of an enum entry is such a body too, and a property in the primary
+ *   constructor of an `enum class` counts unless it is a `val` of a primitive type or `String`. A top-level property
+ *   of a script (`.kts`) belongs to the script instance of one project and does not count.
+ * - Java and Groovy: a `static` field counts unless it is `final` and set to a plain literal; so does an instance
+ *   field of an `enum`, of the body of one of its constants and of a class annotated `@Singleton`, see
+ *   [JvmSingletons].
  *
  * Pure text, no Gradle model.
  */
 internal object GlobalState {
+    /** What an open bracket holds: the body of a singleton, of an enum, the constructor of an enum, or anything else. */
+    private enum class Scope { OTHER, SINGLETON, ENUM, ENUM_CONSTRUCTOR }
+
     private val PROPERTY = Regex("""(?:val|var)\s""")
     /** The header of a singleton body; an object expression (`object : Runnable`) has no name and makes instances. */
-    private val SINGLETON = Regex("""\b(?:companion\s+object\b|object\s+\w|enum\s+class\s)""")
+    private val SINGLETON = Regex("""\b(?:companion\s+object\b|object\s+\w)""")
+    private val ENUM = Regex("""\benum\s+class\s""")
+
+    /** What the header of a member of an enum body holds; a block without one is the body of an entry. */
+    private val MEMBER = Regex("""\b(?:fun|class|interface|object|init|constructor|get|set|val|var|typealias)\b""")
+    private val QUOTED = Regex(""""[^"\n]*"""")
+    private val VALUE_PARAMETER =Regex("""val\s+\w+\s*:\s*(?:Int|Long|Short|Byte|Double|Float|Boolean|Char|String)\??\s*[,)=\n]""")
     private val CONST = Regex("""\bconst\s""")
     private val EXTENSION = Regex("""val\s+(?:<[^>]*>\s*)?[\w<>?, ]*\.\s*\w+\s*(?:[:=\n]|get\b)""")
     private val GETTER = Regex("""val\s+\w+\s*(?::[^=\n]+)?\s*get\s*\(""")
@@ -39,14 +51,14 @@ internal object GlobalState {
         return when {
             path.endsWith(".kts") -> kotlinState(code, topLevel = false)
             path.endsWith(".kt") -> kotlinState(code, topLevel = true)
-            path.substringAfterLast('.') in JVM_SOURCES -> staticState(code)
+            path.substringAfterLast('.') in JVM_SOURCES -> staticState(code) || JvmSingletons.hold(code, groovy = !path.endsWith(".java"))
             else -> false
         }
     }
 
-    /** One entry per open bracket: whether it opens the body of a singleton; a parenthesis never does. */
+    /** One entry per open bracket, see [Scope]. */
     private fun kotlinState(code: String, topLevel: Boolean): Boolean {
-        val scopes = ArrayList<Boolean>()
+        val scopes = ArrayList<Scope>()
         var statement = 0
         var at = 0
         while (at < code.length) {
@@ -62,18 +74,30 @@ internal object GlobalState {
                     continue
                 }
                 c == '{' -> {
-                    scopes += SINGLETON.containsMatchIn(code.substring(statement, at))
+                    val header = code.substring(statement, at)
+                    scopes += when {
+                        ENUM.containsMatchIn(header) -> Scope.ENUM
+                        SINGLETON.containsMatchIn(header) -> Scope.SINGLETON
+                        scopes.lastOrNull() == Scope.ENUM && !MEMBER.containsMatchIn(QUOTED.replace(header, "")) -> Scope.SINGLETON
+                        else -> Scope.OTHER
+                    }
                     statement = at + 1
                 }
-                c == '(' || c == '[' -> scopes += false
+                c == '(' -> scopes += if (ENUM.containsMatchIn(code.substring(statement, at))) Scope.ENUM_CONSTRUCTOR else Scope.OTHER
+                c == '[' -> scopes += Scope.OTHER
                 c == '}' || c == ')' || c == ']' -> {
                     if (scopes.isNotEmpty()) scopes.removeAt(scopes.size - 1)
                     if (c == '}') statement = at + 1
                 }
                 c == ';' -> statement = at + 1
                 c == 'v' && PROPERTY.matchesAt(code, at) && (at == 0 || !isNamePart(code[at - 1])) -> {
-                    val global = scopes.lastOrNull() ?: topLevel
-                    if (global && !allowed(code, at)) return true
+                    val free = when (scopes.lastOrNull()) {
+                        null -> !topLevel || allowed(code, at)
+                        Scope.OTHER -> true
+                        Scope.ENUM_CONSTRUCTOR -> VALUE_PARAMETER.matchesAt(code, at)
+                        Scope.SINGLETON, Scope.ENUM -> allowed(code, at)
+                    }
+                    if (!free) return true
                 }
             }
             at++

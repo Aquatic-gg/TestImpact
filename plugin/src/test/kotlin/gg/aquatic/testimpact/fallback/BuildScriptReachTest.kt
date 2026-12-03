@@ -8,7 +8,8 @@ class BuildScriptReachTest {
 
     private val core = TaskRoots("", "core", listOf("core/src/main/kotlin", "core/build/classes", "api/build/classes"))
 
-    private fun reach(path: String, content: String?, task: TaskRoots = core): Reach = BuildScriptReach.reaches(path, content, task)
+    private fun reach(path: String, content: String?, task: TaskRoots = core, below: Map<String, List<String?>> = emptyMap()): Reach =
+        BuildScriptReach.reaches(path, content, task) { below[it] ?: emptyList() }
 
     @Test
     fun `a module script that stays in its module reaches its own task`() {
@@ -271,5 +272,39 @@ class BuildScriptReachTest {
         val depending = TaskRoots("", "a", listOf("a/src/test/java", "a", "b"))
         assertEquals(Reach.REACHED, reach("b/build.gradle.kts", "tasks.jar { manifest { } }", depending))
         assertEquals(Reach.NOT_REACHED, reach("k/build.gradle.kts", "x = 1", depending))
+    }
+
+    @Test
+    fun `an unchanged script at or below the module that writes into an ancestor ends the narrowing`() {
+        val writers = listOf(
+            "rootProject.extra[\"av\"] = property(\"v\")", "parent!!.extra[\"av\"] = property(\"v\")",
+            "rootProject.tasks.named(\"report\") { inputs.property(\"v\", property(\"v\")) }", "rootProject.version = property(\"v\")!!",
+            "allprojects { version = \"1\" }", "gradle.projectsEvaluated { }", "System.setProperty(\"v\", property(\"v\").toString())",
+        )
+        for (writer in writers) {
+            assertEquals(Reach.CROSS_PROJECT, reach("app/gradle.properties", "v=2", below = mapOf("app" to listOf(writer))), writer)
+            val child = mapOf("app" to listOf("plugins { java }", "", writer))
+            assertEquals(Reach.CROSS_PROJECT, reach("app/build.gradle.kts", "version = \"2\"", below = child), writer)
+        }
+    }
+
+    @Test
+    fun `scripts at or below the module that stay in their projects keep the narrowing`() {
+        val quiet = mapOf("app" to listOf("plugins { java }\nversion = property(\"v\")!!\n", "", "dependencies { implementation(project(\":api\")) }"))
+        assertEquals(Reach.NOT_REACHED, reach("app/gradle.properties", "v=2", below = quiet))
+        assertEquals(Reach.NOT_REACHED, reach("app/gradle.properties", "v=2", below = mapOf("other" to listOf("rootProject.extra[\"x\"] = 1"))))
+        assertEquals(Reach.REACHED, reach("api/gradle.properties", "v=2", below = mapOf("api" to listOf("version = property(\"v\")!!"))))
+    }
+
+    @Test
+    fun `a script at or below the module that cannot be read ends the narrowing`() {
+        assertEquals(Reach.CROSS_PROJECT, reach("app/gradle.properties", "v=2", below = mapOf("app" to listOf("plugins { java }", null))))
+    }
+
+    @Test
+    fun `the scripts below are asked for only once the changed side stays in its module`() {
+        val unasked: (String) -> List<String?> = { error("the scripts below are not needed") }
+        assertEquals(Reach.CROSS_PROJECT, BuildScriptReach.reaches("app/build.gradle.kts", "rootProject.name", core, unasked))
+        assertEquals(Reach.NOT_A_MODULE_SCRIPT, BuildScriptReach.reaches("build.gradle.kts", "x = 1", core, unasked))
     }
 }

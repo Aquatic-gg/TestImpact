@@ -100,11 +100,13 @@ class FallbackRulesFunctionalTest {
         platform: Boolean = false,
         relocatedChild: Boolean = false,
         scriptOfA: String = "",
+        scriptOfB: String = "",
         rootScript: String = "",
         files: Map<String, String> = emptyMap(),
     ) {
         ImpactFixture.multiModule(projectDir)
         if (scriptOfA.isNotEmpty()) appendTo("a/build.gradle.kts", "\n$scriptOfA\n")
+        if (scriptOfB.isNotEmpty()) appendTo("b/build.gradle.kts", "\n$scriptOfB\n")
         if (rootScript.isNotEmpty()) appendTo("build.gradle.kts", "\n$rootScript\n")
         files.forEach { (path, content) -> ImpactFixture.file(projectDir, path, content) }
         val settings = projectDir.resolve("settings.gradle.kts")
@@ -114,15 +116,11 @@ class FallbackRulesFunctionalTest {
             appendTo("c/build.gradle.kts", "\ndependencies { implementation(platform(project(\":p\"))) }\n")
         }
         if (relocatedChild) {
-            // :b:child lives outside b/ and reads a value that b/build.gradle.kts sets; the implicit lookup through
-            // findProperty is deprecated in Gradle 9, the explicit parent read reaches the same value.
+            // :b:child lives outside b/ and inherits what b/build.gradle.kts sets. Its script names no other project:
+            // a script below the module that names its parent, even to read it, ends the narrowing.
             appendTo("settings.gradle.kts", "include(\"b:child\")\nproject(\":b:child\").projectDir = file(\"relocated/child\")\n")
             appendTo("b/build.gradle.kts", "\nextra[\"flag\"] = \"1\"\n")
-            ImpactFixture.file(
-                projectDir, "relocated/child/build.gradle.kts",
-                Files.readString(projectDir.resolve("a/build.gradle.kts")) +
-                    "\ntasks.test { systemProperty(\"flag\", project.parent?.extra?.get(\"flag\").toString()) }\n",
-            )
+            ImpactFixture.file(projectDir, "relocated/child/build.gradle.kts", Files.readString(projectDir.resolve("a/build.gradle.kts")))
             ImpactFixture.file(
                 projectDir, "relocated/child/src/test/java/child/ChildTest.java",
                 "package child;\n\nimport org.junit.jupiter.api.Test;\n\nclass ChildTest {\n    @Test\n    void runs() { System.getProperty(\"flag\"); }\n}\n",
@@ -251,6 +249,43 @@ class FallbackRulesFunctionalTest {
         val result = build("test", "--continue")
 
         assertEveryTaskRan(result.output)
+    }
+
+    @Test
+    fun `a module property file runs every task once the unchanged script of the module writes into the root`() {
+        modules(scriptOfA = "rootProject.extra[\"shared\"] = property(\"mode\").toString()", files = mapOf("a/gradle.properties" to "mode=x\n"))
+        appendTo("a/gradle.properties", "mode=y\n")
+
+        val result = build("test", "--continue")
+
+        assertEveryTaskRan(result.output)
+    }
+
+    @Test
+    fun `a module property file runs every task once the script of another project reads it by path`() {
+        modules(
+            scriptOfB = "tasks.test { systemProperty(\"mode\", file(\"../a/gradle.properties\").readText()) }",
+            files = mapOf("a/gradle.properties" to "mode=x\n"),
+        )
+        appendTo("a/gradle.properties", "mode=y\n")
+
+        val result = build("test", "--continue")
+
+        assertEveryTaskRan(result.output)
+    }
+
+    @Test
+    fun `a module property file runs the tasks that read the module and no other`() {
+        modules(files = mapOf("a/gradle.properties" to "mode=x\n"))
+        appendTo("a/gradle.properties", "mode=y\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertTrue(ran("a", "a.CoreTest"), result.output)
+        assertTrue(ran("c", "c.CoreUserTest\$Inner"), result.output)
+        assertFalse(ran("b", "b.UtilTest"), result.output)
+        assertFalse(ran("e", "e.UtilUserTest"), result.output)
     }
 
     @Test

@@ -83,6 +83,80 @@ class GlobalStateTest {
     }
 
     @Test
+    fun `a property in the body of an enum entry or in the constructor of an enum holds state`() {
+        assertHolds(
+            "buildSrc/src/main/kotlin/gg/Mode.kt",
+            listOf(
+                "package gg\n\nenum class Mode {\n    A {\n        var count = 0\n    },\n    B;\n}\n",
+                "package gg\n\nenum class Mode {\n    A {\n        val seen = mutableSetOf<String>()\n    }\n}\n",
+                "package gg\n\nenum class Mode(val label: String) {\n    SET(\"set\") {\n        var count = 0\n    };\n}\n",
+                "package gg\n\nenum class Mode(var current: String) { A(\"a\") }\n",
+                "package gg\n\nenum class Mode(val cache: MutableMap<String, String>) { A(mutableMapOf()) }\n",
+                "package gg\n\nenum class Mode(\n    val weight: Int,\n    val seen: MutableSet<String> = mutableSetOf(),\n) { A(1) }\n",
+            ),
+        )
+        assertFree(
+            "buildSrc/src/main/kotlin/gg/Mode.kt",
+            listOf(
+                "package gg\n\nenum class Mode {\n    A {\n        override fun label() = \"a\"\n    };\n\n    abstract fun label(): String\n}\n",
+                "package gg\n\nenum class Mode(val weight: Int, val label: String?) { A(1, \"a\"), B(2, null) }\n",
+                "package gg\n\nenum class Mode {\n    A, B;\n\n    fun next(): Mode {\n        var at = ordinal\n        return entries[at + 1]\n    }\n}\n",
+                "package gg\n\nenum class Mode { A, B }\n\nclass P(var mode: String, val seen: MutableSet<String>)\n",
+            ),
+        )
+    }
+
+    @Test
+    fun `an instance field of a Java or Groovy enum or Singleton class holds state`() {
+        assertHolds(
+            "buildSrc/src/main/java/gg/Mode.java",
+            listOf(
+                "enum Mode {\n    A, B;\n    private String current;\n}\n",
+                "public enum Mode {\n    A(\"a\"),\n    B(\"b\");\n\n    private final List<String> seen = new ArrayList<>();\n    Mode(String label) { }\n}\n",
+                "enum Mode {\n    A {\n        int count;\n    },\n    B;\n}\n",
+                "enum Mode {\n    A;\n    private final Map<String, String> modes;\n    Mode() { this.modes = new HashMap<>(); }\n}\n",
+                "@Singleton\npublic class Registry {\n    private final Map<String, String> modes = new HashMap<>();\n}\n",
+                "@javax.inject.Singleton\nfinal class Registry {\n    @Inject\n    Project current;\n}\n",
+                "class Outer {\n    enum Mode { A; int[] counts = { 0 }; }\n}\n",
+            ),
+        )
+        assertHolds(
+            "buildSrc/src/main/groovy/gg/Mode.groovy",
+            listOf(
+                "@Singleton\nclass Registry {\n    String mode\n}\n",
+                "@Singleton(lazy = true)\nclass Registry {\n    def modes = [:]\n}\n",
+                "enum Mode {\n    A, B\n    String current\n}\n",
+                "enum Mode {\n    A, B\n\n    String label() { 'x' }\n    List<String> seen = []\n}\n",
+            ),
+        )
+    }
+
+    @Test
+    fun `constants, methods and final plain values of a Java or Groovy enum or Singleton class hold none`() {
+        assertFree(
+            "buildSrc/src/main/java/gg/Mode.java",
+            listOf(
+                "enum Mode { A, B }\n",
+                "enum Mode {\n    A(\"a\"), B(\"b\");\n\n    private final String label;\n    private final int weight = 3;\n\n" +
+                    "    Mode(String label) { this.label = label; }\n    String label() { return label; }\n    abstract String other();\n}\n",
+                "enum Mode {\n    A {\n        @Override String label() { String local = \"a\"; return local; }\n    };\n    abstract String label();\n" +
+                    "    static Mode of(String name) { return valueOf(name); }\n}\n",
+                "@Singleton\nclass Registry {\n    private final Logger log = Logging.getLogger(Registry.class);\n    private final String name = \"x\";\n" +
+                    "    void run() { int count = 0; }\n}\n",
+                "class Plain {\n    private Map<String, String> modes = new HashMap<>();\n    enum Kind { A, B }\n}\n",
+            ),
+        )
+        assertFree(
+            "buildSrc/src/main/groovy/gg/Mode.groovy",
+            listOf(
+                "enum Mode {\n    A, B\n\n    String label() {\n        String local = 'x'\n        local\n    }\n}\n",
+                "enum Mode {\n    A,\n    B\n}\n",
+                "class Plain {\n    String mode\n    def modes = [:]\n}\n",
+            ),
+        )
+    }
+
+    @Test
     fun `other files hold none`() {
         assertFree("gradle/libs.versions.toml", listOf("var = 1\nstatic x = 2\n"))
     }

@@ -244,18 +244,21 @@ internal class SelectionRun private constructor(
         val paths = RepoPaths(top)
         val texts = HashMap<String, ScriptText>()
         val ownScripts = scriptFiles.map { paths.relativize(it.toPath()) }
+        val textOf = { script: String ->
+            texts.getOrPut(script) {
+                if (Files.isRegularFile(top.resolve(script))) {
+                    ScriptText(inputs.scriptContent(top, settings.baseRef, script, false), exists = true)
+                } else {
+                    ScriptText(null, exists = false)
+                }
+            }
+        }
         // Whether one of the scripts holds what [test] looks for; a script outside the repository, or one that exists
         // but cannot be read, holds everything.
         val anyScript = { scripts: List<String?>, test: (script: String, text: String) -> Boolean ->
             scripts.any { script ->
                 if (script == null) return@any true
-                val text = texts.getOrPut(script) {
-                    if (Files.isRegularFile(top.resolve(script))) {
-                        ScriptText(inputs.scriptContent(top, settings.baseRef, script, false), exists = true)
-                    } else {
-                        ScriptText(null, exists = false)
-                    }
-                }
+                val text = textOf(script)
                 text.exists && (text.content == null || test(script, text.content))
             }
         }
@@ -279,8 +282,15 @@ internal class SelectionRun private constructor(
         }
         // Asked of the whole build, once per build: a script anywhere that gets hold of another project can carry a
         // module change to this task. Without the places the roots below are unknown and keep the full run.
+        val relativize = { file: File -> paths.relativize(file.toPath()) }
         val reachesBeyond = {
-            places != null && inputs.reachesBeyond(top, rootDir, places.buildFiles.map { paths.relativize(it.toPath()) })
+            places != null && inputs.reachesBeyond(top, rootDir, places.buildFiles.map(relativize), places.modules(relativize))
+        }
+        // The project scripts at or below a changed module, judged as strictly as the changed file itself; without
+        // the places they are unknown.
+        val below = { directory: String ->
+            val scripts = places?.scriptsBelow(directory, relativize) ?: listOf(null)
+            scripts.map { script -> script?.let(textOf)?.let { if (it.exists) it.content else "" } }
         }
         // The class paths behind the project directories are resolved only once a module script asks for its reach.
         val task = TaskRoots(rootDir, projectRel, reachesBeyond) {
@@ -291,7 +301,7 @@ internal class SelectionRun private constructor(
             if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
                 BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT
             } else {
-                BuildScriptReach.reaches(path, inputs.scriptContent(top, settings.baseRef, path, base), task)
+                BuildScriptReach.reaches(path, inputs.scriptContent(top, settings.baseRef, path, base), task, below)
             }
         }
     }

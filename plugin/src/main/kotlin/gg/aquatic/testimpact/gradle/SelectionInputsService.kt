@@ -70,8 +70,8 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val logic = OncePerKey<Pair<Path, String>, LogicSources> { (top, rootDir) -> BuildLogicReader.read(top, rootDir) }
 
-    private val beyond = OncePerKey<Triple<Path, String, List<String?>>, Boolean> { (top, rootDir, scripts) ->
-        BuildReach.reachesBeyond(logic.get(top to rootDir), rootDir, scripts) { script ->
+    private val beyond = OncePerKey<BuildKey, Boolean> { (top, rootDir, scripts, modules) ->
+        BuildReach.reachesBeyond(logic.get(top to rootDir), rootDir, scripts, modules) { script ->
             if (isFile(top, script)) scriptContent(top, null, script, false) else ""
         }
     }
@@ -116,11 +116,14 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     /**
      * Whether a project script of [scripts] (repo-relative, null for one outside the repository), the build logic or
-     * a settings script of the build may get hold of another project, see [BuildReach.reachesBeyond]; decided once
+     * a settings script of the build may get hold of another project, or of a file in one of [modules] (the
+     * repo-relative directories of the projects other than the root), see [BuildReach.reachesBeyond]; decided once
      * per build from the worktree. A script that cannot be read counts.
      */
-    fun reachesBeyond(top: Path, rootDir: String, scripts: List<String?>): Boolean =
-        beyond.get(Triple(normal(top), rootDir, scripts))
+    fun reachesBeyond(top: Path, rootDir: String, scripts: List<String?>, modules: List<String>): Boolean =
+        beyond.get(BuildKey(normal(top), rootDir, scripts, modules))
+
+    private data class BuildKey(val top: Path, val rootDir: String, val scripts: List<String?>, val modules: List<String>)
 
     /** Whether the build logic of the build names the data file [path], see [BuildReach.namedByLogic]. */
     fun namedByLogic(top: Path, rootDir: String, path: String): Boolean =

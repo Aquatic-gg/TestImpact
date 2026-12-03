@@ -50,15 +50,16 @@ class SelectionRunTest {
             SelectionRun.projectRoots(above, null, depended),
             SelectionRun.projectRoots(above, modules, null),
         )
+        val reach = { path: String, task: TaskRoots -> BuildScriptReach.reaches(path, "x = 1", task) { emptyList() } }
         for (roots in unknown) {
             assertNull(roots)
             val task = TaskRoots("", "a", roots = { roots?.map(File::invariantSeparatorsPath) })
-            assertEquals(BuildScriptReach.Reach.CROSS_PROJECT, BuildScriptReach.reaches("d/build.gradle.kts", "x = 1", task))
+            assertEquals(BuildScriptReach.Reach.CROSS_PROJECT, reach("d/build.gradle.kts", task))
             val everyModule = TaskRoots("", "a", readsEveryModule = { true }, roots = { roots?.map(File::invariantSeparatorsPath) })
-            assertEquals(BuildScriptReach.Reach.REACHED, BuildScriptReach.reaches("d/build.gradle.kts", "x = 1", everyModule))
+            assertEquals(BuildScriptReach.Reach.REACHED, reach("d/build.gradle.kts", everyModule))
         }
         val known = TaskRoots("", "a", roots = { SelectionRun.projectRoots(above, modules, depended)?.map(File::invariantSeparatorsPath) })
-        assertEquals(BuildScriptReach.Reach.REACHED, BuildScriptReach.reaches("modules/b/build.gradle.kts", "x = 1", known))
-        assertEquals(BuildScriptReach.Reach.NOT_REACHED, BuildScriptReach.reaches("d/build.gradle.kts", "x = 1", known))
+        assertEquals(BuildScriptReach.Reach.REACHED, reach("modules/b/build.gradle.kts", known))
+        assertEquals(BuildScriptReach.Reach.NOT_REACHED, reach("d/build.gradle.kts", known))
     }
 }
