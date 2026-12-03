@@ -66,6 +66,7 @@ internal data class ImpactReport(
      * change makes the run full, empty when the analysis never got that far.
      * @property incremental how the snapshot of the last green run was used; null when `incremental` is off or the run
      * was decided before the snapshot could matter.
+     * @property durations what the task recorded of the classes' run times and the order it starts them in.
      */
     data class Task(
         val path: String,
@@ -77,7 +78,31 @@ internal data class ImpactReport(
         val redMemory: RedMemory = RedMemory.NONE,
         val unreadable: List<Unreadable> = emptyList(),
         val incremental: Incremental? = null,
+        val durations: RunDurations = RunDurations.NONE,
     )
+
+    /**
+     * @property state none (no file), known or damaged (the file is ignored).
+     * @property ordering whether the `order` setting is on.
+     * @property order the selected test classes in the order they start, empty unless [ordering] is on, the run is
+     * selected and the history is known.
+     * @property slowest the slowest recorded classes, slowest first, at most [SLOWEST_LIMIT].
+     */
+    data class RunDurations(
+        val state: DurationState,
+        val ordering: Boolean,
+        val order: List<String>,
+        val slowest: List<Slowest>,
+    ) {
+        companion object {
+            const val SLOWEST_LIMIT = 10
+            val NONE = RunDurations(DurationState.NONE, false, emptyList(), emptyList())
+        }
+    }
+
+    enum class DurationState { NONE, KNOWN, DAMAGED }
+
+    data class Slowest(val className: String, val durationMs: Long, val result: String)
 
     /**
      * @property state used (the snapshot narrowed the selection), none (there was no snapshot) or ignored.

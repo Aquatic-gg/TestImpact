@@ -6,6 +6,8 @@
 
 Next to the selection it shows the red memory of each task, read from the task's state file (see [Red runs](Modes-and-red-runs.md#red-runs)); the report never changes the file. `result` stays the selection decision; `redMemory.fullRunRequired` says that a full run is owed whatever the selection or the `full` fallback rules decide. A task without a state file is `none`, a damaged file is `damaged` (a full run is owed); neither is a verdict, only `redMemory.verdict: true` is. `testImpactReport` is not ordered against the Test tasks, so it shows the memory and the history as they are at the moment it runs; run it before or after the tests, as wanted.
 
+Each task also shows what it recorded of the classes' run times (see [Run order and durations](Modes-and-red-runs.md#run-order-and-durations)), read from `build/testimpact/durations/<task>.txt`; the report never changes the file. `durations.state` is `none` (no file), `known` or `damaged` (ignored). The ten slowest recorded classes are listed in `durations.slowest`; with `order` on and a selected result, `durations.order` is the selected classes in the order the task plans to start them (not a guarantee: classes without history and an orderer of the build decide differently), and `report.txt` shows at most 50 of them. Without the setting `order` stays empty and `report.json` has the same shape.
+
 With `incremental` on (see [Incremental runs](Modes-and-red-runs.md#incremental-runs)) each task also says which snapshot its selection was compared with, or why none was used, and how many test classes the plain git diff would select. The report resolves `incremental` and the test filter like the selection task, so it names the snapshot the next build will use, and it never writes one. A task decided by a full-run rule before the snapshot could matter has no `incremental` entry (`null`); without the setting no task has one, and `report.json` stays the same apart from that key.
 
 ```
@@ -30,8 +32,11 @@ base main 0123456 merge-base 0123456: 1 changed files
   c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- b.Service <-REFERENCE- c.ServiceTest$Inner
   red memory: full run required, last quick red, red: c.ServiceTest
   incremental: snapshot 3f9a1c07b2de not used (red-memory), measured from the git base
+  run order: c.ServiceTest
+  slowest: c.ServiceTest 5123 ms, c.FastTest 7 ms
 :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
   red memory: none
+  durations: none
 analysis 85 ms (detection 60 ms, selection 25 ms)
 ```
 
@@ -109,6 +114,15 @@ tasks[].incremental.baseline.writtenAt | string | when the baseline was written,
 tasks[].incremental.changedSinceSnapshot | array | changed files that differ from the snapshot; empty unless `used`
 tasks[].incremental.changedSinceSnapshot[] | string | repository-relative path
 tasks[].incremental.gitDiffSelected | number? | test classes the full git diff alone selects; `null` when that selection did not run to the end
+tasks[].durations | object | the recorded run times of the task's classes, read from its duration file
+tasks[].durations.state | string | `none` (no file), `known` or `damaged` (the file is ignored)
+tasks[].durations.ordering | boolean | the `order` setting is on
+tasks[].durations.order | array | the selected classes in the planned order, not a guarantee of the start order (classes without history, an orderer of the build); empty unless `ordering` is true, the result is `selected` and the state is `known`
+tasks[].durations.order[] | string | binary class name
+tasks[].durations.slowest | array | the ten slowest recorded classes, slowest first, ties by name; empty unless `known`
+tasks[].durations.slowest[].className | string | binary class name
+tasks[].durations.slowest[].durationMs | number | milliseconds the class took in the run that last recorded it
+tasks[].durations.slowest[].result | string | `green`, `red` or `skipped`
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks
 totals.fullRunTasks | number | tasks that run in full

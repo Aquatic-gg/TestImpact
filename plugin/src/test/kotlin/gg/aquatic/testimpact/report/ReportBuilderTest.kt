@@ -2,6 +2,9 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.durations.DurationEntry
+import gg.aquatic.testimpact.durations.DurationRead
+import gg.aquatic.testimpact.durations.DurationResult
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
@@ -331,5 +334,57 @@ class ReportBuilderTest {
         assertEquals(listOf("c.ServiceTest"), known.red)
         assertEquals(ImpactReport.Result.SELECTED, report.tasks.single { it.path == ":c:test" }.result)
         assertEquals(RedMemory.NONE, report.tasks.single { it.path == ":c:other" }.redMemory)
+    }
+
+    private fun history(vararg entries: DurationEntry) =
+        DurationRead.Known(3, entries.associateBy { it.className })
+
+    @Test
+    fun `durations show the slowest classes first and order the selected classes when ordering is on`() {
+        val read = history(
+            DurationEntry("c.ServiceTest", 900, DurationResult.GREEN, 3),
+            DurationEntry("c.OtherTest", 50, DurationResult.GREEN, 3),
+            DurationEntry("c.Slow", 5000, DurationResult.RED, 3),
+        )
+        val selections = listOf(ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest(), ReportFixtures.globalTest())))
+
+        val on = ReportFixtures.report(selections, durations = mapOf(":c:test" to read), ordering = true).tasks.single().durations
+        val off = ReportFixtures.report(selections, durations = mapOf(":c:test" to read)).tasks.single().durations
+
+        assertEquals(ImpactReport.DurationState.KNOWN, on.state)
+        assertEquals(listOf("c.Slow", "c.ServiceTest", "c.OtherTest"), on.slowest.map { it.className })
+        assertEquals(listOf(5000L, 900L, 50L), on.slowest.map { it.durationMs })
+        assertEquals("red", on.slowest.first().result)
+        assertEquals(listOf("c.OtherTest", "c.ServiceTest"), on.order)
+        assertTrue(on.ordering)
+        assertEquals(emptyList(), off.order)
+        assertEquals(on.slowest, off.slowest)
+    }
+
+    @Test
+    fun `slowest lists at most ten classes and breaks ties by name`() {
+        val read = history(*(1..14).map { DurationEntry("c.T${"%02d".format(it)}", 100, DurationResult.GREEN, 1) }.toTypedArray())
+
+        val slowest = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList())),
+            durations = mapOf(":c:test" to read),
+        ).tasks.single().durations.slowest
+
+        assertEquals((1..10).map { "c.T${"%02d".format(it)}" }, slowest.map { it.className })
+    }
+
+    @Test
+    fun `missing and damaged duration files are none and damaged without order or slowest`() {
+        val report = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList()), ReportFixtures.known(":c:other", emptyList())),
+            durations = mapOf(":c:test" to DurationRead.Damaged),
+            ordering = true,
+        )
+
+        val damaged = report.tasks.single { it.path == ":c:test" }.durations
+        assertEquals(ImpactReport.DurationState.DAMAGED, damaged.state)
+        assertEquals(emptyList(), damaged.order)
+        assertEquals(emptyList(), damaged.slowest)
+        assertEquals(ImpactReport.DurationState.NONE, report.tasks.single { it.path == ":c:other" }.durations.state)
     }
 }

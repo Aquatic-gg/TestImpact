@@ -1,0 +1,122 @@
+package gg.aquatic.testimpact.durations
+
+import gg.aquatic.testimpact.escalation.state.ClassNames
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * The text form of the per-class durations of a Test task, also the input external tools may shard by:
+ *
+ * ```
+ * testimpact-durations 1
+ * run=3
+ * app.CalcTest<TAB>5123<TAB>green<TAB>3
+ * app.LoginTest<TAB>87<TAB>red<TAB>2
+ * ```
+ *
+ * Lines end with LF; entries are sorted by class name, each with its milliseconds, result and the number of the run that
+ * measured it. The file is untrusted input: a foreign header, an unparsable or duplicate line, a refused class name
+ * (see [ClassNames.isValid]) or a size over the limits reads as [DurationRead.Damaged].
+ */
+internal object DurationFile {
+    const val HEADER = "testimpact-durations 1"
+
+    internal const val MAX_BYTES = 1L shl 20
+    internal const val MAX_CLASSES = 10_000
+
+    private const val RUN_KEY = "run="
+    private const val RESERVED_BYTES = 256L
+
+    fun render(known: DurationRead.Known): String = buildString {
+        append(HEADER).append('\n')
+        append(RUN_KEY).append(known.run).append('\n')
+        for (entry in known.entries.values.sortedBy { it.className }) appendEntry(entry)
+    }
+
+    /** A missing file is [DurationRead.None]; one that cannot be trusted or read is [DurationRead.Damaged]. */
+    fun read(file: Path): DurationRead {
+        if (!Files.exists(file)) return DurationRead.None
+        return try {
+            if (Files.size(file) > MAX_BYTES) return DurationRead.Damaged
+            parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(Files.readAllBytes(file))).toString())
+        } catch (_: IOException) {
+            DurationRead.Damaged
+        } catch (_: CharacterCodingException) {
+            DurationRead.Damaged
+        }
+    }
+
+    internal fun parse(text: String): DurationRead {
+        val lines = text.split('\n').map { it.removeSuffix("\r") }.toMutableList()
+        if (lines.lastOrNull() == "") lines.removeAt(lines.lastIndex)
+        if (lines.firstOrNull() != HEADER) return DurationRead.Damaged
+        val runLine = lines.getOrNull(1) ?: return DurationRead.Damaged
+        if (!runLine.startsWith(RUN_KEY)) return DurationRead.Damaged
+        val run = number(runLine.substring(RUN_KEY.length)) ?: return DurationRead.Damaged
+        if (run < 1) return DurationRead.Damaged
+
+        val entries = LinkedHashMap<String, DurationEntry>()
+        for (line in lines.drop(2)) {
+            if (entries.size >= MAX_CLASSES) return DurationRead.Damaged
+            val entry = parseEntry(line, run) ?: return DurationRead.Damaged
+            if (entries.put(entry.className, entry) != null) return DurationRead.Damaged
+        }
+        return DurationRead.Known(run, entries)
+    }
+
+    /**
+     * Merges the classes of a finished run into the earlier file: a class of [fresh] replaces its old entry and carries
+     * the next run number, a class the run did not execute keeps its entry. Refused names are left out. Over the limits
+     * the oldest runs are dropped first; the result always renders within [MAX_BYTES] and [MAX_CLASSES].
+     */
+    fun merge(old: DurationRead.Known?, fresh: Collection<DurationEntry>): DurationRead.Known {
+        val run = (old?.run ?: 0L) + 1
+        val merged = LinkedHashMap<String, DurationEntry>()
+        old?.entries?.let { merged.putAll(it) }
+        for (entry in fresh) {
+            if (!ClassNames.isValid(entry.className)) continue
+            merged[entry.className] = entry.copy(millis = entry.millis.coerceAtLeast(0), run = run)
+        }
+        val kept = LinkedHashMap<String, DurationEntry>()
+        var bytes = RESERVED_BYTES
+        val newestFirst = merged.values.sortedWith(compareByDescending<DurationEntry> { it.run }.thenBy { it.className })
+        for (entry in newestFirst) {
+            val size = lineBytes(entry)
+            if (kept.size >= MAX_CLASSES || bytes + size > MAX_BYTES) continue
+            kept[entry.className] = entry
+            bytes += size
+        }
+        return DurationRead.Known(run, kept)
+    }
+
+    private fun parseEntry(line: String, fileRun: Long): DurationEntry? {
+        val parts = line.split('\t')
+        if (parts.size != 4) return null
+        val name = parts[0]
+        if (!ClassNames.isValid(name)) return null
+        val millis = number(parts[1]) ?: return null
+        val result = DurationResult.fromText(parts[2]) ?: return null
+        val run = number(parts[3]) ?: return null
+        if (run < 1 || run > fileRun) return null
+        return DurationEntry(name, millis, result, run)
+    }
+
+    private fun number(text: String): Long? {
+        if (text.isEmpty() || text.length > 18 || !text.all { it in '0'..'9' }) return null
+        return text.toLong()
+    }
+
+    private fun lineBytes(entry: DurationEntry): Int =
+        StringBuilder().also { it.appendEntry(entry) }.toString().toByteArray(StandardCharsets.UTF_8).size
+
+    private fun StringBuilder.appendEntry(entry: DurationEntry) {
+        append(entry.className).append('\t')
+        append(entry.millis).append('\t')
+        append(entry.result.text).append('\t')
+        append(entry.run).append('\n')
+    }
+}

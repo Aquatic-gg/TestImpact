@@ -28,6 +28,32 @@ sourceSets.main {
     resources.srcDir(files(layout.buildDirectory.dir("generated/plugin-version")).builtBy(pluginVersionProperties))
 }
 
+// The class orderer runs inside the user's test JVM, so it is its own source set: Java 8 bytecode, compiled only against
+// the oldest Jupiter API that has ClassOrderer, and shipped as a jar resource of the plugin.
+val ordererSourceSet: SourceSet = sourceSets.create("orderer")
+
+dependencies {
+    "ordererCompileOnly"("org.junit.jupiter:junit-jupiter-api:5.8.0")
+    "testImplementation"(ordererSourceSet.output)
+}
+
+tasks.named<JavaCompile>(ordererSourceSet.compileJavaTaskName) {
+    options.release = 8
+    options.compilerArgs.add("-Xlint:-options")
+}
+
+val ordererJar = tasks.register<Jar>("ordererJar") {
+    archiveFileName = "testimpact-orderer.jar"
+    destinationDirectory = layout.buildDirectory.dir("generated/orderer")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from(ordererSourceSet.output)
+}
+
+tasks.processResources {
+    from(ordererJar) { into("gg/aquatic/testimpact") }
+}
+
 val testJavaVersion: Int? = providers.gradleProperty("testimpact.testJava").orNull?.let { raw ->
     raw.trim().toIntOrNull()?.takeIf { it >= 17 }
         ?: throw GradleException("testimpact.testJava must be an integer JDK version of 17 or newer, got '$raw'")

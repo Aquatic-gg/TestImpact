@@ -17,8 +17,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class SelectionInputsServiceTest {
     @TempDir
@@ -129,6 +131,16 @@ class SelectionInputsServiceTest {
         assertSame(first, service.entries(listOf(b, a, a)))
         assertEquals(listOf("x.txt"), assertIs<SeedResult.Known>(first).inputs.resources.map { it.path })
         assertEquals(0, service.memoizedScans)
+    }
+
+    @Test
+    fun `a warning key is granted once per build`() {
+        val service = service()
+        assertTrue(service.warnOnce("durations::test"))
+        assertFalse(service.warnOnce("durations::test"))
+        assertTrue(service.warnOnce("durations::other"))
+        service.close()
+        assertTrue(service.warnOnce("durations::test"))
     }
 
     @Test
