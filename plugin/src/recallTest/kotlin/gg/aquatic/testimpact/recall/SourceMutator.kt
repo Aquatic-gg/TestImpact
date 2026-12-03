@@ -24,6 +24,7 @@ internal object SourceMutator {
             """("[^"]*"|-?\d+[lL]?|true|false)\s*;\s*$"""
     )
     private val INTEGER = Regex("""(-?\d+)([lL]?)""")
+    private val QUOTED = Regex(""""[^"\\]*"""")
     private val CALL_HEAD = Regex("""^[A-Za-z_][\w.?!]*\(""")
     private val YAML_VALUE = Regex("""^\s*(?:-\s+)?["']?[\w.\-]+["']?\s*:\s+(\S.*)$""")
     private val JSON_STRING_VALUE = Regex("""^\s*"[^"]+"\s*:\s*"(.*)"\s*,?\s*$""")
@@ -59,8 +60,12 @@ internal object SourceMutator {
     }
 
     private fun mutate(file: SourceText, index: Int, kind: MutantKind): String? {
+        if (file.language == Language.GRADLE) {
+            return if (kind == MutantKind.CHANGE_BUILD_SCRIPT) changeBuildScript(file, index) else null
+        }
         if (!file.language.isCode) {
-            return if (kind == MutantKind.CHANGE_RESOURCE) changeResource(file, index) else null
+            val own = if (file.isDataFile) MutantKind.CHANGE_DATA_FILE else MutantKind.CHANGE_RESOURCE
+            return if (kind == own) changeResource(file, index) else null
         }
         return when (kind) {
             MutantKind.NEGATE_CONDITION -> if (isOverride(file, index)) null else negateCondition(file, index)
@@ -69,8 +74,24 @@ internal object SourceMutator {
                 if (isOverride(file, index)) negateCondition(file, index) ?: returnDefault(file, index) else null
             MutantKind.REMOVE_CALL -> removeCall(file, index)
             MutantKind.CHANGE_CONSTANT -> changeConstant(file, index)
-            MutantKind.CHANGE_RESOURCE -> null
+            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE -> null
         }
+    }
+
+    /** The last quoted value, else the last integer, of a script line carrying the marker; the marker comment itself is kept. */
+    private fun changeBuildScript(file: SourceText, index: Int): String? {
+        val line = file.lines[index]
+        val commentAt = line.indexOf("//")
+        if (commentAt < 0 || MARKER !in line.substring(commentAt)) return null
+        val code = line.substring(0, commentAt)
+        val quoted = QUOTED.findAll(code).lastOrNull()
+        if (quoted != null) {
+            val end = quoted.range.last
+            return line.substring(0, end) + "#" + line.substring(end)
+        }
+        val number = INTEGER.findAll(code).lastOrNull() ?: return null
+        val value = number.groupValues[1].toLongOrNull() ?: return null
+        return line.substring(0, number.range.first) + (value + 1) + number.groupValues[2] + line.substring(number.range.last + 1)
     }
 
     private fun negateCondition(file: SourceText, index: Int): String? {

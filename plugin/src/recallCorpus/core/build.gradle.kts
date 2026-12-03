@@ -9,3 +9,5 @@ dependencies {
 }
 
 testing { suites { named<JvmTestSuite>("test") { useJUnitJupiter("@JUNIT_VERSION@") } } }
+
+tasks.test { systemProperty("corpus.greeting", "hello") } // recall-mutant: the greeting the tests read

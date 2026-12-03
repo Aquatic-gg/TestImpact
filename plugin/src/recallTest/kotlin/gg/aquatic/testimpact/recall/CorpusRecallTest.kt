@@ -53,7 +53,7 @@ class CorpusRecallTest {
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
             assertReadmeFigures(total)
             for ((kind, metrics) in run.score.perKind) {
-                if (kind == MutantKind.CHANGE_RESOURCE) continue
+                if (kind in FULL_BY_RULE) continue
                 assertTrue(metrics.killed > metrics.fullFallback, "no killed mutant of $kind was decided by the selection itself:\n$text")
                 val narrowed = run.score.results.any {
                     it.observation.mutant.kind == kind && it.isKilled && it.observation.executed.size < it.observation.candidates
@@ -88,5 +88,8 @@ class CorpusRecallTest {
 
     private companion object {
         const val MIN_SAVING = 0.5
+
+        /** Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. */
+        val FULL_BY_RULE = setOf(MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE)
     }
 }
