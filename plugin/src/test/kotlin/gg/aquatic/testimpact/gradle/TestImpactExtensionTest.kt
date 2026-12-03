@@ -49,6 +49,7 @@ class TestImpactExtensionTest {
         project.pluginManager.apply("gg.aquatic.testimpact")
         val extension = project.extensions.getByType(TestImpactExtension::class.java)
 
+        assertEquals(false, extension.order.orNull)
         assertFalse(TestTaskWiring.order(project, extension))
         extension.order.set(true)
 

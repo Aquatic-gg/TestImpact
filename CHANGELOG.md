@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The Gradle property `-PtestImpact.baseRef=<ref>` sets the git ref the changes are measured against for one run and takes precedence over `baseRef` in the `testImpact` block; `--base` of `testImpactReport` still wins. A commit of the branch works as a base. See [Configuration](https://github.com/Aquatic-gg/TestImpact/wiki/Configuration).
 - `incremental` (opt-in, off by default; also `-PtestImpact.incremental` and `TEST_IMPACT_INCREMENTAL`): after a green run a Test task remembers the tree it verified, and the next run selects only the tests that files changed since then reach; every full-run rule still looks at the full git diff. The console line and `report.json` (new per-task key `incremental`, schema version unchanged) name the snapshot compared with. See [Modes and red runs](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs).
+- Per-class test durations: every `Test` task records them in `build/testimpact/durations/<task>.txt` (a damaged or foreign-version file is ignored with one warning), `report.json` lists the slowest classes (new per-task key `durations`, schema version unchanged), and the opt-in `order` setting (also `-PtestImpact.order` and `TEST_IMPACT_ORDER`) starts the selected classes red first, then the fastest, on JUnit Jupiter 5.8 or newer. The set of classes is unchanged. See [Run order and durations](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#run-order-and-durations).
 
 ## [0.1.0] - 2026-12-02
 

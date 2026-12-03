@@ -44,6 +44,40 @@ class UserOrdererTest {
     }
 
     @Test
+    fun `more entries than the search covers leave the order alone`() {
+        val entries = List(1_001) { File("entry-$it") }
+
+        assertContains(assertNotNull(UserOrderer.find(emptyMap(), emptyList(), entries)), "more than")
+        assertNull(UserOrderer.find(emptyMap(), emptyList(), entries.take(1_000)))
+    }
+
+    @Test
+    fun `a properties file that is too large leaves the order alone`() {
+        val large = directory("# ".padEnd(70 * 1024, 'x') + "\n")
+        val jar = Files.createTempFile("large", ".jar").toFile()
+        ZipOutputStream(jar.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("junit-platform.properties"))
+            zip.write("# ".padEnd(70 * 1024, 'x').toByteArray())
+            zip.closeEntry()
+        }
+
+        assertContains(assertNotNull(UserOrderer.find(emptyMap(), emptyList(), listOf(large))), "too large")
+        assertContains(assertNotNull(UserOrderer.find(emptyMap(), emptyList(), listOf(jar))), "too large")
+    }
+
+    @Test
+    fun `a setting found later is named even after an entry that is too large`() {
+        val jar = Files.createTempFile("conf", ".jar").toFile()
+        ZipOutputStream(jar.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("junit-platform.properties"))
+            zip.write("$property=x.Orderer\n".toByteArray())
+            zip.closeEntry()
+        }
+
+        assertContains(assertNotNull(UserOrderer.find(emptyMap(), emptyList(), listOf(directory("a=b".padEnd(70 * 1024, 'x')), jar))), "sets")
+    }
+
+    @Test
     fun `an unreadable jar or file does not fail the search`() {
         val broken = Files.createTempFile("broken", ".jar").toFile().apply { writeText("not a zip") }
 
