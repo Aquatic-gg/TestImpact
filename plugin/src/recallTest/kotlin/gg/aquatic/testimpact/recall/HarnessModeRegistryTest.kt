@@ -68,7 +68,7 @@ class HarnessModeRegistryTest {
     @Test
     fun `each scenario accepts the state it promises and nothing else`() {
         assertNull(IncrementalScenario.FRESH.expect(used(1), false))
-        assertNotNull(IncrementalScenario.FRESH.expect(used(2), false))
+        assertNotNull(IncrementalScenario.FRESH.expect(used(3), false))
         assertNull(IncrementalScenario.STALE.expect(used(2), false))
         assertNull(IncrementalScenario.STALE.expect(used(1), true))
         assertNotNull(IncrementalScenario.STALE.expect(used(1), false))

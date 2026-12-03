@@ -8,7 +8,7 @@ import gg.aquatic.testimpact.incremental.SnapshotDelta
  * the tree the snapshot was recorded from (null: no snapshot), [treeTag] the tag of the tree the build runs on.
  */
 internal enum class IncrementalScenario(val id: String, val snapshotTag: String?, val treeTag: String) {
-    /** The snapshot belongs to this tree, so only the mutant differs from it. */
+    /** The snapshot belongs to this tree, so the mutant differs from it; a mutant outside the prior edit file may change one more file. */
     FRESH("fresh", "A", "A"),
 
     /** The snapshot is older than this tree: the prior edit differs as well. */

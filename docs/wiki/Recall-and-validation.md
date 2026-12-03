@@ -37,15 +37,15 @@ Every way the plugin can skip tests has a harness mode, and a run measures all o
 | Mode | Measures |
 | --- | --- |
 | `git-diff` | The selection from the git diff alone, `incremental` off. Every planned mutant. |
-| `incremental-fresh` | `incremental` on, the snapshot was recorded from this tree: only the mutant differs from it. |
+| `incremental-fresh` | `incremental` on, the snapshot was recorded from this tree: the mutant differs from it, plus at most the one file that consumes it (1 or 2 changed files). |
 | `incremental-stale` | The snapshot is older than the tree: the prior edit and the mutant both count as changed. |
 | `incremental-absent` | `incremental` on without a snapshot. |
-| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project. |
+| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project; it is refused only for its toolchain, settings or filter, otherwise it is used. |
 | `incremental-other-base` | The snapshot names another base commit and has to be refused. |
 
-The incremental modes measure the first 8 planned mutants (the kinds take turns, so every kind is in it) and up to 2 more in the file of the prior edit. The state a task reports on its console line has to be the one the mode promises; any other state, or no incremental line at all, is a harness fault, so a mode that never reaches its state cannot pass.
+The incremental modes measure the first 8 planned mutants (the kinds take turns, so every kind is in it) and up to 2 more in the file of the prior edit. The state a task reports on its console line has to be the one the mode promises; any other state, or no incremental line at all, is a harness fault. A task a change rule ran in full (build logic, resource, unknown file type) never reaches the snapshot and promises nothing, except `wide-change`. So that this exemption cannot hide a broken harness, a mode in which no sampled mutant had a task that promises a state is a fault too, and a mode cannot pass without having checked a state.
 
-The rule is zero escapes: `:plugin:recallTest` fails when any mode has an escaped or flaky mutant, a harness fault or a partial run, or when a mode killed no mutant. A deliberately stale incremental selector, which replays the run of the unmutated tree, must be caught with escapes that name the missed classes, otherwise the incremental measurement would prove nothing.
+The rule is zero escapes: `:plugin:recallTest` fails when any mode has an escaped or flaky mutant, a harness fault or a partial run, or when a mode killed no mutant. The self-test replays the real narrowed run of the first mutant as a stale selection: it must run without harness faults and be caught with escapes that name the missed classes, otherwise the incremental measurement would prove nothing.
 
 Planned, not yet measured: the baseline (`BASELINE`, TIA-36) and the result cache (`RESULT_CACHE`, TIA-35). Their mutants are changes the baseline snapshot depends on (a file it covers, one it does not, a stale baseline, a baseline of another base) and changes inside and outside the cached test inputs (a cache entry of another tree, a hit that must not skip a test). When one of them becomes a selection mode of the plugin without a harness mode, the registry test of the recall tests fails the build.
 

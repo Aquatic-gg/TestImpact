@@ -82,6 +82,12 @@ internal class RecallHarness(
             observations += oracle.second
             for (track in tracks) if (mutant.id in track.sample) measureMode(track, mutant, oracle.first, baselineFailures)
         }
+        for (track in tracks) {
+            val measured = track.observations.any { it.compiled }
+            if (track.mode.incremental && track.ready.fault == null && measured && track.checked == 0) {
+                track.faults += "harness fault, no sampled mutant had a task that promises a snapshot state, so the state was never checked"
+            }
+        }
         val score = RecallScore.of(observations, baselineFailures)
         val perMode = linkedMapOf(GitDiffMode.id to ModeRun(GitDiffMode.id, score, mismatches.toList(), planned.size, observations.size))
         for (track in tracks) {
@@ -97,6 +103,9 @@ internal class RecallHarness(
     private class ModeTrack(val mode: HarnessMode, val ready: PreparedMode, val sample: Set<String>) {
         val observations = mutableListOf<MutantObservation>()
         val faults = mutableListOf<String>()
+
+        /** The mutants whose build had a task that promises a snapshot state, so the state was really checked. */
+        var checked = 0
     }
 
     /** One selecting build of [mode] on the mutant, started from the state the mode prepared and left in it again. */
@@ -127,6 +136,7 @@ internal class RecallHarness(
         if (!track.mode.incremental) return emptyList()
         val narrowable = selected.records.filterValues { it.fullRule == null || it.fullRule == WIDE_CHANGE }
         val lines = narrowable.mapNotNull { (task, record) -> record.incremental?.let { task to it } }
+        if (narrowable.isNotEmpty()) track.checked++
         if (lines.isEmpty()) {
             return if (narrowable.isEmpty() && selected.records.isNotEmpty()) emptyList()
             else listOf("${mutant.id}: harness fault, no task printed an incremental line")

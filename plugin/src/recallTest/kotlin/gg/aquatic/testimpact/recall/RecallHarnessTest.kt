@@ -305,13 +305,42 @@ class RecallHarnessTest {
     }
 
     @Test
-    fun `a task a change rule ran in full promises no snapshot state and is no fault`() {
+    fun `a task a change rule ran in full promises no snapshot state, but a mode that never checked one is a fault`() {
         for (rule in listOf("build-logic", "resource-change")) {
-            val run = incrementalHarness(ranInFull(rule, null), IncrementalScenario.FRESH).run()
-            assertEquals(emptyList(), run.perMode.getValue("incremental-fresh").faults, rule)
-            val ignored = incrementalHarness(ranInFull(rule, IncrementalLine(State.IGNORED, reason = "left-diff")), IncrementalScenario.FRESH).run()
-            assertEquals(emptyList(), ignored.perMode.getValue("incremental-fresh").faults, rule)
+            for (line in listOf(null, IncrementalLine(State.IGNORED, reason = "left-diff"))) {
+                val run = incrementalHarness(ranInFull(rule, line), IncrementalScenario.FRESH).run()
+                val faults = run.perMode.getValue("incremental-fresh").faults
+                assertEquals(1, faults.size, "$rule $faults")
+                assertTrue("never checked" in faults.single() && "no task printed" !in faults.single(), faults.single())
+                assertTrue(RecallGate.failures(run).isNotEmpty())
+            }
         }
+    }
+
+    @Test
+    fun `one sampled mutant that reached a narrowable task is enough to have checked the state`() {
+        val base = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf())
+        var builds = 0
+        val runs = object : BuildRuns by base {
+            override fun selecting(incremental: Boolean): SelectedRun {
+                val selected = base.selecting(incremental)
+                if (!incremental || builds++ != 1) return selected.copy(records = selected.records.mapValues { it.value.copy(fullRule = "build-logic") })
+                return selected
+            }
+        }
+        val run = incrementalHarness(runs, IncrementalScenario.FRESH).run()
+        assertEquals(emptyList(), run.perMode.getValue("incremental-fresh").faults)
+    }
+
+    @Test
+    fun `a build with no task records at all is a fault that names the missing line`() {
+        val base = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf())
+        val runs = object : BuildRuns by base {
+            override fun selecting(incremental: Boolean): SelectedRun =
+                base.selecting(incremental).copy(records = if (incremental) emptyMap() else base.selecting(false).records)
+        }
+        val faults = incrementalHarness(runs, IncrementalScenario.FRESH).run().perMode.getValue("incremental-fresh").faults
+        assertTrue(faults.isNotEmpty() && faults.any { "no task printed an incremental line" in it }, "$faults")
     }
 
     @Test
