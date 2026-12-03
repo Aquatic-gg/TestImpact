@@ -10,6 +10,8 @@ Each task also shows what it recorded of the classes' run times (see [Run order 
 
 With `incremental` on (see [Incremental runs](Modes-and-red-runs.md#incremental-runs)) each task also says which snapshot its selection was compared with, or why none was used, and how many test classes the plain git diff would select. The report resolves `incremental` and the test filter like the selection task, so it names the snapshot the next build will use, and it never writes one. A task decided by a full-run rule before the snapshot could matter has no `incremental` entry (`null`); without the setting no task has one, and `report.json` stays the same apart from that key.
 
+A task with a readable duration file also gets `long pole` (the slowest class and its share of the summed latest times, which is what one run of all classes in a single JVM costs), `alwaysRun` (what the classes matching `alwaysRun` cost every run) and `spread` (classes whose recorded times differ at least twice over two or more runs, from 1 second up, so a timing that is not stable). A task without a file, or with a damaged one, shows `durations: none` or `durations: damaged, ignored` and nothing more, without a warning. The new `report.json` fields are additive: `schemaVersion` stays 1.
+
 ```
 ./gradlew testImpactReport
 ./gradlew testImpactReport --base main
@@ -34,6 +36,9 @@ base main 0123456 merge-base 0123456: 1 changed files
   incremental: snapshot 3f9a1c07b2de not used (red-memory), measured from the git base
   run order: c.ServiceTest
   slowest: c.ServiceTest 5123 ms, c.FastTest 7 ms
+  long pole: c.ServiceTest 5123 ms = 99% of 5130 ms
+  alwaysRun: 7 ms per run (c.FastTest 7 ms, 3 runs)
+  spread: c.ServiceTest 2100..5123 ms over 3 runs
 :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
   red memory: none
   durations: none
@@ -120,6 +125,22 @@ tasks[].durations.slowest | array | the ten slowest recorded classes, slowest fi
 tasks[].durations.slowest[].className | string | binary class name
 tasks[].durations.slowest[].durationMs | number | milliseconds the class took in the run that last recorded it
 tasks[].durations.slowest[].result | string | `green`, `red` or `skipped`
+tasks[].durations.longPole | object? | the slowest recorded class and its share of the summed times; `null` unless `known`
+tasks[].durations.longPole.className | string | binary class name
+tasks[].durations.longPole.durationMs | number | milliseconds the class took in the run that last recorded it
+tasks[].durations.longPole.totalMs | number | the latest times of all recorded classes summed: what one run of all of them costs in one JVM
+tasks[].durations.longPole.sharePercent | number | `durationMs` as a whole percent of `totalMs`, rounded down
+tasks[].durations.alwaysRun | object? | the recorded cost of the classes that match `alwaysRun`; `null` unless `known` and a recorded class matches
+tasks[].durations.alwaysRun.totalMsPerRun | number | the latest times of the matching classes summed, the cost every run pays
+tasks[].durations.alwaysRun.entries | array | the matching classes, sorted by name
+tasks[].durations.alwaysRun.entries[].className | string | binary class name
+tasks[].durations.alwaysRun.entries[].durationMs | number | milliseconds the class took in the run that last recorded it
+tasks[].durations.alwaysRun.entries[].runs | number | how many runs measured the class
+tasks[].durations.spread | array | classes measured in at least two runs whose slowest time is at least twice the fastest and at least 1000 ms, sorted by name; empty unless `known`
+tasks[].durations.spread[].className | string | binary class name
+tasks[].durations.spread[].minMs | number | the fastest recorded time
+tasks[].durations.spread[].maxMs | number | the slowest recorded time
+tasks[].durations.spread[].runs | number | how many runs measured the class
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks
 totals.fullRunTasks | number | tasks that run in full

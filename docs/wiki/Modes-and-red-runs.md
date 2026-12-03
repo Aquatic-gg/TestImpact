@@ -75,9 +75,11 @@ With `order` on (see [Configuration](Configuration.md)) the task starts the clas
 The file is plain text and may be read by other tools, for example to balance shards of a test run. Lines are separated by `\n`:
 
 ```
-testimpact-durations 1
+testimpact-durations 2
 run=<n>
-<class>\t<millis>\t<green|red|skipped>\t<run>
+<class>\t<millis>\t<green|red|skipped>\t<run>\t<forks>\t<runs>\t<minMs>\t<maxMs>\t<forkedRedRun>\t<singleGreenRun>
 ```
 
-`<class>` is the binary name of the top-level class (a nested class counts under its outer class, the longest suite wins), `<millis>` the milliseconds it took in run `<run>`, and the lines are sorted by class name. A class that did not run keeps its earlier line; when the file would pass 1 MiB or 10,000 classes the oldest runs are dropped first. A file with another header is not read. The layout is version 1; a new version changes the header.
+`<class>` is the binary name of the top-level class (a nested class counts under its outer class, the longest suite wins), `<millis>` the milliseconds it took in run `<run>`, and the lines are sorted by class name. A class that did not run keeps its earlier line; when the file would pass 1 MiB or 10,000 classes the oldest runs are dropped first. A file with another header is not read.
+
+The columns after `<run>` are new in version 2: `<forks>` is the `maxParallelForks` of that run (0 when unknown), `<runs>` how many runs measured the class, `<minMs>` and `<maxMs>` the fastest and slowest time recorded so far, `<forkedRedRun>` the latest run in which the class failed with more than one fork and `<singleGreenRun>` the latest run in which it passed with one fork (0 for never). A version 1 file (`testimpact-durations 1`, four columns) is still read, with `<runs>` 1, `<minMs>` and `<maxMs>` equal to `<millis>` and the rest 0, and the next run writes it as version 2 without a warning. The layout is version 2; a new version changes the header.

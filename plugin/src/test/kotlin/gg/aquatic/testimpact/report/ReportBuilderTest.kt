@@ -2,7 +2,12 @@ package gg.aquatic.testimpact.report
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.UnknownReason
+import gg.aquatic.testimpact.durations.AlwaysRunCost
+import gg.aquatic.testimpact.durations.AlwaysRunEntry
 import gg.aquatic.testimpact.durations.DurationEntry
+import gg.aquatic.testimpact.durations.LongPole
+import gg.aquatic.testimpact.durations.Spread
+import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.durations.DurationRead
 import gg.aquatic.testimpact.durations.DurationResult
 import gg.aquatic.testimpact.escalation.state.RedState
@@ -345,6 +350,41 @@ class ReportBuilderTest {
         assertTrue(on.ordering)
         assertEquals(emptyList(), off.order)
         assertEquals(on.slowest, off.slowest)
+    }
+
+    @Test
+    fun `a dominant class is the long pole and the always run cost and the spread are derived`() {
+        val read = history(
+            DurationEntry("c.Slow", 7100, DurationResult.GREEN, 3, runs = 3, minMs = 2000, maxMs = 7100),
+            DurationEntry("c.GuardTest", 100, DurationResult.GREEN, 3, runs = 3, minMs = 90, maxMs = 120),
+            DurationEntry("c.OtherTest", 800, DurationResult.GREEN, 3),
+        )
+        val durations = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList())),
+            durations = mapOf(":c:test" to read),
+            durationRules = SeedRules.of(emptyList(), listOf("c.Guard*")),
+        ).tasks.single().durations
+
+        assertEquals(LongPole("c.Slow", 7100, 8000, 88), durations.longPole)
+        assertEquals(AlwaysRunCost(100, listOf(AlwaysRunEntry("c.GuardTest", 100, 3))), durations.alwaysRun)
+        assertEquals(listOf(Spread("c.Slow", 2000, 7100, 3)), durations.spread)
+    }
+
+    @Test
+    fun `no always run match is null and none or damaged files add nothing`() {
+        val read = history(DurationEntry("c.Slow", 700, DurationResult.GREEN, 3))
+        val report = ReportFixtures.report(
+            listOf(ReportFixtures.known(":c:test", emptyList()), ReportFixtures.known(":c:bad", emptyList()), ReportFixtures.known(":c:none", emptyList())),
+            durations = mapOf(":c:test" to read, ":c:bad" to DurationRead.Damaged),
+        )
+
+        assertEquals(null, report.tasks.single { it.path == ":c:test" }.durations.alwaysRun)
+        for (path in listOf(":c:bad", ":c:none")) {
+            val shown = report.tasks.single { it.path == path }.durations
+            assertEquals(null, shown.longPole)
+            assertEquals(null, shown.alwaysRun)
+            assertEquals(emptyList(), shown.spread)
+        }
     }
 
     @Test

@@ -107,7 +107,7 @@ class DurationsFunctionalTest {
         runner("-PtestImpact=full", "test").buildAndFail()
 
         val lines = Files.readAllLines(durations)
-        assertEquals("testimpact-durations 1", lines.first())
+        assertEquals("testimpact-durations 2", lines.first())
         val classes = lines.filter { it.startsWith("app.") }.associate { line -> line.split('\t').let { it[0] to it } }
         assertEquals(setOf("app.FastTest", "app.RedTest", "app.SlowTest"), classes.keys)
         assertEquals("red", classes.getValue("app.RedTest")[2])
@@ -184,7 +184,7 @@ class DurationsFunctionalTest {
 
         assertEquals(1, Regex("the duration history could not be read").findAll(result.output).count(), result.output)
         assertEquals(3, order().size)
-        assertEquals("testimpact-durations 1", Files.readAllLines(durations).first())
+        assertEquals("testimpact-durations 2", Files.readAllLines(durations).first())
     }
 
     @Test

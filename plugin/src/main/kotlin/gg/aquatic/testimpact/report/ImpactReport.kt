@@ -1,5 +1,9 @@
 package gg.aquatic.testimpact.report
 
+import gg.aquatic.testimpact.durations.AlwaysRunCost
+import gg.aquatic.testimpact.durations.LongPole
+import gg.aquatic.testimpact.durations.Spread
+
 /** Version of the `report.json` layout; bumped only when a field is removed, renamed or changes meaning. */
 internal const val REPORT_SCHEMA_VERSION = 1
 
@@ -87,12 +91,18 @@ internal data class ImpactReport(
      * @property order the selected test classes in the order they start, empty unless [ordering] is on, the run is
      * selected and the history is known.
      * @property slowest the slowest recorded classes, slowest first, at most [SLOWEST_LIMIT].
+     * @property longPole the slowest recorded class and its share of the summed times, null unless the history is known.
+     * @property alwaysRun the recorded cost of the classes matching `alwaysRun`, null when none matches.
+     * @property spread classes whose recorded times vary at least twice over two or more runs, sorted by name.
      */
     data class RunDurations(
         val state: DurationState,
         val ordering: Boolean,
         val order: List<String>,
         val slowest: List<Slowest>,
+        val longPole: LongPole? = null,
+        val alwaysRun: AlwaysRunCost? = null,
+        val spread: List<Spread> = emptyList(),
     ) {
         companion object {
             const val SLOWEST_LIMIT = 10

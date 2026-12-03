@@ -161,7 +161,7 @@ internal abstract class TestImpactReportTask : DefaultTask() {
         )
         val memory = states.get().mapValues { (_, file) -> RedStateFile.read(file.asFile.toPath()) }
         val recorded = durationFiles.get().mapValues { (_, file) -> DurationFile.read(file.asFile.toPath()) }
-        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory, recorded, ordering.getOrElse(false))
+        val report = ReportBuilder.build(projectPath(), outcomes, scrubber, memory, recorded, ordering.getOrElse(false), settings.rules)
 
         val directory = reportDir.get().asFile.toPath()
         Files.createDirectories(directory)
