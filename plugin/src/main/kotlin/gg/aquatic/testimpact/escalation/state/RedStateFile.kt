@@ -30,7 +30,6 @@ internal object RedStateFile {
 
     internal const val MAX_BYTES = 1L shl 20
     internal const val MAX_RED = 10_000
-    internal const val MAX_NAME = 1_024
 
     private const val MAX_COUNT_DIGITS = 5
     private const val RESERVED_BYTES = 256L
@@ -150,24 +149,5 @@ internal object RedStateFile {
         else -> null
     }
 
-    /**
-     * Any JVM class name is stored, such as a Kotlin class named with backticks (spaces, parentheses); nested and
-     * generated classes arrive under their outer class. Refused are the
-     * characters a class name cannot hold (`;` `[` `/`), `*` (the test filter would read it as a wildcard and the next
-     * run could not narrow exactly), and line breaks, control, format and unpaired surrogate characters. The line format
-     * needs no escaping: a line is split at its first `=` and ends at a line break, so refusing those is the protection.
-     */
-    private fun validName(name: String): Boolean {
-        if (name.isEmpty() || name.length > MAX_NAME) return false
-        return name.codePoints().allMatch { isAllowed(it) }
-    }
-
-    private fun isAllowed(codePoint: Int): Boolean = when {
-        codePoint == ';'.code || codePoint == '['.code || codePoint == '/'.code || codePoint == '*'.code -> false
-        codePoint in Character.MIN_SURROGATE.code..Character.MAX_SURROGATE.code -> false
-        codePoint == 0x2028 || codePoint == 0x2029 -> false
-        Character.isISOControl(codePoint) -> false
-        Character.getType(codePoint) == Character.FORMAT.toInt() -> false
-        else -> true
-    }
+    private fun validName(name: String): Boolean = ClassNames.isValid(name)
 }

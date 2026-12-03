@@ -36,3 +36,10 @@ A changed resource selects the classes that name it. A class names a resource by
 - An include that is not a descriptor, and everything below `META-INF/maven/`.
 
 When the reading is unknown or doubtful, the task runs in full with `resource-change`; this is the safe side.
+
+## Known gaps in run order
+
+- Ordering works for JUnit Jupiter 5.8 or newer only. JUnit 4, TestNG and older Jupiter keep their order, and durations are recorded for the engines that report classes.
+- The order applies inside one test JVM. With `maxParallelForks` above 1 or `forkEvery` each fork orders its own classes, and Gradle decides which fork gets which class.
+- `testImpactQuick<Name>` neither records nor orders; the red classes are the first thing it runs anyway.
+- An orderer you configure yourself wins over `order`; the plugin then leaves the run alone.

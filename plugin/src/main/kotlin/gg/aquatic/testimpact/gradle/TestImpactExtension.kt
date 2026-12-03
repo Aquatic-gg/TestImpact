@@ -57,6 +57,17 @@ public abstract class TestImpactExtension {
     public abstract val incremental: Property<Boolean>
 
     /**
+     * Whether a Test task starts its classes in the order of the last run's durations: the classes that were red
+     * first, then the fastest to the slowest, classes without history last. The plugin records the durations of every
+     * run; this setting only decides whether they are used. It adds a small JUnit Jupiter class orderer to the test
+     * classpath and does nothing for a task that already sets `junit.jupiter.testclass.order.default`, in a
+     * `junit-platform.properties` or elsewhere. Defaults to `false`. The Gradle property `-PtestImpact.order=true` and
+     * the environment variable `TEST_IMPACT_ORDER` take precedence over this value; an invalid value there fails the
+     * build with a message naming where it came from.
+     */
+    public abstract val order: Property<Boolean>
+
+    /**
      * Largest share of the test classes, in percent, that a partial selection may hold. A selection above it
      * runs the full task because a change that wide is not worth analysing. 1 to 100; defaults to 60.
      */

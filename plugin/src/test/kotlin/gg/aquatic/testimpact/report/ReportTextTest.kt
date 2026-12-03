@@ -36,8 +36,10 @@ class ReportTextTest {
               c.ServiceTest <- a/src/main/java/a/Core.java: a.Core <-REFERENCE- c.Service <-REFERENCE- c.ServiceTest${'$'}Inner
               c.OtherTest <- a/src/main/java/a/Core.java: a.Core <-SUPERTYPE- c.Ext (a reached class registers a global extension: c.Ext; not recognised as a test class)
               red memory: none
+              durations: none
             :f:test full run: a JUnit Platform engine is missing or not supported (UNKNOWN_ENGINE): f.FakeEngine
               red memory: none
+              durations: none
             analysis 15 ms (detection 3 ms, selection 12 ms)
         """.trimIndent() + "\n"
         assertEquals(expected, ReportText.render(report))
@@ -52,6 +54,7 @@ class ReportTextTest {
             "changes unknown: DETACHED_HEAD: HEAD is detached\n" +
                 ":c:test full run: the analysis failed (ANALYSIS_ERROR): HEAD is detached\n" +
                 "  red memory: none\n" +
+                "  durations: none\n" +
                 "analysis 15 ms (detection 3 ms, selection 12 ms)\n",
             ReportText.render(report),
         )
@@ -92,6 +95,39 @@ class ReportTextTest {
         red: List<String> = emptyList(),
         quickNotRun: Int? = null,
     ) = RedMemory(state, fullRunRequired, unknownFailure, phase, result, verdict, red, quickNotRun)
+
+    @Test
+    fun `duration lines of every form`() {
+        assertEquals(listOf("durations: none"), ReportText.durationLines(ImpactReport.RunDurations.NONE))
+        assertEquals(
+            listOf("durations: damaged, ignored"),
+            ReportText.durationLines(ImpactReport.RunDurations(ImpactReport.DurationState.DAMAGED, true, emptyList(), emptyList())),
+        )
+        val known = ImpactReport.RunDurations(
+            ImpactReport.DurationState.KNOWN,
+            true,
+            listOf("a.Fast", "b.Slow"),
+            listOf(ImpactReport.Slowest("b.Slow", 5123, "green"), ImpactReport.Slowest("a.Fast", 7, "green")),
+        )
+        assertEquals(
+            listOf("run order: a.Fast, b.Slow", "slowest: b.Slow 5123 ms, a.Fast 7 ms"),
+            ReportText.durationLines(known),
+        )
+        assertEquals(
+            listOf("slowest: b.Slow 5123 ms, a.Fast 7 ms"),
+            ReportText.durationLines(known.copy(ordering = false, order = emptyList())),
+        )
+    }
+
+    @Test
+    fun `the run order is cut at fifty classes`() {
+        val order = (1..53).map { "c.T$it" }
+        val line = ReportText.durationLines(
+            ImpactReport.RunDurations(ImpactReport.DurationState.KNOWN, true, order, emptyList()),
+        ).single()
+
+        assertTrue(line.endsWith("c.T50 and 3 more"), line)
+    }
 
     @Test
     fun `red memory lines of every form`() {

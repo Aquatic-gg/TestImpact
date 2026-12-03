@@ -56,6 +56,19 @@ class TestImpactExtensionTest {
     }
 
     @Test
+    fun `order is off by default and set by the block`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertEquals(false, extension.order.orNull)
+        assertFalse(TestTaskWiring.order(project, extension))
+        extension.order.set(true)
+
+        assertTrue(TestTaskWiring.order(project, extension))
+    }
+
+    @Test
     fun `values set on the properties are read back`() {
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("gg.aquatic.testimpact")
