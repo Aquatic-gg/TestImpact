@@ -47,6 +47,9 @@ internal object ReportTasks {
             report.configure { task ->
                 val mode = TestTaskWiring.mode(project, extension)
                 val incremental = TestTaskWiring.incremental(project, extension) && mode == TestImpactMode.AUTO
+                val resultCache = TestTaskWiring.resultCache(project, extension) && mode == TestImpactMode.AUTO
+                if (resultCache) task.resultCache.set(true)
+                val trust = if (resultCache) TestTaskWiring.resultCacheTrust(project, extension) else emptyList()
                 task.mode.set(mode.name)
                 task.userTests.set(TestTaskWiring.userTests(project))
                 task.ordering.set(TestTaskWiring.order(project, extension))
@@ -57,9 +60,10 @@ internal object ReportTasks {
                     val run = SelectionRun.of(project, test)
                     task.runs.add(run)
                     task.ownForks.put(run.taskPath, test.maxParallelForks)
-                    if (incremental) {
+                    if (incremental || resultCache) {
                         task.filterFingerprints.put(run.taskPath, project.providers.provider { FilterFingerprint.of(test) })
                     }
+                    if (resultCache) task.resultCacheRequests.put(run.taskPath, TestTaskWiring.resultCacheRequest(project, test, trust))
                     task.states.put(run.taskPath, EscalationWiring.stateFile(project, test.name))
                     task.durationFiles.put(run.taskPath, TestTaskWiring.durationsFile(project, test.name))
                     task.runtimeFiles.from(test.testClassesDirs, test.classpath)

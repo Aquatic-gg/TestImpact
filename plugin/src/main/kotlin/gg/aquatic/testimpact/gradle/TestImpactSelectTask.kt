@@ -1,13 +1,17 @@
 package gg.aquatic.testimpact.gradle
 
 import gg.aquatic.testimpact.gradle.internal.AtomicFile
+import gg.aquatic.testimpact.gradle.internal.ResultCacheRequest
 import gg.aquatic.testimpact.gradle.internal.SelectionFile
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.incremental.ContentHash
+import gg.aquatic.testimpact.results.ResultOffer
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
@@ -62,12 +66,37 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
     @get:Input
     abstract val userTests: Property<Boolean>
 
-    /** Whether the task selects against the last green run; unset when the setting is off, and the filter fingerprint is set exactly when this is. */
+    /** Whether the task selects against the last green run; unset when the setting is off. */
     @get:Input
     @get:Optional
     abstract val incremental: Property<Boolean>
 
-    /** The [FilterFingerprint] of the Test task. */
+    /** Whether classes that passed in earlier builds are left out; unset when the setting is off, and the three properties below are set exactly when this is. */
+    @get:Input
+    @get:Optional
+    abstract val resultCache: Property<Boolean>
+
+    /** The validated `resultCacheTrust` entries; not part of any key, but a change of it changes the decision. */
+    @get:Input
+    @get:Optional
+    abstract val resultCacheTrust: ListProperty<String>
+
+    /** The `allJvmArgs` of the Test task. */
+    @get:Input
+    @get:Optional
+    abstract val jvmArgs: ListProperty<String>
+
+    /** The environment entries the build script added to the Test task. */
+    @get:Input
+    @get:Optional
+    abstract val environment: MapProperty<String, String>
+
+    /** The working directory of the Test task, relative to the project when it lies inside it. */
+    @get:Input
+    @get:Optional
+    abstract val workingDir: Property<String>
+
+    /** The [FilterFingerprint] of the Test task; set exactly when [incremental] or [resultCache] is. */
     @get:Input
     @get:Optional
     abstract val filterFingerprint: Property<String>
@@ -83,6 +112,7 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
         val run = selectionRun.get()
         val taskPath = run.taskPath
         val isIncremental = incremental.getOrElse(false)
+        val isResultCache = resultCache.getOrElse(false)
         val settings = SelectionRun.settings(
             baseRef.orNull,
             wideChangePercent.get(),
@@ -91,7 +121,18 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
             alwaysRun.get(),
             isIncremental,
             broadRules.get(),
+            isResultCache,
         )
+        val request = if (isResultCache) {
+            ResultCacheRequest(
+                jvmArgs.getOrElse(emptyList()),
+                environment.getOrElse(emptyMap()),
+                workingDir.getOrElse(""),
+                resultCacheTrust.getOrElse(emptyList()),
+            )
+        } else {
+            null
+        }
         val outcome = run.run(
             settings,
             TestImpactMode.valueOf(mode.get()),
@@ -99,6 +140,7 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
             classGraph.get(),
             selectionInputs.get(),
             filterFingerprint.getOrElse(""),
+            request,
         )
         val decision = outcome.decision
         outcome.failure?.let { failure ->
@@ -113,6 +155,10 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
                 run.snapshotFile.toPath(),
                 outcome.candidate?.withSelection(ContentHash.sha256(selectionText)),
             )
+        }
+        if (isResultCache) {
+            val offer = ResultOffer(filterFingerprint.getOrElse(""), outcome.resultKeys, decision.cached.size)
+            selectionInputs.get().offerResults(taskPath, offer.takeIf { outcome.resultCache?.refusal == null })
         }
         selectionInputs.get().markSelected(taskPath)
         val incrementalLine = outcome.incremental?.let { "; incremental: " + it.describe(decision.changedFiles?.size) }.orEmpty()

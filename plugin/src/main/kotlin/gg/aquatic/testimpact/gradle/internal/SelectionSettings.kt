@@ -13,6 +13,7 @@ import gg.aquatic.testimpact.seed.SeedRules
  * @property rules the validated `dynamicPackages` and `alwaysRun` entries.
  * @property incremental whether the run is measured against the last green run of the task instead of the git base.
  * @property broadRules ids of the full-run rules kept in their broad form, see [BROAD_RULES].
+ * @property resultCache whether classes that passed in earlier builds are left out of the run.
  */
 internal class SelectionSettings private constructor(
     val baseRef: String?,
@@ -21,13 +22,14 @@ internal class SelectionSettings private constructor(
     val rules: SeedRules,
     val incremental: Boolean,
     private val alwaysRunEntries: List<String>,
-    val broadRules: Set<String> = emptySet(),
+    val broadRules: Set<String>,
+    val resultCache: Boolean,
 ) {
     fun isBroad(rule: FullRunRule): Boolean = rule.id in broadRules
 
     /**
      * A digest of what decides which classes a selection holds: the rules and the wide-change limits, not the base
-     * ref and not [incremental]. Equal settings give an equal digest whatever the order of the entries.
+     * ref, not [incremental] and not [resultCache]. Equal settings give an equal digest whatever the order of the entries.
      */
     fun settingsFingerprint(): String {
         val lines = mutableListOf(
@@ -58,6 +60,7 @@ internal class SelectionSettings private constructor(
             alwaysRun: Collection<String>,
             incremental: Boolean = false,
             broadRules: Collection<String> = emptyList(),
+            resultCache: Boolean = false,
         ): SelectionSettings {
             val problems = ArrayList<String>()
             val ref = baseRef?.takeIf { it.isNotEmpty() }
@@ -85,6 +88,7 @@ internal class SelectionSettings private constructor(
             return SelectionSettings(
                 ref, wideChangePercent, wideChangeMinClasses, rules, incremental, alwaysRun.toSortedSet().toList(),
                 broadRules.toSortedSet(),
+                resultCache,
             )
         }
 

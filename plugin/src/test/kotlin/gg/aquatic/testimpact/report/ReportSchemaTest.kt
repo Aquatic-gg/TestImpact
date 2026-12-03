@@ -10,14 +10,22 @@ import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
+import gg.aquatic.testimpact.gradle.internal.Tainting
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.results.KeyRefusal
+import gg.aquatic.testimpact.results.Taint
+import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedRules
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import groovy.json.JsonSlurper
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -54,6 +62,22 @@ class ReportSchemaTest {
             selectionMs = mapOf(":c:test" to 4L),
             memory = mapOf(":c:test" to red, ":f:test" to RedState.CORRUPT),
             incremental = incremental,
+            resultCache = mapOf(
+                ":c:test" to ResultCacheOutcome(
+                    1, null, mapOf(KeyRefusal.NONDETERMINISTIC to 2), blocked = 1, misses = 3,
+                    tainting = listOf(
+                        Tainting(
+                            Taint(
+                                "c.Clocked", KeyRefusal.NONDETERMINISTIC,
+                                listOf(NondeterministicCall(NondeterministicApis.CLOCK, "java.lang.System.currentTimeMillis")),
+                            ),
+                            2,
+                        ),
+                    ),
+                ),
+                ":f:test" to ResultCacheOutcome(0, "mode is not auto"),
+            ),
+            cached = mapOf(":c:test" to listOf(CachedEntry("c.ServiceTest", "run-1", Instant.parse("2026-01-01T00:00:00Z"), 3))),
             durations = mapOf(
                 ":c:test" to DurationRead.Known(
                     2,

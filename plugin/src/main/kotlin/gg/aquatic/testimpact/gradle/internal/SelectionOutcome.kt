@@ -22,6 +22,9 @@ import gg.aquatic.testimpact.select.Selection
  * @property incremental how the snapshot of the last green run was used; null when `incremental` is off or the run was
  * decided before the snapshot could matter.
  * @property candidate the tree this selection measured; the selection task offers it to the run that may verify it.
+ * @property resultCache what the result cache did; null when the setting is off or the run was decided before the
+ * cache could matter.
+ * @property resultKeys the result keys of the classes that run, by class; what a green run records.
  */
 internal data class SelectionOutcome(
     val decision: TaskSelection,
@@ -33,4 +36,6 @@ internal data class SelectionOutcome(
     val changeRule: FullRunRule? = null,
     val incremental: IncrementalOutcome? = null,
     val candidate: SnapshotCandidate? = null,
+    val resultCache: ResultCacheOutcome? = null,
+    val resultKeys: Map<String, String> = emptyMap(),
 )

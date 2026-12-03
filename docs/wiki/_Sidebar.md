@@ -6,6 +6,7 @@
 - [How tests are selected](How-tests-are-selected.md)
 - [Full-run rules](Full-run-rules.md)
 - [Report and JSON schema](Report-and-JSON-schema.md)
+- [Result cache](Result-cache.md)
 - [Analysis cache](Analysis-cache.md)
 - [Recall and validation](Recall-and-validation.md)
 - [Known gaps](Known-gaps.md)

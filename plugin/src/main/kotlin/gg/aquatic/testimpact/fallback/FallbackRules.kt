@@ -37,6 +37,9 @@ internal object FallbackRules {
     )
     private val TOOLCHAIN_NAMES = setOf(".java-version", ".tool-versions", ".sdkmanrc", "mise.toml", ".mise.toml", "gradlew", "gradlew.bat")
     private val SOURCE_EXTENSIONS = setOf("java", "kt", "groovy", "scala")
+    private val DOCUMENTATION_EXTENSIONS = setOf("md", "adoc", "rst")
+    private val DOCUMENTATION_NAMES = setOf("LICENSE", "NOTICE", "CODEOWNERS", ".gitignore", ".gitattributes")
+    private val DOCUMENTATION_DIRECTORIES = setOf("docs", ".github", ".idea")
 
     fun beforeSelection(detection: ChangeDetection, facts: FallbackFacts, reach: TaskReach = TaskReach.NONE): Verdict? =
         forChanges(detection, reach) ?: forHistory(facts)
@@ -90,14 +93,44 @@ internal object FallbackRules {
     }
 
     private fun ruleOf(file: ChangedFile, reach: TaskReach): Hit? {
+        val hits = hitsOf(file, reach)
+        val rule = hits.minOfOrNull { CHANGE_RULES.indexOf(it.rule) }?.let(CHANGE_RULES::get) ?: return null
+        return Hit(rule, hits.filter { it.rule == rule }.all { it.perTask })
+    }
+
+    private fun hitsOf(file: ChangedFile, reach: TaskReach): List<Hit> {
         val sides = listOfNotNull(file.before, file.after)
         val hits = sides.mapNotNull { ruleOf(it, reach) }.toMutableList()
         if (sides.any { it.kind == FileKind.SOURCE } && unmapped(file)) hits.add(Hit(FullRunRule.NO_INDEX))
         if (sides.any { it.kind == FileKind.RESOURCE } && sides.any { it.kind != FileKind.RESOURCE }) {
             hits.add(Hit(FullRunRule.RESOURCE_CHANGE))
         }
-        val rule = hits.minOfOrNull { CHANGE_RULES.indexOf(it.rule) }?.let(CHANGE_RULES::get) ?: return null
-        return Hit(rule, hits.filter { it.rule == rule }.all { it.perTask })
+        return hits
+    }
+
+    /**
+     * Every rule the changed files trigger, not only the one that wins by precedence, plus [FullRunRule.UNKNOWN_FILE_TYPE]
+     * for a file outside every source tree that may be test data (anything but documentation and repository metadata):
+     * the selection ignores such a file, but a recorded green result cannot vouch for it. Empty when nothing fired.
+     * Judged without a task's reach: a data file no script of the task names still fires, a result cannot vouch for it.
+     */
+    fun firedBy(detection: ChangeDetection): Set<FullRunRule> = when (detection) {
+        is ChangeDetection.Unknown -> setOfNotNull(forChanges(detection)?.rule)
+        is ChangeDetection.Known -> detection.files.flatMapTo(LinkedHashSet()) { file ->
+            val rules = hitsOf(file, TaskReach.NONE).map { it.rule }
+            if (rules.isEmpty() && listOfNotNull(file.before, file.after).any { it.kind == FileKind.OTHER && mayBeData(it.path) }) {
+                listOf(FullRunRule.UNKNOWN_FILE_TYPE)
+            } else {
+                rules
+            }
+        }
+    }
+
+    private fun mayBeData(path: String): Boolean {
+        val segments = path.split('/')
+        val name = segments.last()
+        return segments.first() !in DOCUMENTATION_DIRECTORIES && name !in DOCUMENTATION_NAMES &&
+            name.substringAfterLast('.', "") !in DOCUMENTATION_EXTENSIONS
     }
 
     private fun ruleOf(side: FileSnapshot, reach: TaskReach): Hit? {

@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
+import gg.aquatic.testimpact.gradle.internal.ResultCacheRequest
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.report.Explain
@@ -118,10 +119,19 @@ internal abstract class TestImpactReportTask : DefaultTask() {
 
     /**
      * The [FilterFingerprint] of each Test task by task path, the one its selection task passes; without it the report
-     * would name the filter as the reason for every snapshot. Set exactly when [incremental] is.
+     * would name the filter as the reason for every snapshot. Set exactly when [incremental] or [resultCache] is.
      */
     @get:Input
     abstract val filterFingerprints: MapProperty<String, String>
+
+    /** Whether the Test tasks leave out classes that passed in earlier builds; unset when the setting is off. */
+    @get:Input
+    @get:Optional
+    abstract val resultCache: Property<Boolean>
+
+    /** How each Test task runs its tests, by task path, the one its selection task passes. Set exactly when [resultCache] is. */
+    @get:Input
+    abstract val resultCacheRequests: MapProperty<String, ResultCacheRequest>
 
     @get:Input
     @get:Optional
@@ -147,14 +157,16 @@ internal abstract class TestImpactReportTask : DefaultTask() {
             alwaysRun.get(),
             incremental.getOrElse(false),
             broadRules.get(),
+            resultCache.getOrElse(false),
         )
         val chosenMode = TestImpactMode.valueOf(mode.get())
         val graphs = classGraph.get()
         val service = selectionInputs.get()
         val fingerprints = filterFingerprints.get()
+        val requests = resultCacheRequests.get()
         val outcomes = runs.get().map { run ->
             val filter = fingerprints[run.taskPath].orEmpty()
-            run.run(settings, chosenMode, userTests.get(), graphs, service, filter).also { outcome ->
+            run.run(settings, chosenMode, userTests.get(), graphs, service, filter, requests[run.taskPath]).also { outcome ->
                 outcome.failure?.let { failure ->
                     logger.warn(
                         "testImpactReport {}: the selection failed, reported as a full run ({})",

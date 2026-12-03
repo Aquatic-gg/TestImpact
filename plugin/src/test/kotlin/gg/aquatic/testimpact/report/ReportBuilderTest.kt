@@ -16,21 +16,30 @@ import gg.aquatic.testimpact.escalation.state.RunPhase
 import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.gradle.CachedEntry
+import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionDecision
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
 import gg.aquatic.testimpact.gradle.internal.SelectionSettings
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
+import gg.aquatic.testimpact.gradle.internal.Tainting
 import gg.aquatic.testimpact.graph.Edge
 import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.results.KeyRefusal
+import gg.aquatic.testimpact.results.Taint
+import gg.aquatic.testimpact.seed.NondeterministicCall
 import gg.aquatic.testimpact.seed.SeedKind
+import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.select.ReachPath
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.SelectedTest
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.SelectionUnknownReason
 import gg.aquatic.testimpact.select.SelectReason
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -85,6 +94,85 @@ class ReportBuilderTest {
         assertEquals("filter", b.incremental?.reason)
         assertEquals(emptyList(), b.incremental?.changedSinceSnapshot)
         assertNull(c.incremental)
+    }
+
+    @Test
+    fun `the result cache outcome of a task reaches the report and is null when off`() {
+        val at = Instant.parse("2026-01-01T00:00:00Z")
+        val selections = listOf(
+            ReportFixtures.known(":a:test", emptyList()),
+            ReportFixtures.known(":b:test", emptyList()),
+            ReportFixtures.known(":c:test", emptyList()),
+        )
+
+        val report = ReportFixtures.report(
+            selections,
+            resultCache = mapOf(
+                ":a:test" to ResultCacheOutcome(2, null, mapOf(KeyRefusal.DYNAMIC to 1, KeyRefusal.NONDETERMINISTIC to 4), 1, 3),
+                ":b:test" to ResultCacheOutcome(0, "mode is not auto"),
+            ),
+            cached = mapOf(
+                ":a:test" to listOf(CachedEntry("a.OneTest", "run-1", at, 3), CachedEntry("a.TwoTest", "run-2", at, 5)),
+            ),
+        )
+
+        val (a, b, c) = report.tasks
+        assertEquals(
+            ImpactReport.ResultCache(
+                "reused", null,
+                listOf(ImpactReport.Reused("a.OneTest", "run-1", "2026-01-01T00:00:00Z", 3), ImpactReport.Reused("a.TwoTest", "run-2", "2026-01-01T00:00:00Z", 5)),
+                linkedMapOf("nondeterministic" to 4, "dynamic" to 1), 1, 3,
+            ),
+            a.resultCache,
+        )
+        assertEquals(ImpactReport.ResultCache("refused", "mode is not auto", emptyList(), emptyMap(), 0, 0), b.resultCache)
+        assertNull(c.resultCache)
+    }
+
+    @Test
+    fun `the taints of a task reach the report with their groups and first apis`() {
+        val taint = Taint(
+            "p.Clocked", KeyRefusal.NONDETERMINISTIC,
+            listOf(NondeterministicCall(NondeterministicApis.CLOCK, "java.lang.System.currentTimeMillis")),
+        )
+        val outcome = ResultCacheOutcome(0, null, mapOf(KeyRefusal.NONDETERMINISTIC to 4), tainting = listOf(Tainting(taint, 4)))
+
+        val report = ReportFixtures.report(
+            listOf(ReportFixtures.known(":a:test", emptyList())),
+            resultCache = mapOf(":a:test" to outcome),
+        )
+
+        assertEquals(
+            listOf(
+                ImpactReport.Tainting(
+                    "p.Clocked", "nondeterministic", listOf("clock"), listOf("java.lang.System.currentTimeMillis"), 4,
+                ),
+            ),
+            report.tasks.single().resultCache?.tainting,
+        )
+    }
+
+    @Test
+    fun `a full run whose classes were all reused is a selected task without a rule`() {
+        val verdict = FallbackRules.Verdict(FullRunRule.FIRST_RUN, "first run", false)
+        val full = SelectionDecision.fallback(":a:test", TestImpactMode.AUTO, verdict, ReportFixtures.changedCore(), 1)
+        val decision = full.copy(
+            outcome = TaskOutcome.EMPTY, fullRule = null, fullDetail = null,
+            cached = listOf(CachedEntry("a.OneTest", "r", Instant.EPOCH, 3)),
+        )
+
+        val report = ReportBuilder.build(
+            ":c",
+            listOf(SelectionOutcome(decision, ReportFixtures.changedCore(), resultCache = ResultCacheOutcome(1))),
+            ReportFixtures.scrubber,
+        )
+
+        val task = report.tasks.single()
+        assertEquals(ImpactReport.Result.SELECTED, task.result)
+        assertNull(task.rule)
+        assertEquals(ImpactReport.Counts(0, 0, 0), task.counts)
+        assertEquals("reused", task.resultCache?.state)
+        assertEquals(1, task.resultCache?.reused?.size)
     }
 
     @Test
@@ -356,6 +444,32 @@ class ReportBuilderTest {
         val shown = owed.tasks.single()
         assertTrue(shown.redMemory.fullRunRequired)
         assertEquals(ImpactReport.Forks(true, 1, 4, "computed", 8), shown.durations.forks)
+    }
+
+    @Test
+    fun `classes the result cache leaves out are neither ordered nor counted by the fork rule`() {
+        val read = history(
+            DurationEntry("c.ServiceTest", 20_000, DurationResult.GREEN, 3),
+            DurationEntry("c.OtherTest", 20_000, DurationResult.GREEN, 3),
+        )
+        val setting = ForkSetting(true, mapOf(":c:test" to 1), 8)
+        val both = listOf(ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest(), ReportFixtures.globalTest())))
+        val alone = listOf(ReportFixtures.known(":c:test", listOf(ReportFixtures.globalTest())))
+
+        val reused = ReportFixtures.report(
+            both,
+            resultCache = mapOf(":c:test" to ResultCacheOutcome(1, null)),
+            cached = mapOf(":c:test" to listOf(CachedEntry("c.ServiceTest", "run-1", Instant.EPOCH, 3))),
+            durations = mapOf(":c:test" to read),
+            ordering = true,
+            forkSetting = setting,
+        ).tasks.single().durations
+        val expected = ReportFixtures.report(
+            alone, durations = mapOf(":c:test" to read), ordering = true, forkSetting = setting,
+        ).tasks.single().durations
+
+        assertEquals(listOf("c.OtherTest"), reused.order)
+        assertEquals(expected.forks, reused.forks)
     }
 
     @Test

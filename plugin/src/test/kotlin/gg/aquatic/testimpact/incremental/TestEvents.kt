@@ -6,9 +6,14 @@ import java.lang.reflect.Proxy
 
 /** Stand-ins for the Gradle test events a [GreenRunListener] sees; the interfaces are too wide to implement by hand. */
 internal object TestEvents {
-    fun descriptor(parent: TestDescriptor? = null): TestDescriptor = proxy(TestDescriptor::class.java) { name ->
-        if (name == "getParent") parent else null
-    }
+    fun descriptor(parent: TestDescriptor? = null, className: String? = null): TestDescriptor =
+        proxy(TestDescriptor::class.java) { name ->
+            when (name) {
+                "getParent" -> parent
+                "getClassName" -> className
+                else -> null
+            }
+        }
 
     fun result(type: TestResult.ResultType, count: Long = 3, failure: Throwable? = null): TestResult =
         proxy(TestResult::class.java) { name ->

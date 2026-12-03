@@ -90,6 +90,40 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `every rule that fires is reported, not only the strongest`() {
+        val fired = FallbackRules.firedBy(
+            known(file("build.gradle.kts", FileKind.BUILD_LOGIC), file("src/test/data/x.json", FileKind.OTHER)),
+        )
+
+        assertEquals(setOf(FullRunRule.BUILD_LOGIC, FullRunRule.UNKNOWN_FILE_TYPE), fired)
+    }
+
+    @Test
+    fun `a data file outside any source tree fires unknown-file-type for the result cache only`() {
+        assertNull(ruleOf(file("testdata/x.json", FileKind.OTHER)))
+        assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(file("testdata/x.json", FileKind.OTHER))))
+        assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(file("Makefile", FileKind.OTHER))))
+    }
+
+    @Test
+    fun `documentation and repository metadata fire nothing`() {
+        val files = arrayOf(
+            file("README.md", FileKind.OTHER), file("docs/a.png", FileKind.OTHER), file(".github/ci.yml", FileKind.OTHER),
+            file("LICENSE", FileKind.OTHER), file(".gitignore", FileKind.OTHER),
+            file("src/main/kotlin/p/A.kt", FileKind.SOURCE, listOf("p.A")),
+        )
+
+        assertEquals(emptySet(), FallbackRules.firedBy(known(*files)))
+    }
+
+    @Test
+    fun `an unknown detection fires its failure rule`() {
+        val unknown = ChangeDetection.Unknown(UnknownReason.NO_MERGE_BASE, "x")
+
+        assertEquals(setOf(FullRunRule.NO_BASE), FallbackRules.firedBy(unknown))
+    }
+
+    @Test
     fun `a mapped source file forces nothing`() {
         assertNull(ruleOf(file("src/main/kotlin/p/A.kt", FileKind.SOURCE, listOf("p.A"))))
     }
@@ -270,6 +304,13 @@ class FallbackRulesTest {
     @Test
     fun `without data narrowing a data file in a source tree is unknown`() {
         assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(TaskReach.NONE, file("m/src/test/data/x.json", FileKind.OTHER))?.rule)
+    }
+
+    @Test
+    fun `a data file the narrowed rule lets pass still fires unknown-file-type for the result cache`() {
+        val data = file("m/src/test/data/x.json", FileKind.OTHER)
+        assertNull(verdictOf(narrowing, data))
+        assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(data)))
     }
 
     @Test

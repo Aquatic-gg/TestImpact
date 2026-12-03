@@ -57,6 +57,36 @@ public abstract class TestImpactExtension {
     public abstract val incremental: Property<Boolean>
 
     /**
+     * Whether a test class that passed in earlier builds of the same repository, with the same code below it, the
+     * same libraries and the same run settings, is left out of a run. A class is reused only after it passed in three
+     * builds that ran it, never when it failed in the last 14 days, and never when its code reaches reflection or
+     * something outside its inputs: the clock, an unseeded random source, the network or a container runtime. A
+     * duration measurement (`System.nanoTime`), a seeded random source and `java.net.URI` do not count, except in the
+     * classes of the task's own test sources, which are strict about everything; [resultCacheTrust] vouches for more.
+     * A build that selects no class ran nothing and adds to no count; counts grow in full runs caused by build logic,
+     * dependency, toolchain or wide changes and in selected runs that keep running a class. Entries live in the
+     * Gradle user home and are shared by all worktrees of the repository. Only applies in mode `auto`. Defaults to
+     * `false`. The Gradle property `-PtestImpact.resultCache=true` and the environment variable
+     * `TEST_IMPACT_RESULT_CACHE` take precedence over this value; an invalid value there fails the build with a
+     * message naming where it came from.
+     */
+    public abstract val resultCache: Property<Boolean>
+
+    /**
+     * What you vouch for in the result cache, so that classes whose code reads the clock or a random source outside
+     * the test sources can still be reused. Each entry is `clock` or `random` (every class outside the test sources
+     * may read it) or a class name pattern with the syntax of [alwaysRun] (the class and its nested classes, whatever
+     * it reads except reflection). The groups `duration`, `network` and `container` cannot be named; name the
+     * classes instead. A class of the task's own test sources is never vouched for. A wrong vouch can leave a stale
+     * green in place for up to 14 days, so name only what feeds no assertion; `testImpactReport` lists the classes
+     * that block reuse. Trust is not part of any key: removing an entry makes the class run again, adding one makes it
+     * wait for its three builds. The Gradle property `-PtestImpact.resultCacheTrust=a,b` and the environment variable
+     * `TEST_IMPACT_RESULT_CACHE_TRUST` (comma separated) replace this value; at most 1000 entries of at most 512
+     * characters, and an invalid entry fails the build naming where it came from. Empty by default.
+     */
+    public abstract val resultCacheTrust: SetProperty<String>
+
+    /**
      * Whether a Test task starts its classes in the order of the last run's durations: the classes that were red
      * first, then the fastest to the slowest, classes without history last. The plugin records the durations of every
      * run; this setting only decides whether they are used. It adds a small JUnit Jupiter class orderer to the test

@@ -5,7 +5,6 @@ import gg.aquatic.testimpact.graph.ClassGraphScanner
 import gg.aquatic.testimpact.graph.ClassFacts
 import gg.aquatic.testimpact.graph.ClassProblem
 import gg.aquatic.testimpact.graph.DependencyGraph
-import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.graph.UnreadableClass
 import gg.aquatic.testimpact.seed.SeedGraph
 import gg.aquatic.testimpact.seed.SeedInputs
@@ -15,6 +14,7 @@ import gg.aquatic.testimpact.seed.SeedScanner
 import gg.aquatic.testimpact.seed.internal.PackageNames
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import gg.aquatic.testimpact.select.internal.EngineCatalog
+import gg.aquatic.testimpact.select.internal.GlobalClasses
 import gg.aquatic.testimpact.select.internal.ReachResult
 import gg.aquatic.testimpact.select.internal.ReverseReach
 import gg.aquatic.testimpact.select.internal.TestCandidates
@@ -352,27 +352,12 @@ internal object TestSelector {
         unreadableNames: List<String>,
     ): ReachPath? {
         val possible = if (input.engines.any(EngineCatalog::isKotestEngine)) unreadableNames else emptyList()
-        val kotest = kotestConfigClasses(graph) + possible + graph.classes.filter { name ->
-            graph.facts(name)?.references?.any(EngineCatalog::isKotestGlobalReference) == true
-        }
-        for (name in (input.globalClasses + kotest).sorted()) {
+        for (name in (GlobalClasses.of(input, graph) + possible).sorted()) {
             for (member in listOf(name) + graph.ownedBy(name)) {
                 for (reach in reaches) reach.pathToClass(member)?.let { return it }
             }
         }
         return null
-    }
-
-    /** Scanned classes with a supertype chain, however long, to a Kotest project or package configuration. */
-    private fun kotestConfigClasses(graph: DependencyGraph): Set<String> {
-        val found = HashSet<String>()
-        val pending = ArrayDeque<String>(EngineCatalog.kotestGlobalSupertypes)
-        while (pending.isNotEmpty()) {
-            for (edge in graph.explicitDependentsOf(pending.removeLast())) {
-                if (edge.kind == EdgeKind.SUPERTYPE && found.add(edge.from)) pending.add(edge.from)
-            }
-        }
-        return found
     }
 
     private fun describe(problems: List<ClassProblem>): String {

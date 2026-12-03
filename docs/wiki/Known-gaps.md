@@ -39,6 +39,27 @@ A changed resource selects the classes that name it. A class names a resource by
 
 When the reading is unknown or doubtful, the task runs in full with `resource-change`; this is the safe side.
 
+## Result cache
+
+What the [result cache](Result-cache.md) cannot see, so a class can be left out although it would fail:
+
+- The environment variables a test reads from the shell. Only the entries the build script adds to the task are part of the key; the ones the task inherits differ between shells and would stop any sharing. A test that reads such a variable should set it in the build, or be listed in `alwaysRun`.
+- Test order pollution: a class is judged alone, so a class that passes only after another one set shared state (a static field, a file in the temp directory, a database) can be left out although a full run would fail it.
+- A clock, random source or network call inside a library. Only the call sites of project classes are looked at, so a library that reads the clock internally stays invisible.
+- A random source passed as a value (`list.random()`, `shuffled(Random)`) is not seen, because only the call that builds or fetches a source (`Random.Default`, `new Random()`) is looked at. A fixed-seed source is not counted, and neither is one whose seed comes from a place the scan does not follow.
+- A class vouched for with `resultCacheTrust` stays reused while its key does not move, even if it reads the clock and then decides a result.
+- A duration read outside the test roots is ignored: production code that branches on `System.nanoTime` can change a result without moving any key.
+- Files and services outside the build that a test reads, as for any selection.
+- Documentation and repository metadata (`*.md`, `*.adoc`, `*.rst`, a top-level `docs/`, `.github/`, `.idea/`, `LICENSE`, `NOTICE`, `CODEOWNERS`, `.gitignore`, `.gitattributes`) are exempt from the rule that refuses the cache for a change outside the source trees. A test that reads such a file (a hygiene test that reads `README.md`, say) can stay left out after a change to that file. List such a test in `alwaysRun`.
+- An absolute path in a JVM argument, a system property or the working directory (outside the project) is part of the key, so two checkouts in different directories do not share entries for such a task.
+
+What keeps the cache from reusing classes it could reuse. On a Kotlin project with 49 test tasks and 1359 test classes, a model of the cache estimated 13 classes with a key while reads behind folded constants still refused, and about 398 (29 %) once they no longer did. Most of the rest are held by:
+
+- Reflection by name or service loading (`Class.forName`, `ClassLoader.loadClass`, `ServiceLoader`) refuses every class above it, and it cannot be trusted. A data source that loads its JDBC driver by name held 196 test classes, a driver class 67, and a server adapter that looks up a version-specific class 39.
+- A helper inside the test roots that reads the clock or a random source refuses every test that uses it, because trust never reaches the test roots. Four such fixtures held 41, 29, 29 and 17 test classes.
+- Taint is counted per class, not per method. An interface whose companion calls `Class.forName` in one function taints every class that mentions the interface type, even when none of them calls that function.
+- With `order` or `autoForks` on, the orderer jar the plugin puts on the test classpath counts as a library in the keys, so switching either setting makes every class wait for three builds again.
+
 ## Known gaps in run order
 
 - Ordering works for JUnit Jupiter 5.8 or newer only. JUnit 4, TestNG and older Jupiter keep their order, and durations are recorded for the engines that report classes.

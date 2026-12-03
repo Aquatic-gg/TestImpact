@@ -104,6 +104,22 @@ class FixtureRecallTest {
     }
 
     @Test
+    fun `a folded constant is only a constant edge and a static field set at runtime is a reference`() {
+        fun kind(from: String, to: String) =
+            graph.dependencies(FixtureClasses.name(from)).singleOrNull { it.to == FixtureClasses.name(to) }?.kind
+
+        assertEquals(CONSTANT, kind("constants.KObjUser", "constants.KObj"))
+        assertEquals(CONSTANT, kind("constants.CompanionUser", "constants.WithCompanion"))
+        assertEquals(REFERENCE, kind("constants.JvmFieldUser", "constants.WithStaticFields"))
+        assertEquals(REFERENCE, kind("constants.CompanionValUser", "constants.WithStaticFields\$Companion"))
+        for (holder in listOf("constants.WithStaticFields", "constants.WithStaticFields\$Companion")) {
+            val facts = graph.facts(FixtureClasses.name(holder))
+            assertEquals(emptyList(), facts?.constantFields, "$holder must have no folded constant")
+            assertNull(facts?.constantScope, holder)
+        }
+    }
+
+    @Test
     fun `inlined classes are listed from the source map even when a plain reference exists`() {
         fun inlineSources(name: String) = graph.facts(FixtureClasses.name(name))?.inlineSources.orEmpty()
 

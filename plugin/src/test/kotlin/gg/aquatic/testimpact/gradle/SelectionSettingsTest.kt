@@ -39,6 +39,16 @@ class SelectionSettingsTest {
     }
 
     @Test
+    fun `resultCache defaults to off, is carried and stays out of the fingerprint`() {
+        assertFalse(settings().resultCache)
+        assertTrue(SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), resultCache = true).resultCache)
+        assertEquals(
+            settings().settingsFingerprint(),
+            SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), resultCache = true).settingsFingerprint(),
+        )
+    }
+
+    @Test
     fun `the fingerprint ignores order, the base ref and incremental but not the rules`() {
         val base = settings(packages = listOf("a.b", "c.d"), alwaysRun = listOf("*A", "*B")).settingsFingerprint()
 

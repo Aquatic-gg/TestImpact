@@ -33,6 +33,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
+import org.gradle.util.GradleVersion
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -65,6 +66,7 @@ internal class SelectionRun private constructor(
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
     val snapshotFile: File,
     private val stateFile: File,
+    private val gradleUserHome: File,
 ) {
 
     val taskPath: String get() = capture.taskPath
@@ -77,7 +79,9 @@ internal class SelectionRun private constructor(
      * [SelectionOutcome.failure]. Errors are not caught.
      *
      * @param userTests whether the build restricts the run with `--tests`.
-     * @param filterFingerprint the [FilterFingerprint] of the Test task; only an `incremental` run looks at it.
+     * @param filterFingerprint the [FilterFingerprint] of the Test task; only an `incremental` or a `resultCache` run
+     * looks at it.
+     * @param resultCache how the Test task runs its tests; null leaves the result cache out even when the setting is on.
      */
     fun run(
         settings: SelectionSettings,
@@ -86,11 +90,12 @@ internal class SelectionRun private constructor(
         classGraph: ClassGraphService,
         inputs: SelectionInputsService,
         filterFingerprint: String = "",
+        resultCache: ResultCacheRequest? = null,
     ): SelectionOutcome {
         val started = System.nanoTime()
         return try {
             SelectionDecision.shortCircuit(taskPath, mode, userTests, millisSince(started))?.let { SelectionOutcome(it) }
-                ?: analyse(settings, mode, classGraph, inputs, filterFingerprint, started)
+                ?: analyse(settings, mode, classGraph, inputs, filterFingerprint, resultCache, started)
         } catch (e: Exception) {
             val detail = TaskSelection.cap("${e.javaClass.name}: ${e.message}")
             SelectionOutcome(SelectionDecision.pluginError(taskPath, mode, detail, millisSince(started)), failure = e)
@@ -103,11 +108,21 @@ internal class SelectionRun private constructor(
         classGraph: ClassGraphService,
         inputs: SelectionInputsService,
         filterFingerprint: String,
+        request: ResultCacheRequest?,
         started: Long,
     ): SelectionOutcome {
         val resolved = capture.resolveWithPath()
         val input = resolved.input
         val resources = resourceRoots.files.map(File::toPath)
+        val reuse = { outcome: SelectionOutcome ->
+            if (request == null || !settings.resultCache || mode != TestImpactMode.AUTO) {
+                outcome
+            } else {
+                withResultCache(
+                    outcome, settings, mode, request, filterFingerprint, resolved, resources, classGraph, inputs, started,
+                )
+            }
+        }
         val settingsRoot = settingsDir.toPath()
         val onPath = resolved.onPath
         val detection = inputs.changes(
@@ -132,12 +147,14 @@ internal class SelectionRun private constructor(
         val reach = reachOf(settings, inputs)
         FallbackRules.beforeSelection(detection, fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
-            return SelectionOutcome(
-                decision,
-                detection,
-                detectionMillis = detectionMillis,
-                changeRule = verdict.rule.takeIf { verdict.changeWide },
-                candidate = candidate,
+            return reuse(
+                SelectionOutcome(
+                    decision,
+                    detection,
+                    detectionMillis = detectionMillis,
+                    changeRule = verdict.rule.takeIf { verdict.changeWide },
+                    candidate = candidate,
+                ),
             )
         }
         val seeds = Seeds.from(detection)
@@ -156,7 +173,7 @@ internal class SelectionRun private constructor(
         }
         val decision = decide(selection)
         if (candidate == null) {
-            return SelectionOutcome(decision, detection, seeds, selection, detectionMillis)
+            return reuse(SelectionOutcome(decision, detection, seeds, selection, detectionMillis))
         }
         val narrowed = IncrementalNarrowing.narrow(
             selection,
@@ -171,15 +188,64 @@ internal class SelectionRun private constructor(
             },
             decide,
         )
-        return SelectionOutcome(
-            narrowed.decision.copy(analysisMillis = millisSince(started)),
-            detection,
-            narrowed.seeds ?: seeds,
-            narrowed.selection ?: selection,
-            detectionMillis,
-            incremental = narrowed.outcome,
-            candidate = candidate,
+        return reuse(
+            SelectionOutcome(
+                narrowed.decision.copy(analysisMillis = millisSince(started)),
+                detection,
+                narrowed.seeds ?: seeds,
+                narrowed.selection ?: selection,
+                detectionMillis,
+                incremental = narrowed.outcome,
+                candidate = candidate,
+            ),
         )
+    }
+
+    /**
+     * Leaves the classes the result cache can vouch for out of the decision. A refusal or a failure of the lookup
+     * keeps the decision as it was; the outcome says which.
+     */
+    private fun withResultCache(
+        outcome: SelectionOutcome,
+        settings: SelectionSettings,
+        mode: TestImpactMode,
+        request: ResultCacheRequest,
+        filterFingerprint: String,
+        resolved: TestTaskCapture.Resolved,
+        resources: List<Path>,
+        classGraph: ClassGraphService,
+        inputs: SelectionInputsService,
+        started: Long,
+    ): SelectionOutcome {
+        val result = try {
+            val store = inputs.resultStore(gradleUserHome.toPath(), projectDir.toPath())
+                ?: return outcome.copy(resultCache = ResultCacheOutcome(0, "the repository has no stable identity"))
+            val fired = outcome.detection?.let(FallbackRules::firedBy).orEmpty()
+            ResultCacheLookup.apply(outcome.decision, mode, RedStateFile.read(stateFile.toPath()), store, fired) {
+                ResultCacheKeys.of(
+                    resolved.input,
+                    resolved.onPath,
+                    resources,
+                    settings.rules,
+                    request,
+                    fallback.currentToolchain().orEmpty(),
+                    filterFingerprint,
+                    classGraph::graph,
+                    inputs::seeds,
+                    inputs.libraryDigests,
+                    GradleVersion.current().version,
+                )
+            }
+        } catch (e: Exception) {
+            val detail = TaskSelection.cap("the lookup failed: ${e.javaClass.name}: ${e.message}")
+            return outcome.copy(resultCache = ResultCacheOutcome(0, detail))
+        }
+        val decision = if (result.decision === outcome.decision) {
+            outcome.decision
+        } else {
+            result.decision.copy(analysisMillis = millisSince(started))
+        }
+        return outcome.copy(decision = decision, resultCache = result.outcome, resultKeys = result.keys)
     }
 
     private fun candidate(
@@ -267,9 +333,11 @@ internal class SelectionRun private constructor(
             alwaysRun: Collection<String>,
             incremental: Boolean = false,
             broadRules: Collection<String> = emptyList(),
+            resultCache: Boolean = false,
         ): SelectionSettings = try {
             SelectionSettings.of(
                 baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun, incremental, broadRules,
+                resultCache,
             )
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
@@ -293,6 +361,7 @@ internal class SelectionRun private constructor(
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),
                 EscalationWiring.stateFile(project, test.name).get().asFile,
+                project.gradle.gradleUserHomeDir,
             )
         }
 
