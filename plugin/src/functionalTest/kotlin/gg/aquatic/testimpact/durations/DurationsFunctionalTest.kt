@@ -14,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A slow, a fast and a red class on a temporary repository: the durations are recorded, ordered by and reported. */
@@ -29,7 +30,12 @@ class DurationsFunctionalTest {
 
     private val durations: Path get() = projectDir.resolve("build/testimpact/durations/test.txt")
 
-    private fun fixture(red: Boolean = true, extra: String = "") {
+    private val orderer: Path get() = projectDir.resolve("build/testimpact/orderer")
+
+    private val jarTask = ":testImpactOrdererJar"
+
+    /** [redFails] false keeps the class `RedTest` but lets it pass, for a history that calls it red on a green build. */
+    private fun fixture(red: Boolean = true, extra: String = "", redFails: Boolean = true) {
         ImpactFixture.singleModule(
             projectDir,
             extra = extra,
@@ -57,8 +63,21 @@ class DurationsFunctionalTest {
         )
         testClass("SlowTest", "Thread.sleep(600);")
         testClass("FastTest", "")
-        if (red) testClass("RedTest", "org.junit.jupiter.api.Assertions.fail(\"red\");")
+        if (red) testClass("RedTest", if (redFails) "org.junit.jupiter.api.Assertions.fail(\"red\");" else "")
         GitFixture.init(projectDir)
+    }
+
+    /** A history in which `RedTest` was red and slower than `FastTest`, so the order on is Red, Fast, Slow. */
+    private fun history() {
+        Files.createDirectories(durations.parent)
+        Files.writeString(
+            durations,
+            "testimpact-durations 1\nrun=1\napp.FastTest\t5\tgreen\t1\napp.RedTest\t50\tred\t1\napp.SlowTest\t600\tgreen\t1\n",
+        )
+    }
+
+    private fun deleteOrderer() {
+        Files.walk(orderer).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
     }
 
     private fun testClass(name: String, body: String) = ImpactFixture.file(
@@ -145,12 +164,12 @@ class DurationsFunctionalTest {
         runner("-PtestImpact=full", "test").buildAndFail()
         val args = arrayOf("-PtestImpact=full", "-PtestImpact.order=true", "test")
         again(*args)
-        val orderer = projectDir.resolve("build/testimpact/orderer")
-        Files.walk(orderer).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
+        deleteOrderer()
 
         val second = again(*args)
 
         assertContains(second.output, "Reusing configuration cache")
+        assertEquals(TaskOutcome.SUCCESS, second.task(jarTask)?.outcome, second.output)
         assertEquals(listOf("RedTest", "FastTest", "SlowTest"), order())
         assertTrue(Files.list(orderer).use { files -> files.anyMatch { it.fileName.toString().startsWith("testimpact-orderer-") } })
 
@@ -167,11 +186,33 @@ class DurationsFunctionalTest {
         again("-PtestImpact=full", "-PtestImpact.order=true", "test")
         val on = order()
         Files.delete(durations)
-        again("-PtestImpact=full", "test")
+        val result = again("-PtestImpact=full", "test")
         val off = order()
 
         assertEquals(off, on)
         assertEquals(3, on.size)
+        assertNull(result.task(jarTask), "no orderer jar task with order off")
+    }
+
+    @Test
+    fun `with history and order on the second of two identical runs after clean is up to date`() {
+        fixture(redFails = false)
+        runner("clean").build()
+        history()
+        val args = arrayOf("-PtestImpact=full", "-PtestImpact.order=true", "test")
+
+        val first = runner(*args).build()
+
+        assertEquals(TaskOutcome.SUCCESS, first.task(":test")?.outcome, first.output)
+        assertEquals(listOf("RedTest", "FastTest", "SlowTest"), order())
+        Files.delete(log)
+
+        val second = runner(*args).build()
+
+        assertContains(second.output, "Reusing configuration cache")
+        assertEquals(TaskOutcome.UP_TO_DATE, second.task(jarTask)?.outcome, second.output)
+        assertEquals(TaskOutcome.UP_TO_DATE, second.task(":test")?.outcome, second.output)
+        assertFalse(Files.exists(log))
     }
 
     @Test
@@ -199,13 +240,31 @@ class DurationsFunctionalTest {
     }
 
     @Test
-    fun `a cached run with the order on is taken from the cache`() {
-        fixture(red = false)
-        runner("-PtestImpact=full", "-PtestImpact.order=true", "--build-cache", "test").build()
+    fun `an ordered run is taken from the cache whether or not the jar was on disk before`() {
+        fixture(redFails = false)
+        history()
+        val args = arrayOf("-PtestImpact=full", "-PtestImpact.order=true", "--build-cache", "test")
+        assertFalse(Files.exists(orderer))
 
-        val second = runner("cleanTest", "-PtestImpact=full", "-PtestImpact.order=true", "--build-cache", "test").build()
+        runner(*args).build()
 
-        assertEquals(TaskOutcome.FROM_CACHE, second.task(":test")?.outcome, second.output)
+        assertEquals(listOf("RedTest", "FastTest", "SlowTest"), order())
+
+        val present = runner("cleanTest", *args).build()
+
+        assertEquals(TaskOutcome.UP_TO_DATE, present.task(jarTask)?.outcome, present.output)
+        assertEquals(TaskOutcome.FROM_CACHE, present.task(":test")?.outcome, present.output)
+
+        deleteOrderer()
+        val missing = runner("cleanTest", *args).build()
+
+        assertEquals(TaskOutcome.SUCCESS, missing.task(jarTask)?.outcome, missing.output)
+        assertEquals(TaskOutcome.FROM_CACHE, missing.task(":test")?.outcome, missing.output)
+
+        runner("clean").build()
+        val cleaned = runner(*args).build()
+
+        assertEquals(TaskOutcome.FROM_CACHE, cleaned.task(":test")?.outcome, cleaned.output)
     }
 
     @Test

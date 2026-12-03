@@ -1,7 +1,7 @@
 package gg.aquatic.testimpact.gradle.internal
 
 import gg.aquatic.testimpact.durations.OrderClasses
-import gg.aquatic.testimpact.durations.OrdererJar
+import gg.aquatic.testimpact.durations.OrdererJarTask
 import gg.aquatic.testimpact.durations.RecordDurations
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.fallback.CachedRunRecorder
@@ -21,6 +21,7 @@ import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
+import java.io.IOException
 
 /**
  * Connects every Test task of a project to its selection task. Runs once after the project is evaluated: that is when
@@ -47,10 +48,10 @@ internal object TestTaskWiring {
         if (mode == TestImpactMode.OFF) return
         val userTests = userTests(project)
         val incremental = incremental(project, extension) && mode == TestImpactMode.AUTO
-        val order = order(project, extension)
+        val ordererJar = if (order(project, extension)) ordererJar(project) else null
         for (name in project.tasks.withType(Test::class.java).names.toList()) {
             try {
-                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental, order)
+                wireTask(project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental, ordererJar)
             } catch (e: Exception) {
                 project.logger.warn(
                     "TestImpact: could not wire task '{}' in {}, it runs as without the plugin ({}: {})",
@@ -58,6 +59,14 @@ internal object TestTaskWiring {
                 )
             }
         }
+    }
+
+    /** The orderer jar of [project] and the task writing it; null, with a warning, when the plugin lacks the jar. */
+    private fun ordererJar(project: Project): Provider<RegularFile>? = try {
+        OrdererJarTask.register(project).flatMap { it.jar }
+    } catch (e: IOException) {
+        project.logger.warn("TestImpact: the classes of {} run unordered ({})", project.path, e.message)
+        null
     }
 
     private fun wireTask(
@@ -70,7 +79,7 @@ internal object TestTaskWiring {
         mode: TestImpactMode,
         userTests: Boolean,
         incremental: Boolean,
-        order: Boolean,
+        ordererJar: Provider<RegularFile>?,
     ) {
         val testTask = project.tasks.named(name, Test::class.java)
         val select = project.tasks.register(
@@ -132,14 +141,12 @@ internal object TestTaskWiring {
             )
             val durations = durationsFile(project, name)
             test.doFirst(RecordDurations(durations, selectionInputs, path))
-            if (order) {
+            if (ordererJar != null) {
                 val orderFile = project.layout.buildDirectory.file("testimpact/order/${FallbackCapture.fileName(name)}.txt")
-                val jarDirectory = project.layout.buildDirectory.dir("testimpact/orderer")
-                // Gradle fingerprints the classpath once and does not read it again, so the jar has to be on it already;
-                // the file itself is written by OrderClasses. Its content is the same on every machine, so the cache key
-                // differs from a build without `order` only.
-                test.classpath += project.files(jarDirectory.map { OrdererJar.entries(it.asFile.toPath()) })
-                test.doFirst(OrderClasses(durations, orderFile, jarDirectory, selectionInputs))
+                // Gradle fingerprints the classpath once and does not read it again, so the jar is on it from the start;
+                // the provider carries the task that writes it, which therefore runs before the fingerprint.
+                test.classpath += project.files(ordererJar)
+                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs))
             }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)
