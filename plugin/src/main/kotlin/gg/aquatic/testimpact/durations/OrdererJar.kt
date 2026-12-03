@@ -17,15 +17,14 @@ internal object OrdererJar {
     private const val NAME_DIGITS = 8
     private const val NAME_PREFIX = "testimpact-orderer-"
 
-    /** Whether [file] is a copy of the jar written by [extract]. */
-    fun isOrdererJar(file: File): Boolean = file.name.startsWith(NAME_PREFIX) && file.extension == "jar"
-
     /**
-     * The jar as a classpath entry: extracted when the classpath is read, an empty list when that fails so that the
-     * build is not stopped by it ([OrderClasses] then runs the task unordered).
+     * The jar as a classpath entry. Only the name is worked out, the file is not touched, so the entry does not depend
+     * on a file check that the configuration cache would have to remember and the file may be missing (after `clean`)
+     * when the cache entry is reused; [OrderClasses] writes it before the tests start. An empty list when the resource
+     * is missing, so that the build is not stopped by it ([OrderClasses] then runs the task unordered).
      */
     fun entries(directory: Path): List<File> = try {
-        listOf(extract(directory).toFile())
+        listOf(target(directory, resource()).toFile())
     } catch (_: IOException) {
         emptyList()
     }
@@ -35,15 +34,21 @@ internal object OrdererJar {
      * @throws IOException when the resource is missing or the copy cannot be written
      */
     fun extract(directory: Path): Path {
-        val bytes = OrdererJar::class.java.classLoader.getResourceAsStream(RESOURCE)?.use { it.readBytes() }
-            ?: throw IOException("the orderer jar is missing from the plugin")
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        val hash = digest.joinToString("") { "%02x".format(it) }
-        val target = directory.resolve("$NAME_PREFIX${hash.take(NAME_DIGITS)}.jar")
+        val bytes = resource()
+        val target = target(directory, bytes)
         if (Files.isRegularFile(target) && Files.size(target) == bytes.size.toLong() && Files.readAllBytes(target).contentEquals(bytes)) {
             return target
         }
         AtomicFile.write(target, bytes)
         return target
+    }
+
+    private fun resource(): ByteArray = OrdererJar::class.java.classLoader.getResourceAsStream(RESOURCE)?.use { it.readBytes() }
+        ?: throw IOException("the orderer jar is missing from the plugin")
+
+    private fun target(directory: Path, bytes: ByteArray): Path {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val hash = digest.joinToString("") { "%02x".format(it) }
+        return directory.resolve("$NAME_PREFIX${hash.take(NAME_DIGITS)}.jar")
     }
 }

@@ -140,6 +140,27 @@ class DurationsFunctionalTest {
     }
 
     @Test
+    fun `a reused configuration cache entry writes the jar again after the build directory was cleaned`() {
+        fixture()
+        runner("-PtestImpact=full", "test").buildAndFail()
+        val args = arrayOf("-PtestImpact=full", "-PtestImpact.order=true", "test")
+        again(*args)
+        val orderer = projectDir.resolve("build/testimpact/orderer")
+        Files.walk(orderer).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
+
+        val second = again(*args)
+
+        assertContains(second.output, "Reusing configuration cache")
+        assertEquals(listOf("RedTest", "FastTest", "SlowTest"), order())
+        assertTrue(Files.list(orderer).use { files -> files.anyMatch { it.fileName.toString().startsWith("testimpact-orderer-") } })
+
+        val third = again(*args)
+
+        assertContains(third.output, "Reusing configuration cache")
+        assertEquals(listOf("RedTest", "FastTest", "SlowTest"), order())
+    }
+
+    @Test
     fun `without history the order is the one of the setting off`() {
         fixture()
 
