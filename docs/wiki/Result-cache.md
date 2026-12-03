@@ -9,7 +9,7 @@ The setting is off by default and the first of these that is set wins, like the 
 3. `testImpact { resultCache = true }`
 4. `false`
 
-The value is trimmed and not case-sensitive; an empty value counts as not set, any other value fails the build with a message naming where it came from. It takes effect in mode `auto` only. A run with `--tests` neither reads nor writes the cache. With the setting off, the selection file, the report and the console line are the ones of a build without the feature.
+The value is trimmed and not case-sensitive; an empty value counts as not set, any other value fails the build with a message naming where it came from. It takes effect in mode `auto` only. A run with `--tests` neither reads the cache nor stores green entries, but a class that fails in it still gets a red mark, like in any other run. With the setting off, the selection file, the report and the console line are the ones of a build without the feature.
 
 ## What counts as the same inputs
 
@@ -19,17 +19,18 @@ A green result is stored under a key of 64 hex characters. The key is a digest o
 - one digest of every non-class file (resources) on the scanned roots, so a changed resource moves every key of the task;
 - the digest of every library on the runtime classpath, in classpath order (the content, not the path or the version label);
 - the JVM arguments, the working directory (relative to the project when it lies inside it), the test filter (includes, excludes, tags, engines, system properties) and the environment entries the build script added to the task (an entry the build only inherits from the shell is left out);
-- the Java launcher, the operating system and its architecture, the task path and the plugin version.
+- the classes that act on every test of the task (extensions and listeners registered as services, Kotest project configuration and `@AutoScan` classes) with everything they reach, so a change in one of them moves every key of the task;
+- the Java launcher, the Gradle version, the operating system and its architecture, the task path and the plugin version. A task whose Java launcher is unknown has no keys.
 
 A class is left out of the run only when the entry for its key was recorded by at least 3 distinct builds. One build counts once, however many tasks record it or how often the task runs inside it.
 
 ## What is never reused
 
-- A class whose closure calls the clock (`System.currentTimeMillis`, `java.time` `now`, `Clock`), a random source (`Random`, `ThreadLocalRandom`, `Math.random`, `UUID.randomUUID`), the network (`java.net`, sockets, common HTTP clients) or a container runtime (Testcontainers) is never stored and never left out. The report counts such classes as `nondeterministic`.
+- A class whose closure calls the clock (`System.currentTimeMillis`, `java.time` `now`, `Clock`, `kotlin.time.Clock.System`, `Calendar.getInstance`, `new Date()`), a random source (`Random`, `ThreadLocalRandom`, `Math.random`, `UUID.randomUUID`), the network (`java.net`, sockets, common HTTP clients) or a container runtime (Testcontainers, docker-java) is never stored and never left out. The report counts such classes as `nondeterministic`.
 - A class whose closure uses reflection by name or service loading, or lies under a `dynamicPackages` entry (`dynamic`), and a class with no content key (`no_content_key`).
 - A class that failed in any build inside the window, whatever its key: a failed class stays blocked for 14 days.
 - Nothing is stored from a red, partial, timed-out or interrupted run, from a run with `--tests`, from a run with an owed full run (see [Red runs](Modes-and-red-runs.md#red-runs)), or when the selection gate did not let the selection apply. A class with no passed test (every test skipped) is not stored.
-- A task whose analysis is unsure is not looked at. The cache applies to a selection, and to a full run only when the rule is `first-run`, `build-logic`, `wide-change`, `dependency-change` or `toolchain-change`; every other full run, an unreadable class, a task with red memory and any mode but `auto` run as without the setting, and the report names the refusal.
+- A task whose analysis is unsure is not looked at. The cache applies to a selection, and to a full run only when the rule is `first-run`, `build-logic`, `wide-change`, `dependency-change` or `toolchain-change`; every other full run, a change set that triggers any other rule as well (a build script change together with a changed data file outside the source trees, for example; documentation and repository metadata do not count), an unreadable class, a task with red memory and any mode but `auto` run as without the setting, and the report names the refusal.
 
 ## What a run that reused classes does
 

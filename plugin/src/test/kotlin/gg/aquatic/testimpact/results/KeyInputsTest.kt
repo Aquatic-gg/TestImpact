@@ -25,7 +25,12 @@ class KeyInputsTest {
         workingDir: String = "",
         libraries: List<String> = listOf("sha1:aa", "sha1:bb"),
         resources: String = "r1",
-    ) = KeyInputs(pluginVersion, taskPath, toolchain, osName, osArch, filter, jvmArgs, environment, workingDir, libraries, resources)
+        gradleVersion: String = "9.2",
+        globals: String = "g1",
+    ) = KeyInputs(
+        pluginVersion, taskPath, toolchain, osName, osArch, filter, jvmArgs, environment, workingDir, libraries, resources,
+        gradleVersion, globals,
+    )
 
     @Test
     fun `the key is 64 lowercase hex characters and stable`() {
@@ -53,6 +58,8 @@ class KeyInputsTest {
             inputs(libraries = listOf("sha1:aa", "sha1:cc")),
             inputs(libraries = listOf("sha1:bb", "sha1:aa")),
             inputs(resources = "r2"),
+            inputs(gradleVersion = "9.3"),
+            inputs(globals = "g2"),
         )
 
         for ((position, variant) in variants.withIndex()) assertNotEquals(base, variant.keyFor(closure), "variant $position")

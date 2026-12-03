@@ -28,6 +28,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
+import org.gradle.util.GradleVersion
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.Callable
@@ -207,7 +208,8 @@ internal class SelectionRun private constructor(
         val result = try {
             val store = inputs.resultStore(gradleUserHome.toPath(), projectDir.toPath())
                 ?: return outcome.copy(resultCache = ResultCacheOutcome(0, "the repository has no stable identity"))
-            ResultCacheLookup.apply(outcome.decision, mode, RedStateFile.read(stateFile.toPath()), store) {
+            val fired = outcome.detection?.let(FallbackRules::firedBy).orEmpty()
+            ResultCacheLookup.apply(outcome.decision, mode, RedStateFile.read(stateFile.toPath()), store, fired) {
                 ResultCacheKeys.of(
                     resolved.input,
                     resolved.onPath,
@@ -219,6 +221,7 @@ internal class SelectionRun private constructor(
                     classGraph::graph,
                     inputs::seeds,
                     inputs.libraryDigests,
+                    GradleVersion.current().version,
                 )
             }
         } catch (e: Exception) {

@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.cache.ContentKey
 import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.results.ClosureKeys
+import gg.aquatic.testimpact.results.DigestWriter
 import gg.aquatic.testimpact.results.KeyInputs
 import gg.aquatic.testimpact.results.LibraryDigest
 import gg.aquatic.testimpact.results.ResourceDigest
@@ -12,16 +13,19 @@ import gg.aquatic.testimpact.seed.SeedGraph
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.select.TestTaskInput
+import gg.aquatic.testimpact.select.internal.GlobalClasses
 import gg.aquatic.testimpact.select.internal.TestCandidates
 import java.io.File
 import java.nio.file.Path
+import java.util.HexFormat
 
 /** Builds the keys of the test classes of one task for [ResultCacheLookup]. */
 internal object ResultCacheKeys {
 
     /**
      * @param onPath the files the test JVM runs against, in class path order.
-     * @param toolchain the Java toolchain of the task, empty when unknown.
+     * @param toolchain the Java toolchain of the task; empty when unknown, which leaves the task without keys.
+     * @param gradleVersion the running Gradle version.
      * @param graph scans class roots, a seam for the build's shared service.
      * @param seeds scans class roots and resource roots for seed facts.
      */
@@ -36,7 +40,9 @@ internal object ResultCacheKeys {
         graph: (List<Path>) -> ClassGraphResult,
         seeds: (List<Path>, List<Path>) -> SeedResult,
         libraries: LibraryDigest,
+        gradleVersion: String,
     ): ResultCacheLookup.Keys {
+        if (toolchain.isEmpty()) return ResultCacheLookup.Keys.Unavailable("the Java toolchain of the task is unknown")
         val tests = graph(input.testRoots)
         val others = graph(input.otherRoots)
         if (tests !is ClassGraphResult.Known || others !is ClassGraphResult.Known) {
@@ -60,6 +66,8 @@ internal object ResultCacheKeys {
         val readable = (tests.graph.classes.mapNotNull(tests.graph::facts) + others.graph.classes.mapNotNull(others.graph::facts))
         val merged = DependencyGraph.of(readable)
         val closure = ClosureKeys.of(merged, SeedGraph.of(scanned.inputs, rules), contents(tests, others))
+        val globals = globalDigest(input, merged, closure)
+            ?: return ResultCacheLookup.Keys.Unavailable("a class that acts on every test cannot be keyed")
         val inputs = KeyInputs(
             CacheStamp.current.pluginVersion,
             input.taskPath,
@@ -72,6 +80,8 @@ internal object ResultCacheKeys {
             request.workingDir,
             libraryDigests,
             resources,
+            gradleVersion,
+            globals,
         )
         val cacheable = TestCandidates.find(merged, tests.graph.classes).names
         val topLevel = tests.graph.classes.filter { merged.owner(it) == it }.distinct().sorted()
@@ -81,6 +91,22 @@ internal object ResultCacheKeys {
             { name -> closure.key(name)?.let(inputs::keyFor) },
             closure::refusal,
         )
+    }
+
+    /**
+     * One digest of the closure keys of the classes that act on every test, or null when one of them has no key. A
+     * class outside the scanned roots is a library class, covered by the library digest.
+     */
+    private fun globalDigest(input: TestTaskInput, graph: DependencyGraph, closure: ClosureKeys): String? {
+        val writer = DigestWriter()
+        for (name in GlobalClasses.of(input, graph).sorted()) {
+            if (graph.facts(name) == null) continue
+            for (member in listOf(name) + graph.ownedBy(name)) {
+                val key = closure.key(member) ?: return null
+                writer.text(member).bytes(key.toBytes())
+            }
+        }
+        return HexFormat.of().formatHex(writer.finish())
     }
 
     /** A class found in both scans with different content has no key: which one runs depends on the class path order. */

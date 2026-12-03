@@ -26,15 +26,18 @@ internal object NondeterministicApis {
     private val channelSuffixes = listOf("SocketChannel", "DatagramChannel")
     private val networkPrefixes = listOf(
         "java.net.", "javax.net.", "okhttp3.", "io.ktor.client.", "org.apache.http", "org.testcontainers.",
+        "com.github.dockerjava.",
     )
+    private val kotlinClocks = listOf("kotlin.time.Clock", "kotlinx.datetime.Clock")
+    private const val CALENDAR = "java.util.Calendar"
 
-    private const val DATE = "java.util.Date"
+    private val clockConstructors = setOf("java.util.Date", "java.util.GregorianCalendar")
     private const val CONSTRUCTOR = "<init>"
     private const val NO_ARGUMENTS = "()V"
 
-    /** `new Date()` reads the clock; the constructors that take a value do not. */
+    /** `new Date()` and `new GregorianCalendar()` read the clock; the constructors that take a value do not. */
     fun matches(owner: String, name: String, descriptor: String): Boolean =
-        (owner == DATE && name == CONSTRUCTOR && descriptor == NO_ARGUMENTS) || matches(owner, name)
+        (owner in clockConstructors && name == CONSTRUCTOR && descriptor == NO_ARGUMENTS) || matches(owner, name)
 
     fun matches(owner: String, name: String): Boolean = when {
         owner == SYSTEM -> name in systemClock
@@ -45,6 +48,8 @@ internal object NondeterministicApis {
         owner.startsWith(KOTLIN_RANDOM) -> true
         owner.startsWith(KOTLIN_TIME_SOURCE) -> true
         owner == UUID -> name == "randomUUID"
+        owner == CALENDAR -> name == "getInstance"
+        kotlinClocks.any(owner::startsWith) -> name == "now"
         owner.startsWith(NIO_CHANNELS) -> channelSuffixes.any(owner::endsWith)
         else -> networkPrefixes.any(owner::startsWith)
     }

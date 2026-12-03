@@ -45,6 +45,17 @@ class NondeterministicApisTest {
     }
 
     @Test
+    fun `kotlin clocks and calendars read the clock`() {
+        assertTrue(NondeterministicApis.matches("kotlin.time.Clock\$System", "now"))
+        assertTrue(NondeterministicApis.matches("kotlinx.datetime.Clock\$System", "now"))
+        assertTrue(NondeterministicApis.matches("java.util.Calendar", "getInstance"))
+        assertTrue(NondeterministicApis.matches("java.util.GregorianCalendar", "<init>", "()V"))
+        assertFalse(NondeterministicApis.matches("java.util.GregorianCalendar", "<init>", "(III)V"))
+        assertFalse(NondeterministicApis.matches("java.util.Calendar", "getTime"))
+        assertFalse(NondeterministicApis.matches("kotlin.time.Clock", "hashCode"))
+    }
+
+    @Test
     fun `network and container owners are nondeterministic`() {
         assertTrue(NondeterministicApis.matches("java.net.Socket", "connect"))
         assertTrue(NondeterministicApis.matches("java.net.http.HttpClient", "send"))
@@ -55,6 +66,7 @@ class NondeterministicApisTest {
         assertTrue(NondeterministicApis.matches("io.ktor.client.HttpClient", "get"))
         assertTrue(NondeterministicApis.matches("org.apache.http.client.HttpClient", "execute"))
         assertTrue(NondeterministicApis.matches("org.testcontainers.containers.GenericContainer", "start"))
+        assertTrue(NondeterministicApis.matches("com.github.dockerjava.core.DockerClientImpl", "createContainerCmd"))
         assertFalse(NondeterministicApis.matches("java.nio.channels.FileChannel", "open"))
         assertFalse(NondeterministicApis.matches("java.io.File", "exists"))
     }

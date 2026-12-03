@@ -16,6 +16,9 @@ import java.util.TreeMap
  *   when it lies inside it (see [relativeWorkingDir]).
  * - [libraries]: the digests of the runtime classpath libraries, in classpath order.
  * - [resources]: one digest of every non-class file on the scanned roots, see [ResourceDigest].
+ * - [gradleVersion]: the build tool that ran the tests.
+ * - [globals]: one digest of the closure keys of the classes that act on every test (registered extensions and
+ *   listeners, Kotest project configuration), so a change in one of them moves every key.
  */
 internal class KeyInputs(
     val pluginVersion: String,
@@ -29,12 +32,14 @@ internal class KeyInputs(
     val workingDir: String,
     val libraries: List<String>,
     val resources: String,
+    val gradleVersion: String,
+    val globals: String,
 ) {
     private val taskDigest: ByteArray by lazy {
         val writer = DigestWriter().int(FORMAT_VERSION)
             .text(pluginVersion).text(taskPath).text(toolchain).text(osName).text(osArch)
             .text(filterFingerprint).texts(jvmArgs).text(workingDir)
-            .texts(libraries).text(resources)
+            .texts(libraries).text(resources).text(gradleVersion).text(globals)
         val sorted = TreeMap(environment)
         writer.int(sorted.size)
         for ((name, value) in sorted) writer.text(name).text(value)

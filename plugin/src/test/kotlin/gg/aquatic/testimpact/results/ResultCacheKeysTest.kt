@@ -72,21 +72,31 @@ class ResultCacheKeysTest {
         onPath: Set<File> = setOf(library()),
         request: ResultCacheRequest = this.request,
         filter: String = "f",
+        toolchain: String = "17",
+        gradle: String = "9.2",
+        globals: Set<String> = emptySet(),
     ): ResultCacheLookup.Keys {
-        val input = input()
+        val input = input().copy(globalClasses = globals)
         return ResultCacheKeys.of(
             input,
             onPath,
             emptyList(),
             SeedRules.NONE,
             request,
-            "17",
+            toolchain,
             filter,
             { roots -> if (roots == input.testRoots) tests else others },
             { _, _ -> scanned },
             LibraryDigest(),
+            gradle,
         )
     }
+
+    private fun withListener(body: String) = ClassGraphResult.Known(
+        DependencyGraph.of(listOf(facts("m.Main"), facts("m.Listener"))),
+        emptyList(),
+        mapOf("m.Main" to content("m.Main:1"), "m.Listener" to content(body)),
+    )
 
     private fun keyOf(keys: ResultCacheLookup.Keys): String? =
         assertIs<ResultCacheLookup.Keys.Available>(keys).keyOf("t.ATest")
@@ -130,6 +140,54 @@ class ResultCacheKeysTest {
         assertNotEquals(base, keyOf(keys(request = request.copy(jvmArgs = listOf("-Xmx2g")))))
         assertNotEquals(base, keyOf(keys(onPath = setOf(library("changed jar")))))
         assertNotEquals(base, keyOf(keys(tests = known(facts("t.ATest", "m.Main"), version = "2"))))
+    }
+
+    @Test
+    fun `an unknown toolchain makes the task unavailable`() {
+        assertIs<ResultCacheLookup.Keys.Unavailable>(keys(toolchain = ""))
+    }
+
+    @Test
+    fun `the gradle version and the toolchain move the key`() {
+        val base = keyOf(keys())
+
+        assertNotEquals(base, keyOf(keys(gradle = "9.3")))
+        assertNotEquals(base, keyOf(keys(toolchain = "21")))
+    }
+
+    @Test
+    fun `a global extension that no test references still moves every key`() {
+        val globals = setOf("m.Listener")
+        val base = keyOf(keys(others = withListener("one"), globals = globals))
+
+        assertEquals(base, keyOf(keys(others = withListener("one"), globals = globals)))
+        assertNotEquals(base, keyOf(keys(others = withListener("two"), globals = globals)))
+        assertEquals(
+            keyOf(keys(others = withListener("one"))),
+            keyOf(keys(others = withListener("two"))),
+            "without a registration the listener is not part of the key",
+        )
+    }
+
+    @Test
+    fun `kotest project configuration and auto scanned classes move every key without any registration`() {
+        val config = facts("m.Listener").copy(supertypes = listOf("io.kotest.core.config.AbstractProjectConfig"))
+        val scanned = facts("m.Listener", "io.kotest.core.annotation.AutoScan")
+
+        for (listener in listOf(config, scanned)) {
+            fun others(body: String) = ClassGraphResult.Known(
+                DependencyGraph.of(listOf(facts("m.Main"), listener)),
+                emptyList(),
+                mapOf("m.Main" to content("m.Main:1"), "m.Listener" to content(body)),
+            )
+
+            assertNotEquals(keyOf(keys(others = others("one"))), keyOf(keys(others = others("two"))))
+        }
+    }
+
+    @Test
+    fun `a global class that is not scanned is left to the library digest`() {
+        assertNotNull(keyOf(keys(globals = setOf("lib.Listener"))))
     }
 
     @Test
