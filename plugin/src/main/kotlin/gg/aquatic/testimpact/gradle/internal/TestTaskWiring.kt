@@ -221,17 +221,18 @@ internal object TestTaskWiring {
     internal fun resultCacheRequest(project: Project, test: Test): Provider<ResultCacheRequest> {
         val providers = project.providers
         val projectDir = project.projectDir.toPath()
-        return providers.provider { test.environment }
-            .zip(providers.environmentVariablesPrefixedBy("")) { own, inherited ->
-                KeyInputs.addedEnvironment(own.mapValues { it.value.toString() }, inherited)
-            }
-            .map { added ->
-                ResultCacheRequest(
-                    test.allJvmArgs.toList(),
-                    added.toMap(),
-                    KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
-                )
-            }
+        // The Test task is read inside a callable provider, which the configuration cache evaluates when it stores the
+        // report task; a transform that captured the task could not be stored.
+        val own = providers.provider {
+            ResultCacheRequest(
+                test.allJvmArgs.toList(),
+                test.environment.mapValues { it.value.toString() },
+                KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
+            )
+        }
+        return own.zip(providers.environmentVariablesPrefixedBy("")) { request, inherited ->
+            request.copy(environment = KeyInputs.addedEnvironment(request.environment, inherited))
+        }
     }
 
     /**
