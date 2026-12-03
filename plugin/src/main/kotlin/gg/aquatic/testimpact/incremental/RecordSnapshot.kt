@@ -79,11 +79,11 @@ internal class RecordSnapshot(
         val tree = candidate.snapshot
         if (!fullRun.isFull(test)) return "the run did not cover every test class"
         if (tree.entries.isNotEmpty()) return "the tree differs from the merge base"
-        val repoId = service.repoId(candidate.top) ?: return "the project is in no git repository"
+        val key = BaselineKey.of(candidate, settingsDir.toPath(), buildTreePath, service::repoId)
+        val repoId = key.repoId ?: return "the project is in no git repository"
         val head = service.cleanHeadOf(candidate.top) ?: return "the work tree has a change"
         if (head != tree.mergeBase) return "HEAD is not the merge base"
-        val build = BuildIdentity.of(candidate.top, settingsDir.toPath(), buildTreePath)
-        val record = BaselineRecord(repoId, build, tree.mergeBase, tree.copy(writtenAt = now.toString()))
+        val record = BaselineRecord(repoId, key.build, tree.mergeBase, tree.copy(writtenAt = now.toString()))
         return if (BaselineStore.write(baselineDir.toPath(), record, now)) null else "the baseline could not be written"
     }
 

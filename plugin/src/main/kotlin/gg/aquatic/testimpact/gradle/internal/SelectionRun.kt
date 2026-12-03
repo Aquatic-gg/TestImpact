@@ -17,11 +17,11 @@ import gg.aquatic.testimpact.gradle.TaskSelection
 import gg.aquatic.testimpact.incremental.BaselineChoice
 import gg.aquatic.testimpact.incremental.BaselineDecision
 import gg.aquatic.testimpact.incremental.BaselineFile
+import gg.aquatic.testimpact.incremental.BaselineKey
 import gg.aquatic.testimpact.incremental.BaselineRead
 import gg.aquatic.testimpact.incremental.BaselinePrecedence
 import gg.aquatic.testimpact.incremental.BaselineRef
 import gg.aquatic.testimpact.incremental.BaselineStore
-import gg.aquatic.testimpact.incremental.BuildIdentity
 import gg.aquatic.testimpact.incremental.OutputFingerprint
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.incremental.SnapshotCandidates
@@ -215,8 +215,9 @@ internal class SelectionRun private constructor(
         }
         val hasMarker = own.history != null
         if (!BaselinePrecedence.consults(hasMarker, localUsable)) return null
-        val repoId = inputs.repoId(candidate.top)
-        val build = BuildIdentity.of(candidate.top, settingsDir.toPath(), buildTreePath)
+        val key = BaselineKey.of(candidate, settingsDir.toPath(), buildTreePath, inputs::repoId)
+        val repoId = key.repoId
+        val build = key.build
         val commit = tree.mergeBase
         val read = if (repoId == null || !BaselineFile.isCommit(commit)) {
             BaselineRead.Missing

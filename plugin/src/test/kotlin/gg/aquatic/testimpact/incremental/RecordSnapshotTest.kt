@@ -233,10 +233,21 @@ class RecordSnapshotTest {
         assertNull(promote())
         assertNull(action().publish(testTask(), publishedAt))
 
-        assertEquals(repoId, inputs.get().repoId(tree))
-        assertEquals(outer, inputs.get().repoId(settings))
         assertIs<BaselineRead.Found>(published())
         assertIs<BaselineRead.Missing>(BaselineStore.read(baselineDir, outer, build, ":test", mergeBase))
+    }
+
+    @kotlin.test.Test
+    fun `the key of publish and lookup names the repository of the candidate top, not of the settings directory`() {
+        val outer = "b".repeat(64)
+        val candidate = SnapshotCandidate(TreeSnapshot("", "", "", "", "", mergeBase, "", "", "", "", emptyList()), tree)
+        val repoIdOf = { dir: java.nio.file.Path -> if (dir.normalize() == tree.normalize()) repoId else outer }
+
+        val key = BaselineKey.of(candidate, settings, buildTreePath, repoIdOf)
+
+        assertEquals(repoId, key.repoId)
+        assertEquals(build, key.build)
+        assertEquals(outer, repoIdOf(settings))
     }
 
     @kotlin.test.Test
