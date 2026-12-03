@@ -22,12 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The result cache sorts what a class reads into the groups duration, clock, random, network and container. A test class refuses for every group; any other class ignores `System.nanoTime`, and a fixed-seed `Random` or a pure `java.net.URI` no longer counts. The default stays strict for the clock, random, network and container reads outside the test roots.
 - The result cache no longer refuses a class for what a class reads that it reaches only through a folded constant or an erased typealias: no code of the definer runs there. The definer's bytes stay part of the key, so keys recorded before are unchanged. The remaining blockers are listed on [Known gaps](https://github.com/Aquatic-gg/TestImpact/wiki/Known-gaps#result-cache).
-
-### Changed
-
 - The quick phase stops at the first failing test, and the red classes that did not run stay red; a full run stopped by `failFast` likewise keeps the red classes it did not finish. The state file gets the optional key `quick-not-run`, `report.json` the key `redMemory.quickNotRun` (schema version unchanged), and the message names how many classes did not run. `quickFailFast = false` in the `testImpact` block restores the old behaviour. See [Modes and red runs](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#red-runs).
-
-- The recall harness measures the `incremental` narrowing in five snapshot states (fresh, stale, absent, another worktree, another base) next to the git-diff selection, fails on any escape or on a state it did not reach, and reports counts and recall per mode. See [Recall and validation](https://github.com/Aquatic-gg/TestImpact/wiki/Recall-and-validation).
+- The recall harness measures the `incremental` narrowing in five snapshot states (fresh, stale, absent, another worktree, another base) and the `result-cache` mode (a primed cache with key-input mutants for a clocked constant definer, a duration-only class and a class trusted through `resultCacheTrust`) next to the git-diff selection, fails on any escape or on a state it did not reach, and reports counts and recall per mode. See [Recall and validation](https://github.com/Aquatic-gg/TestImpact/wiki/Recall-and-validation).
 
 ## [0.1.0] - 2026-12-02
 
