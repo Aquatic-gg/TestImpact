@@ -95,8 +95,14 @@ class FallbackRulesFunctionalTest {
         FallbackFixture.assertFull(projectDir, build("test"), "wide-change", both)
     }
 
-    private fun modules(broadIn: String? = null) {
+    private fun modules(broadIn: String? = null, platform: Boolean = false) {
         ImpactFixture.multiModule(projectDir)
+        if (platform) {
+            val settings = projectDir.resolve("settings.gradle.kts")
+            Files.writeString(settings, Files.readString(settings).replace("\"e\")", "\"e\", \"p\")"))
+            ImpactFixture.file(projectDir, "p/build.gradle.kts", "plugins {\n    `java-platform`\n}\n")
+            appendTo("c/build.gradle.kts", "\ndependencies { implementation(platform(project(\":p\"))) }\n")
+        }
         if (broadIn != null) {
             val script = projectDir.resolve("$broadIn/build.gradle.kts")
             Files.writeString(script, Files.readString(script) + "\ntestImpact { broadRules.add(\"build-logic\") }\n")
@@ -124,6 +130,19 @@ class FallbackRulesFunctionalTest {
         assertTrue(ran("e", "e.UtilUserTest"), result.output)
         assertFalse(ran("a", "a.CoreTest"), result.output)
         assertFalse(ran("c", "c.CoreUserTest\$Inner"), result.output)
+        assertFalse(ran("k", "k.CallerTest"), result.output)
+    }
+
+    @Test
+    fun `a platform module with no source of its own reaches the module that resolves it`() {
+        modules(platform = true)
+        appendTo("p/build.gradle.kts", "\nval edited = 1\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        assertTrue(ran("c", "c.CoreUserTest\$Inner"), result.output)
+        assertFalse(ran("b", "b.UtilTest"), result.output)
         assertFalse(ran("k", "k.CallerTest"), result.output)
     }
 
