@@ -127,7 +127,7 @@ class BaselinePreparationTest {
     }
 
     @Test
-    fun `the baseline mode accepts one or two changed files and nothing else`() {
+    fun `the baseline mode accepts exactly one changed file and nothing else`() {
         assertNull(BaselineMode.expect(IncrementalLine(State.USED, delta = 1), false))
         assertNotNull(BaselineMode.expect(IncrementalLine(State.USED, delta = 2), false))
         assertNotNull(BaselineMode.expect(IncrementalLine(State.USED, delta = 0), false))
