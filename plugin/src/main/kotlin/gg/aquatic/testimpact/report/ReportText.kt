@@ -115,6 +115,6 @@ internal object ReportText {
 
     private fun abbreviate(commit: String?): String = commit.orEmpty().take(7)
 
-    private fun oneLine(text: String): String = text.map { if (it < ' ' || it == ' ' || it == ' ') ' ' else it }
+    private fun oneLine(text: String): String = text.map { if (it < ' ' || it == '\u2028' || it == '\u2029') ' ' else it }
         .joinToString("")
 }

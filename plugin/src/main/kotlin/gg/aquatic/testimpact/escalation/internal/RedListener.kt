@@ -27,12 +27,12 @@ import java.util.concurrent.atomic.AtomicReference
  * Callbacks may arrive from several threads: the work per event is a set insert, and the file is touched only at the
  * start and the end of the run.
  *
+ * A [RunPhase.QUICK] or [RunPhase.FULL] run that [stops] at its first failure never reports the classes it did not
+ * reach, and Gradle may re-type the suites it cut short as skipped. So a red class leaves the memory only when its own
+ * class suite finished green before the stop; the failures and these green classes together decide what stays red.
+ *
  * @param phase decides what the run covers; asked once, when the run starts.
  * @param testPath the Test task the outcome belongs to, also for a quick run.
- * A [RunPhase.QUICK] run that [stops] at its first failure never reports the classes it did not reach, and Gradle may
- * re-type the suites it cut short as skipped, so what it ended is decided by [failures] alone: a red class leaves the
- * memory only when its own outer suite finished green before the stop.
- *
  * @param service receives the outcome of a [RunPhase.QUICK] run.
  * @param stops whether the task stops at its first failure (`failFast`).
  */
@@ -65,7 +65,7 @@ internal class RedListener(
             if (suite.parent == null) {
                 finish()
             } else if (result.resultType == TestResult.ResultType.SUCCESS) {
-                suite.className?.let { if (it == outerClass(it)) finishedGreen.add(it) }
+                suite.className?.let { if (it == outerClass(it) && suite.name == it) finishedGreen.add(it) }
             }
             return
         }
@@ -90,8 +90,8 @@ internal class RedListener(
         val start = started.get() ?: return
         val (recorded, leftOut) = RedStateFile.fit(failures)
         val unknown = unknownTest.get() || leftOut
-        val stopped = stops && start.phase == RunPhase.QUICK && (recorded.isNotEmpty() || unknown)
-        val next = if (stopped) start.before.quickStopped(recorded, unknown, finishedGreen.toSet())
+        val stopped = stops && start.phase != RunPhase.PARTIAL && (recorded.isNotEmpty() || unknown)
+        val next = if (stopped) start.before.quickStopped(recorded, unknown, finishedGreen.toSet(), start.phase)
         else start.before.finished(start.phase, recorded, unknown)
         try {
             write(next)

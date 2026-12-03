@@ -78,7 +78,7 @@ internal object JsonWriter {
                 char == '\n' -> out.append("\\n")
                 char == '\r' -> out.append("\\r")
                 char == '\t' -> out.append("\\t")
-                char < ' ' || char == ' ' || char == ' ' -> unicode(out, char)
+                char < ' ' || char == '\u2028' || char == '\u2029' -> unicode(out, char)
                 char.isHighSurrogate() && index + 1 < text.length && text[index + 1].isLowSurrogate() -> {
                     out.append(char).append(text[index + 1])
                     index++

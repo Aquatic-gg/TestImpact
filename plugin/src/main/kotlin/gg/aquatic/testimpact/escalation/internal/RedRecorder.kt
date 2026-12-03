@@ -30,7 +30,7 @@ internal class RedRecorder(
             testTask is Test -> ({ RunShape.phaseOf(testTask, baseline) })
             else -> ({ RunPhase.PARTIAL })
         }
-        val stops = phase == RunPhase.QUICK && (testTask as? Test)?.failFast == true
+        val stops = (testTask as? Test)?.failFast == true
         testTask.addTestListener(
             RedListener(state.get().asFile.toPath(), phaseOf, testPath, service.get(), { logger.warn(it) }, stops),
         )

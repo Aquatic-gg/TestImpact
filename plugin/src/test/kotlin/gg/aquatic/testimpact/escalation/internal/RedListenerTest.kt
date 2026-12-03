@@ -28,12 +28,12 @@ class RedListenerTest {
 
     private val warnings = mutableListOf<String>()
 
-    private fun descriptor(className: String?, parent: TestDescriptor?): TestDescriptor =
+    private fun descriptor(className: String?, parent: TestDescriptor?, name: String? = null): TestDescriptor =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(TestDescriptor::class.java)) { _, method, _ ->
             when (method.name) {
                 "getClassName" -> className
                 "getParent" -> parent
-                "getName", "getDisplayName" -> className ?: "root"
+                "getName", "getDisplayName" -> name ?: className ?: "root"
                 "isComposite" -> false
                 "toString" -> "descriptor"
                 else -> null
@@ -289,6 +289,44 @@ class RedListenerTest {
         listener.afterTest(descriptor("app.B", root), failed)
         listener.afterSuite(root, failed)
         assertEquals(setOf("app.A", "app.B"), stateOf().red)
+    }
+
+    @Test
+    fun `a green method container does not clear its class when the class suite ends skipped`() {
+        owe("app.A", "app.B")
+        val service = service()
+        val listener = listener(RunPhase.QUICK, service, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.A", root, name = "param(int)"), passed)
+        listener.afterSuite(descriptor("app.A", root), result(TestResult.ResultType.SKIPPED))
+        listener.afterTest(descriptor("app.B", root), failed)
+        listener.afterSuite(root, failed)
+        assertEquals(setOf("app.A", "app.B"), stateOf().red)
+        assertEquals(1, assertNotNull(service.quickOutcome(":test")).notRun)
+    }
+
+    @Test
+    fun `a stopped full run keeps the unrun red classes red and a full run owed`() {
+        owe("app.A", "app.B", "app.C")
+        val listener = listener(RunPhase.FULL, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.C", root), passed)
+        listener.afterTest(descriptor("app.A", root), failed)
+        listener.afterSuite(root, failed)
+        val state = stateOf()
+        assertEquals(setOf("app.A", "app.B"), state.red)
+        assertTrue(state.fullRunRequired)
+        assertEquals(RunPhase.FULL, state.lastPhase)
+    }
+
+    @Test
+    fun `without stops a red full run replaces the red set`() {
+        owe("app.A", "app.B")
+        val listener = listener(RunPhase.FULL)
+        listener.beforeSuite(root)
+        listener.afterTest(descriptor("app.A", root), failed)
+        listener.afterSuite(root, failed)
+        assertEquals(setOf("app.A"), stateOf().red)
     }
 
     @Test

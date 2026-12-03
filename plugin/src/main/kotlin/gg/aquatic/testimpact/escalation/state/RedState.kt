@@ -19,13 +19,18 @@ internal data class RedState(
     fun started(phase: RunPhase): RedState = copy(lastPhase = phase, lastResult = RunResult.RUNNING, quickNotRun = null)
 
     /**
-     * The state after a quick run that stopped at its first failure. A red class that never finished stays red: only a
+     * The state after a quick or full run that stopped at its first failure. A red class that never finished stays red: only a
      * class in [finishedGreen] leaves the memory, and [quickNotRun] counts the red classes that had no result.
      */
-    fun quickStopped(failures: Set<String>, unknown: Boolean, finishedGreen: Set<String>): RedState {
+    fun quickStopped(
+        failures: Set<String>,
+        unknown: Boolean,
+        finishedGreen: Set<String>,
+        phase: RunPhase = RunPhase.QUICK,
+    ): RedState {
         val (merged, leftOut) = RedStateFile.fit(failures + (red - finishedGreen))
         return RedState(
-            true, sorted(merged), unknownFailure || unknown || leftOut, RunPhase.QUICK, RunResult.RED,
+            true, sorted(merged), unknownFailure || unknown || leftOut, phase, RunResult.RED,
             (merged - failures).size,
         )
     }
