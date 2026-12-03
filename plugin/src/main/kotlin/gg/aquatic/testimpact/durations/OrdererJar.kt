@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.durations
 
 import gg.aquatic.testimpact.gradle.internal.AtomicFile
 import java.io.IOException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -57,6 +58,8 @@ internal object OrdererJar {
             }
         } catch (_: IOException) {
             // best effort: the directory listing is not needed for the jar itself
+        } catch (_: DirectoryIteratorException) {
+            // best effort: a read error while iterating is the unchecked twin of the IOException above
         }
     }
 
