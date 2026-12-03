@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.recall
 
+import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome.State
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -215,5 +216,186 @@ class RecallHarnessTest {
             assertTrue(failure is IllegalArgumentException, "baseline $baseline")
             assertTrue(failure.message.orEmpty().startsWith("The build of the unmodified project"), failure.message)
         }
+    }
+
+    private val snapshotKey = "m/build/testimpact/incremental/test.snapshot"
+
+    /** The fake builds plus snapshots: [line] is what every incremental selecting build prints, [events] the order of the calls. */
+    private inner class IncrementalRuns(
+        private val inner: FakeRuns,
+        private val line: IncrementalLine?,
+        val events: MutableList<String>,
+        private val recorded: Map<String, ByteArray> = mapOf(snapshotKey to "S".toByteArray()),
+        private val failOnIncremental: Int = Int.MAX_VALUE,
+    ) : BuildRuns {
+        val treeAtSelecting = mutableListOf<String>()
+        private var incrementalBuilds = 0
+
+        override fun full(): FullRun = inner.full()
+
+        override fun selecting(): SelectedRun = inner.selecting().also { events += "selecting:git" }
+
+        override fun selecting(incremental: Boolean): SelectedRun {
+            if (!incremental) return selecting()
+            events += "selecting:incremental"
+            treeAtSelecting += Files.readString(temp.resolve(relative))
+            check(++incrementalBuilds < failOnIncremental) { "build crashed" }
+            val selected = inner.selecting()
+            return selected.copy(records = selected.records.mapValues { it.value.copy(incremental = line) })
+        }
+
+        override fun snapshots(): Map<String, ByteArray> = recorded
+
+        override fun restoreSnapshots(snapshots: Map<String, ByteArray>) {
+            events += "restore:${snapshots.size}"
+        }
+    }
+
+    private fun incrementalHarness(runs: BuildRuns, vararg scenarios: IncrementalScenario) = RecallHarness(
+        project(), runs, seed = 4, modes = listOf(GitDiffMode) + scenarios.map(::IncrementalMode),
+    )
+
+    private val used = IncrementalLine(State.USED, delta = 1)
+
+    @Test
+    fun `an incremental mode builds with the flag from the snapshots it prepared on the tree it prepared`() {
+        val events = mutableListOf<String>()
+        val runs = IncrementalRuns(FakeRuns(setOf("ATest")), used, events)
+        val run = incrementalHarness(runs, IncrementalScenario.FRESH).run()
+        val mode = run.perMode.getValue("incremental-fresh")
+        assertEquals(emptyList(), mode.faults)
+        assertEquals(emptyList(), RecallGate.failures(run))
+        assertTrue(mode.measured > 0 && mode.measured == mode.planned)
+        val builds = events.withIndex().filter { it.value == "selecting:incremental" }.map { it.index }
+        assertTrue(builds.all { it > 0 && events[it - 1].startsWith("restore:") })
+        assertEquals(mode.measured, builds.count { events[it - 1] == "restore:1" })
+        assertEquals(1, builds.count { events[it - 1] == "restore:0" })
+        assertTrue(runs.treeAtSelecting.drop(1).all { "// recall-prior A" in it })
+        assertContentEquals(source.toByteArray(), Files.readAllBytes(temp.resolve(relative)))
+        assertEquals("restore:0", events.last())
+    }
+
+    @Test
+    fun `a snapshot state other than the scenario promises is a harness fault that fails the gate`() {
+        val runs = IncrementalRuns(FakeRuns(setOf("ATest")), IncrementalLine(State.IGNORED, reason = "base"), mutableListOf())
+        val run = incrementalHarness(runs, IncrementalScenario.FRESH).run()
+        val mode = run.perMode.getValue("incremental-fresh")
+        assertEquals(mode.measured, mode.faults.count { "harness fault" in it && "m:test" in it })
+        assertTrue(run.mismatches.all { it.startsWith("[incremental-fresh] ") })
+        assertTrue(RecallGate.failures(run).isNotEmpty())
+    }
+
+    @Test
+    fun `a build that prints no incremental line at all is a harness fault`() {
+        val run = incrementalHarness(IncrementalRuns(FakeRuns(setOf("ATest")), null, mutableListOf()), IncrementalScenario.FRESH).run()
+        assertTrue(run.perMode.getValue("incremental-fresh").faults.all { "no task printed an incremental line" in it })
+        assertTrue(RecallGate.failures(run).isNotEmpty())
+    }
+
+    /** Every task of the incremental build ran in full by [rule] and printed [line]. */
+    private fun ranInFull(rule: String?, line: IncrementalLine?): BuildRuns {
+        val base = IncrementalRuns(FakeRuns(setOf("ATest")), line, mutableListOf())
+        return object : BuildRuns by base {
+            override fun selecting(incremental: Boolean): SelectedRun {
+                val selected = base.selecting(incremental)
+                if (!incremental) return selected
+                return selected.copy(records = selected.records.mapValues { it.value.copy(fullRule = rule, incremental = line) })
+            }
+        }
+    }
+
+    @Test
+    fun `a task a change rule ran in full promises no snapshot state, but a mode that never checked one is a fault`() {
+        for (rule in listOf("build-logic", "resource-change")) {
+            for (line in listOf(null, IncrementalLine(State.IGNORED, reason = "left-diff"))) {
+                val run = incrementalHarness(ranInFull(rule, line), IncrementalScenario.FRESH).run()
+                val faults = run.perMode.getValue("incremental-fresh").faults
+                assertEquals(1, faults.size, "$rule $faults")
+                assertTrue("never checked" in faults.single() && "no task printed" !in faults.single(), faults.single())
+                assertTrue(RecallGate.failures(run).isNotEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `one sampled mutant that reached a narrowable task is enough to have checked the state`() {
+        val base = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf())
+        var builds = 0
+        val runs = object : BuildRuns by base {
+            override fun selecting(incremental: Boolean): SelectedRun {
+                val selected = base.selecting(incremental)
+                if (!incremental || builds++ != 1) return selected.copy(records = selected.records.mapValues { it.value.copy(fullRule = "build-logic") })
+                return selected
+            }
+        }
+        val run = incrementalHarness(runs, IncrementalScenario.FRESH).run()
+        assertEquals(emptyList(), run.perMode.getValue("incremental-fresh").faults)
+    }
+
+    @Test
+    fun `a build with no task records at all is a fault that names the missing line`() {
+        val base = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf())
+        val runs = object : BuildRuns by base {
+            override fun selecting(incremental: Boolean): SelectedRun =
+                base.selecting(incremental).copy(records = if (incremental) emptyMap() else base.selecting(false).records)
+        }
+        val faults = incrementalHarness(runs, IncrementalScenario.FRESH).run().perMode.getValue("incremental-fresh").faults
+        assertTrue(faults.isNotEmpty() && faults.any { "no task printed an incremental line" in it }, "$faults")
+    }
+
+    @Test
+    fun `a wide change is still checked against the snapshot state`() {
+        val run = incrementalHarness(ranInFull("wide-change", IncrementalLine(State.IGNORED, reason = "base")), IncrementalScenario.FRESH).run()
+        assertTrue(run.perMode.getValue("incremental-fresh").faults.any { "harness fault" in it })
+    }
+
+    @Test
+    fun `a fresh build with two changed files is a fault where the mutant is in the prior edit file`() {
+        val twice = IncrementalLine(State.USED, delta = 2)
+        val run = incrementalHarness(IncrementalRuns(FakeRuns(setOf("ATest")), twice, mutableListOf()), IncrementalScenario.FRESH).run()
+        val faults = run.perMode.getValue("incremental-fresh").faults
+        assertTrue(faults.isNotEmpty() && faults.all { "expected a snapshot used with 1 changed file" in it }, "$faults")
+    }
+
+    @Test
+    fun `a scenario whose priming left no snapshot measures nothing and fails the gate`() {
+        val runs = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf(), recorded = emptyMap())
+        val run = incrementalHarness(runs, IncrementalScenario.FRESH, IncrementalScenario.ABSENT).run()
+        assertEquals(0, run.perMode.getValue("incremental-fresh").measured)
+        assertTrue(run.perMode.getValue("incremental-fresh").faults.single().contains("left no snapshot"))
+        assertTrue(RecallGate.failures(run).any { it.startsWith("incremental-fresh: harness fault") })
+    }
+
+    @Test
+    fun `the other worktree scenario is a fault where the builds cannot make a second work tree`() {
+        val run = incrementalHarness(IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf()), IncrementalScenario.OTHER_WORKTREE).run()
+        assertTrue(run.perMode.getValue("incremental-other-worktree").faults.single().contains("left no snapshot"))
+    }
+
+    @Test
+    fun `the prior edit and the snapshots are put back when an incremental build throws`() {
+        val events = mutableListOf<String>()
+        val runs = IncrementalRuns(FakeRuns(setOf("ATest")), used, events, failOnIncremental = 2)
+        val failure = kotlin.runCatching { incrementalHarness(runs, IncrementalScenario.STALE).run() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.message == "build crashed", failure.toString())
+        assertContentEquals(source.toByteArray(), Files.readAllBytes(temp.resolve(relative)))
+        assertEquals("restore:0", events.last())
+    }
+
+    @Test
+    fun `the sample of a mode is deterministic and drawn from the plan`() {
+        val plan = incrementalHarness(IncrementalRuns(FakeRuns(emptySet()), used, mutableListOf())).plan()
+        for (scenario in IncrementalScenario.entries) {
+            val mode = IncrementalMode(scenario)
+            assertEquals(mode.sample(plan), mode.sample(plan))
+            assertTrue(plan.containsAll(mode.sample(plan)))
+        }
+    }
+
+    @Test
+    fun `rebasing a snapshot rewrites only its base commit and merge base`() {
+        val text = "testimpact-incremental 1\nbase-ref=main\nbase-commit=${"a".repeat(40)}\nmerge-base=${"b".repeat(40)}\nentry=x\n"
+        val rebased = String(IncrementalPreparation.rebased(mapOf("k" to text.toByteArray())).getValue("k"))
+        assertEquals(text.replace("a".repeat(40), "0".repeat(40)).replace("b".repeat(40), "0".repeat(40)), rebased)
     }
 }
