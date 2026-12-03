@@ -133,7 +133,7 @@ internal class SelectionRun private constructor(
         // The tree is hashed before any rule: a green full run verifies it just as well, and it is how a task gets its
         // first snapshot.
         val candidate = (detection as? ChangeDetection.Known)
-            ?.takeIf { settings.incremental && mode == TestImpactMode.AUTO }
+            ?.takeIf { SelectionMode.INCREMENTAL in SelectionMode.of(mode, settings.incremental) }
             ?.let { candidate(it, settings, filterFingerprint, input.testRoots + input.otherRoots, inputs) }
         val red = RedStateFile.read(stateFile.toPath())
         val local = candidate?.let { SnapshotFile.readWithId(snapshotFile.toPath()) }

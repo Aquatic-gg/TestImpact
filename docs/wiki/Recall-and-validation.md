@@ -30,6 +30,29 @@ Ratios, over the mutants that compile and were killed:
 
 The bundled corpus (`plugin/src/recallCorpus`, Java and Kotlin modules, one of them in a directory that differs from its project path, with test fixtures, inheritance, constants, inline functions, a service provider, resources, class names in strings and resources, `dynamicPackages` reflection, nested, inner and anonymous test classes, an abstract test base in test fixtures and a custom test suite) gives, with the fixed seed 20260101 of `:plugin:recallTest`, 60 mutants, recall 100.0 %, precision 25.8 % and saving 79.4 % (one mutant, a changed resource that no class names, runs in full by `resource-change`). The figures are reproducible: the same seed gives the same report. Before the first mutant the harness builds the unmutated project once in `auto` mode, so the run history a user has after one green build exists and no mutant is measured on the `first-run` fallback; a `first-run` in a mutant run is reported as a harness fault and fails the corpus test. The same run checks the harness itself: a deliberately blind selector must be caught with escapes, otherwise the measurement would prove nothing.
 
+## Selection modes
+
+Every way the plugin can skip tests has a harness mode, and a run measures all of them. The git-diff mode measures every planned mutant. The other modes measure a small sample of the same mutants against the same full run (the oracle), after putting the project in the state the mode promises; the selecting build starts from that state for each mutant, never from a snapshot an earlier mutant left behind. The prior edit of a scenario is a comment appended to one file, which moves no line and changes nothing that runs, so the oracle stays valid.
+
+| Mode | Measures |
+| --- | --- |
+| `git-diff` | The selection from the git diff alone, `incremental` off. Every planned mutant. |
+| `incremental-fresh` | `incremental` on, the snapshot was recorded from this tree: the mutant differs from it, plus at most the one file that consumes it (1 or 2 changed files). |
+| `incremental-stale` | The snapshot is older than the tree: the prior edit and the mutant both count as changed. |
+| `incremental-absent` | `incremental` on without a snapshot. |
+| `incremental-other-worktree` | The snapshot was recorded in another worktree of the same project (on a branch of its own, as a detached HEAD has no base and runs everything); the plugin keys nothing on the path, so the snapshot is used like a stale one (2 changed files, 1 when the mutant lies in the prior-edit file). |
+| `incremental-other-base` | The snapshot names another base commit and has to be refused. |
+
+The snapshots come from a real green incremental build of the tree with the prior edit, run without run history and without the build cache: every task then runs its whole suite and records a snapshot. With a history a task the prior edit selects nothing for is skipped and records none, and a task restored from the cache or found up to date runs no recording step either, so the prime would leave only some tasks a snapshot. A prime that still leaves none is a harness fault that carries the outcome of the test tasks and the plugin's reason (`no snapshot recorded (...)`).
+
+The incremental modes measure the first 8 planned mutants (the kinds take turns, so every kind is in it) and up to 2 more in the file of the prior edit. The state a task reports on its console line has to be the one the mode promises; any other state, or no incremental line at all, is a harness fault. A task a change rule ran in full (build logic, resource, unknown file type) never reaches the snapshot and promises nothing, except `wide-change`. So that this exemption cannot hide a broken harness, a mode in which no sampled mutant had a task that promises a state is a fault too, and a mode cannot pass without having checked a state.
+
+The rule is zero escapes: `:plugin:recallTest` fails when any mode has an escaped or flaky mutant, a harness fault or a partial run, or when a mode killed no mutant. The self-test replays the real narrowed run of the first mutant as a stale selection: it must run without harness faults and be caught with escapes that name the missed classes, otherwise the incremental measurement would prove nothing.
+
+Planned, not yet measured: the baseline (`BASELINE`, TIA-36) and the result cache (`RESULT_CACHE`, TIA-35). Their mutants are changes the baseline snapshot depends on (a file it covers, one it does not, a stale baseline, a baseline of another base) and changes inside and outside the cached test inputs (a cache entry of another tree, a hit that must not skip a test). When one of them becomes a selection mode of the plugin without a harness mode, the registry test of the recall tests fails the build.
+
+The report has a `modes` section (text and JSON) with planned and measured mutants, counts and recall for each mode; the full form adds the faults and escapes of each mode, the aggregate form only the counts.
+
 ```
 ./gradlew :plugin:recallTest
 ./gradlew :plugin:recall -Precall.seed=<seed>

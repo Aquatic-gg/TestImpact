@@ -2,7 +2,8 @@ package gg.aquatic.testimpact.recall
 
 /**
  * What the plugin wrote for one Test task: [listed] is the selection file (null = every class runs), the rest the readable record.
- * [outcome] and [fullRule] are null when no readable record exists.
+ * [outcome] and [fullRule] are null when no readable record exists. [incremental] is what the build printed about the snapshot
+ * (only the console carries it), null when the task printed none.
  */
 internal data class SelectionRecord(
     val listed: Set<String>?,
@@ -13,6 +14,7 @@ internal data class SelectionRecord(
     val candidates: Int?,
     val fullDetail: String? = null,
     val affected: Set<String>? = null,
+    val incremental: IncrementalLine? = null,
 ) {
     val isFull: Boolean get() = listed == null || outcome == "FULL"
 

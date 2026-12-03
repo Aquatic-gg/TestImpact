@@ -71,6 +71,7 @@ internal object RecallMain {
             val harness = RecallHarness(
                 workspace.root, runs, arguments.seed, arguments.perKind, arguments.maxMutants,
                 arguments.budgetMinutes?.let { Duration.ofMinutes(it.toLong()) },
+                modes = HarnessModes.runnable,
             )
             val run = harness.run()
             val header = ReportHeader(
@@ -81,7 +82,7 @@ internal object RecallMain {
                 rerunCommand = rerunCommand(arguments),
                 partial = run.partial,
             )
-            val report = RecallReport(header, run.score)
+            val report = RecallReport(header, run.score, run.perMode)
             val mismatchNote = mismatchNote(run, aggregateOnly = external)
             Files.createDirectories(arguments.reportDir)
             if (!external) {
@@ -93,6 +94,12 @@ internal object RecallMain {
             }
             out.print(report.text(aggregateOnly = external) + mismatchNote)
             out.println("measured ${run.measured} of ${run.planned} planned mutants")
+            val gate = RecallGate.failures(run)
+            if (gate.isNotEmpty()) {
+                out.println("the recall gate failed (${gate.size}):")
+                gate.forEach { out.println("  $it") }
+                return RUN_ERROR
+            }
         }
         return 0
     }
@@ -103,9 +110,9 @@ internal object RecallMain {
     }
 
     private fun mismatchNote(run: RecallRun, aggregateOnly: Boolean): String = when {
-        run.mismatches.isEmpty() -> "filter mismatches: none\n"
-        aggregateOnly -> "filter mismatches: ${run.mismatches.size}\n"
-        else -> "filter mismatches (${run.mismatches.size}):\n" + run.mismatches.joinToString("") { "  $it\n" }
+        run.mismatches.isEmpty() -> "harness faults and filter mismatches: none\n"
+        aggregateOnly -> "harness faults and filter mismatches: ${run.mismatches.size}\n"
+        else -> "harness faults and filter mismatches (${run.mismatches.size}):\n" + run.mismatches.joinToString("") { "  $it\n" }
     }
 
     private fun rerunCommand(arguments: RecallArguments): String = buildString {

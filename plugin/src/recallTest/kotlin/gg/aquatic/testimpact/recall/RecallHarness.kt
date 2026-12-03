@@ -14,6 +14,10 @@ import java.time.Duration
  * Applies sampled mutants one at a time to the work tree at [project], measures each with the two builds of [runs] and scores
  * them. The oracle is the full run; the selection under test must have run every class the oracle failed. Files are rewritten
  * as raw bytes and always put back, so a mutant never leaks into the next one. [project] must be a throw-away work tree.
+ *
+ * Every mutant gets one oracle run and the git-diff selecting run. Each further mode of [modes] then measures a sample of the
+ * mutants against that same oracle: it enters its prepared state (a prior edit and the snapshots it promises), applies the
+ * mutant on top, runs the selecting build and leaves again. That is sound only while a mode's prior edit moves no line and changes nothing that runs.
  */
 internal class RecallHarness(
     private val project: Path,
@@ -23,6 +27,7 @@ internal class RecallHarness(
     private val maxMutants: Int? = null,
     private val budget: Duration? = null,
     private val nanoTime: () -> Long = System::nanoTime,
+    private val modes: List<HarnessMode> = listOf(GitDiffMode),
 ) {
 
     /** The mutants this run measures, in order: kinds take turns, so a cap or a budget still covers every kind. */
@@ -41,6 +46,23 @@ internal class RecallHarness(
         val baseline = runs.prime()
         requireGreen(baseline)
         val baselineFailures = baseline.failing
+        val environment = ModeEnvironment(project, runs, HarnessModes.priorFile(planned))
+        val tracks = mutableListOf<ModeTrack>()
+        try {
+            for (mode in modes.filter { it !== GitDiffMode }) {
+                val ready = mode.prepare(environment)
+                val track = ModeTrack(mode, ready, mode.sample(planned).mapTo(linkedSetOf()) { it.id })
+                ready.fault?.let { track.faults += "harness fault, $it" }
+                tracks += track
+            }
+            return measureAll(planned, baselineFailures, tracks, started)
+        } finally {
+            tracks.forEach { it.ready.close() }
+            environment.close()
+        }
+    }
+
+    private fun measureAll(planned: List<Mutant>, baselineFailures: Set<String>, tracks: List<ModeTrack>, started: Long): RecallRun {
         val observations = mutableListOf<MutantObservation>()
         val mismatches = mutableListOf<String>()
         var partial = false
@@ -49,9 +71,80 @@ internal class RecallHarness(
                 partial = true
                 break
             }
-            measure(mutant, baselineFailures, mismatches)?.let { observations += it }
+            val oracle = withMutant(mutant) {
+                val full = runs.full()
+                if (!full.compiled) {
+                    full to MutantObservation(mutant, compiled = false)
+                } else {
+                    full to observe(mutant, full, runs.selecting(), baselineFailures, mismatches)
+                }
+            } ?: continue
+            observations += oracle.second
+            for (track in tracks) if (mutant.id in track.sample) measureMode(track, mutant, oracle.first, baselineFailures)
         }
-        return RecallRun(RecallScore.of(observations, baselineFailures), mismatches, partial, observations.size, planned.size)
+        for (track in tracks) {
+            val measured = track.observations.any { it.compiled }
+            if (track.mode.incremental && track.ready.fault == null && measured && track.checked == 0) {
+                track.faults += "harness fault, no sampled mutant had a task that promises a snapshot state, so the state was never checked"
+            }
+        }
+        val score = RecallScore.of(observations, baselineFailures)
+        val perMode = linkedMapOf(GitDiffMode.id to ModeRun(GitDiffMode.id, score, mismatches.toList(), planned.size, observations.size))
+        for (track in tracks) {
+            perMode[track.mode.id] = ModeRun(
+                track.mode.id, RecallScore.of(track.observations, baselineFailures), track.faults.toList(),
+                track.sample.size, track.observations.size,
+            )
+        }
+        val all = mismatches + tracks.flatMap { track -> track.faults.map { "[${track.mode.id}] $it" } }
+        return RecallRun(score, all, partial, observations.size, planned.size, perMode)
+    }
+
+    private class ModeTrack(val mode: HarnessMode, val ready: PreparedMode, val sample: Set<String>) {
+        val observations = mutableListOf<MutantObservation>()
+        val faults = mutableListOf<String>()
+
+        /** The mutants whose build had a task that promises a snapshot state, so the state was really checked. */
+        var checked = 0
+    }
+
+    /** One selecting build of [mode] on the mutant, started from the state the mode prepared and left in it again. */
+    private fun measureMode(track: ModeTrack, mutant: Mutant, full: FullRun, baselineFailures: Set<String>) {
+        if (track.ready.fault != null) return
+        if (!full.compiled) {
+            track.observations += MutantObservation(mutant, compiled = false)
+            return
+        }
+        try {
+            track.ready.enter()
+            val observation = withMutant(mutant) {
+                val selected = runs.selecting(track.mode.incremental)
+                track.faults += stateFaults(track, mutant, selected)
+                observe(mutant, full, selected, baselineFailures, track.faults)
+            }
+            if (observation != null) track.observations += observation
+        } finally {
+            track.ready.exit()
+        }
+    }
+
+    /**
+     * The tasks whose snapshot state is not the one the mode promises; a build in which no narrowable task printed one proves
+     * nothing. A task a change rule ran in full never reached the snapshot, so it promises nothing (`wide-change` still does).
+     */
+    private fun stateFaults(track: ModeTrack, mutant: Mutant, selected: SelectedRun): List<String> {
+        if (!track.mode.incremental) return emptyList()
+        val narrowable = selected.records.filterValues { it.fullRule == null || it.fullRule == WIDE_CHANGE }
+        val lines = narrowable.mapNotNull { (task, record) -> record.incremental?.let { task to it } }
+        if (narrowable.isNotEmpty()) track.checked++
+        if (lines.isEmpty()) {
+            return if (narrowable.isEmpty() && selected.records.isNotEmpty()) emptyList()
+            else listOf("${mutant.id}: harness fault, no task printed an incremental line")
+        }
+        val inPrior = track.ready.touches(mutant)
+        return lines.mapNotNull { (task, line) ->
+            track.mode.expect(line, inPrior)?.let { "${mutant.id}: harness fault, $task $it" }
+        }
     }
 
     /** A build of the unmutated tree that cannot run its tests would make every mutant look like it survived. */
@@ -82,22 +175,26 @@ internal class RecallHarness(
         return found
     }
 
-    private fun measure(mutant: Mutant, baselineFailures: Set<String>, mismatches: MutableList<String>): MutantObservation? {
+    /** Runs [block] with [mutant] applied on top of the file as it is now, null when it does not apply; the file is put back. */
+    private fun <T> withMutant(mutant: Mutant, block: () -> T): T? {
         val file = project.resolve(mutant.path)
         val original = Files.readAllBytes(file)
         val mutated = SourceMutator.apply(String(original, StandardCharsets.ISO_8859_1), mutant) ?: return null
         Files.write(file, mutated.toByteArray(StandardCharsets.ISO_8859_1))
         try {
-            return observe(mutant, baselineFailures, mismatches)
+            return block()
         } finally {
             Files.write(file, original)
         }
     }
 
-    private fun observe(mutant: Mutant, baselineFailures: Set<String>, mismatches: MutableList<String>): MutantObservation {
-        val full = runs.full()
-        if (!full.compiled) return MutantObservation(mutant, compiled = false)
-        val selected = runs.selecting()
+    private fun observe(
+        mutant: Mutant,
+        full: FullRun,
+        selected: SelectedRun,
+        baselineFailures: Set<String>,
+        mismatches: MutableList<String>,
+    ): MutantObservation {
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
         selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
             mismatches += "${mutant.id}: harness fault, $it ran on the first-run fallback because the baseline recorded no run history"
