@@ -4,9 +4,14 @@ import java.util.Locale
 
 /**
  * Text and JSON forms of a run. The aggregate-only form carries counts and ratios per kind and nothing that names a class,
- * file, scenario or path, so numbers of a private project can be published.
+ * file, scenario or path, so numbers of a private project can be published. [modes] holds every harness mode that ran, by id, and
+ * adds a section per mode: its own counts and recall, and outside the aggregate form its faults and escapes.
  */
-internal class RecallReport(private val header: ReportHeader, private val score: RecallScore) {
+internal class RecallReport(
+    private val header: ReportHeader,
+    private val score: RecallScore,
+    private val modes: Map<String, ModeRun> = emptyMap(),
+) {
 
     fun text(aggregateOnly: Boolean = false): String = buildString {
         appendLine("Recall report${if (header.partial) " (partial: budget reached)" else ""}")
@@ -26,7 +31,16 @@ internal class RecallReport(private val header: ReportHeader, private val score:
                     "counterfactual recall ${percent(wide.counterfactualRecall)}",
             )
         }
+        if (modes.isNotEmpty()) {
+            appendLine()
+            appendLine("modes:")
+            modes.values.forEach { appendLine("  ${modeLine(it)}") }
+        }
         if (aggregateOnly) return@buildString
+        modes.values.forEach { mode ->
+            mode.faults.forEach { appendLine("  ${mode.id} fault: $it") }
+            mode.score.escaped.forEach { appendLine("  ${mode.id} escaped ${escapeLine(it)}") }
+        }
         appendLine()
         if (score.escaped.isEmpty()) {
             appendLine("escaped: none")
@@ -63,6 +77,9 @@ internal class RecallReport(private val header: ReportHeader, private val score:
         val wide = score.wideChange
         append("\"wideChange\":{\"tasks\":${wide.tasks},\"medianSelectedShare\":${ratio(wide.medianSelectedShare)},")
         append("\"counterfactualRecall\":${ratio(wide.counterfactualRecall)}}")
+        append(",\"modes\":{")
+        append(modes.values.joinToString(",") { "${quote(it.id)}:${modeJson(it, aggregateOnly)}" })
+        append("}")
         if (!aggregateOnly) {
             append(",\"escaped\":[")
             append(score.escaped.joinToString(",") { escapeJson(it) })
@@ -85,6 +102,19 @@ internal class RecallReport(private val header: ReportHeader, private val score:
         "$label: mutants ${m.mutants}, stillborn ${m.stillborn}, survived ${m.survived}, unattributed ${m.unattributed}, " +
             "killed ${m.killed}, caught ${m.caught}, escaped ${m.escaped}, flaky ${m.flaky}, full-fallback ${m.fullFallback}, " +
             "full-run share ${percent(m.fullShare)}, recall ${percent(m.recall)}, precision ${percent(m.precision)}, saving ${percent(m.saving)}"
+
+    private fun modeLine(mode: ModeRun): String {
+        val m = mode.score.total
+        return "${mode.id}: planned ${mode.planned}, measured ${mode.measured}, killed ${m.killed}, caught ${m.caught}, " +
+            "escaped ${m.escaped}, flaky ${m.flaky}, faults ${mode.faults.size}, recall ${percent(m.recall)}"
+    }
+
+    private fun modeJson(mode: ModeRun, aggregateOnly: Boolean): String {
+        val faults = if (aggregateOnly) "" else ",\"faultMessages\":[${mode.faults.joinToString(",") { quote(it) }}]"
+        val escaped = if (aggregateOnly) "" else ",\"escaped\":[${mode.score.escaped.joinToString(",") { escapeJson(it) }}]"
+        return "{\"planned\":${mode.planned},\"measured\":${mode.measured},\"faults\":${mode.faults.size}," +
+            "\"metrics\":${metricsJson(mode.score.total)}$faults$escaped}"
+    }
 
     private fun escapeLine(escape: ClassifiedMutant): String {
         val mutant = escape.observation.mutant

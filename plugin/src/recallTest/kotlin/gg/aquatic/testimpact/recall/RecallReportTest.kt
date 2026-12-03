@@ -128,6 +128,42 @@ class RecallReportTest {
         assertTrue("\"missed\":[\"vault.OtherTest\"]" in json, json)
     }
 
+    private fun modeRun(id: String, faults: List<String> = emptyList()) = ModeRun(id, score, faults, planned = 2, measured = 2)
+
+    @Test
+    fun `each mode gets its counts and recall in text and json`() {
+        val modes = listOf(modeRun("git-diff"), modeRun("incremental-stale", listOf("m1: harness fault, ledger drift"))).associateBy { it.id }
+        val withModes = RecallReport(header, score, modes)
+        val text = withModes.text()
+        val json = withModes.json()
+        assertTrue("modes:" in text, text)
+        assertTrue(
+            "git-diff: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 0, recall 50.0%" in text,
+            text,
+        )
+        assertTrue("incremental-stale: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 1, recall 50.0%" in text, text)
+        assertTrue("incremental-stale fault: m1: harness fault, ledger drift" in text, text)
+        assertTrue("\"modes\":{\"git-diff\":{\"planned\":2,\"measured\":2,\"faults\":0,\"metrics\":{\"mutants\":2" in json, json)
+        assertTrue("\"incremental-stale\":{\"planned\":2,\"measured\":2,\"faults\":1" in json, json)
+        assertTrue("\"faultMessages\":[\"m1: harness fault, ledger drift\"]" in json, json)
+    }
+
+    @Test
+    fun `the aggregate form of a mode names no fault, class or path`() {
+        val withModes = RecallReport(header, score, mapOf("incremental-fresh" to modeRun("incremental-fresh", listOf("SecretLedger fault"))))
+        for (output in listOf(withModes.text(aggregateOnly = true), withModes.json(aggregateOnly = true))) {
+            assertTrue("incremental-fresh" in output, output)
+            listOf("SecretLedger", "vault", "OtherTest", "ledger-scenario").forEach { assertFalse(it in output, "$it leaked into: $output") }
+        }
+        assertTrue("faults 1" in withModes.text(aggregateOnly = true))
+    }
+
+    @Test
+    fun `a report without modes has an empty modes object`() {
+        assertTrue("\"modes\":{}" in report.json(), report.json())
+        assertFalse("modes:" in report.text())
+    }
+
     @Test
     fun `a partial run is marked and an empty run prints n a`() {
         val partial = RecallReport(header.copy(partial = true, perKind = null), RecallScore.of(emptyList(), emptySet()))

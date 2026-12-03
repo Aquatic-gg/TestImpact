@@ -111,6 +111,7 @@ tasks[].redMemory.lastResult | string? | `running`, `green` or `red`
 tasks[].redMemory.verdict | boolean | the last run was a green full run with nothing owed; false for `none` and `damaged`
 tasks[].redMemory.red | array | red classes, sorted
 tasks[].redMemory.red[] | string | binary class name
+tasks[].redMemory.quickNotRun | number? | red classes that had no result because the last quick run stopped at its first failure; null unless it stopped
 tasks[].incremental | object? | how the snapshot of the last green run was used; `null` when `incremental` is off or the task was decided before the snapshot could matter
 tasks[].incremental.state | string | `used`, `none` (no readable snapshot) or `ignored`
 tasks[].incremental.reason | string? | why an ignored snapshot was not used, see [Incremental runs](Modes-and-red-runs.md#incremental-runs)

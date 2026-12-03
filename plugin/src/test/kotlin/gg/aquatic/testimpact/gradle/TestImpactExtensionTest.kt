@@ -69,6 +69,18 @@ class TestImpactExtensionTest {
     }
 
     @Test
+    fun `the quick phase stops at the first failure by default and the block can turn it off`() {
+        val project = ProjectBuilder.builder().build()
+        project.pluginManager.apply("gg.aquatic.testimpact")
+        val extension = project.extensions.getByType(TestImpactExtension::class.java)
+
+        assertTrue(extension.quickFailFast.get())
+        extension.quickFailFast.set(false)
+
+        assertFalse(extension.quickFailFast.get())
+    }
+
+    @Test
     fun `autoForks is off by default and set by the block`() {
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("gg.aquatic.testimpact")

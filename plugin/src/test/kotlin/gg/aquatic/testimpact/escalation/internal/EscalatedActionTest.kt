@@ -60,6 +60,23 @@ class EscalatedActionTest {
     }
 
     @kotlin.test.Test
+    fun `a stopped quick phase says how many red classes did not run`() {
+        val task = fixture.task()
+        fixture.service.get().quickFinished(task.path, setOf("app.CalcTest"), false, 2)
+        val failure = assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, Counting()).execute(task) }
+        assertTrue("it stopped at the first failure, 2 red classes did not run" in failure.message.orEmpty(), failure.message)
+        assertTrue("-x testImpactQuickTest" in failure.message.orEmpty(), failure.message)
+    }
+
+    @kotlin.test.Test
+    fun `a quick phase that was not stopped does not mention a stop`() {
+        val task = fixture.task()
+        fixture.service.get().quickFinished(task.path, setOf("app.CalcTest"), false)
+        val failure = assertFailsWith<GradleException> { action(EscalationTestProject.REQUIRED, Counting()).execute(task) }
+        assertTrue("stopped" !in failure.message.orEmpty(), failure.message)
+    }
+
+    @kotlin.test.Test
     fun `more than ten classes are counted`() {
         val task = fixture.task()
         fixture.service.get().quickFinished(task.path, (1..12).map { "app.T%02d".format(it) }.toSet(), false)

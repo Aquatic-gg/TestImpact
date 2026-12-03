@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.recall
 
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -64,5 +65,24 @@ class BuildDriverTest {
         assertEquals(listOf("c:test"), BuildDriver.tasksWithoutVerdict(listOf("a:test", "c:test"), results))
         assertEquals(emptyList(), BuildDriver.tasksWithoutVerdict(listOf("a:test"), results))
         assertEquals(emptyList(), BuildDriver.tasksWithoutVerdict(emptyList(), results))
+    }
+
+    @Test
+    fun `a snapshot is restored only into the incremental directory of a build directory of the project`() {
+        val root = Path.of("project").toAbsolutePath()
+        val good = "m/build/testimpact/incremental/test.snapshot"
+        assertEquals(root.resolve(good), BuildDriver.snapshotTarget(root, good))
+        val refused = listOf(
+            "m/build/testimpact/incremental/test.txt",
+            "m/src/main/test.snapshot",
+            "m/testimpact/incremental/test.snapshot",
+            "m/build/other/incremental/test.snapshot",
+            "m/build/testimpact/incremental/deep/test.snapshot",
+            "build/testimpact/incremental/../../../../outside/build/testimpact/incremental/x.snapshot",
+            "test.snapshot",
+        )
+        for (relative in refused) {
+            assertTrue(kotlin.runCatching { BuildDriver.snapshotTarget(root, relative) }.exceptionOrNull() is IllegalArgumentException, relative)
+        }
     }
 }

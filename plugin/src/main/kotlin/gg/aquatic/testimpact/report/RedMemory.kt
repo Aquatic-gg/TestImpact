@@ -7,6 +7,8 @@ import gg.aquatic.testimpact.escalation.state.RedState
  * verdict: only [verdict] says the last full run was green with nothing owed.
  *
  * @property red red class names, sorted; empty unless [state] is known.
+ * @property quickNotRun red classes that had no result because the last quick run stopped at its first failure; null
+ *   unless it stopped.
  */
 internal data class RedMemory(
     val state: MemoryState,
@@ -16,6 +18,7 @@ internal data class RedMemory(
     val lastResult: String?,
     val verdict: Boolean,
     val red: List<String>,
+    val quickNotRun: Int? = null,
 ) {
 
     enum class MemoryState { NONE, KNOWN, DAMAGED }
@@ -37,6 +40,7 @@ internal data class RedMemory(
                 lastResult = state.lastResult?.text,
                 verdict = state.isVerdict(),
                 red = state.red.sorted(),
+                quickNotRun = state.quickNotRun,
             )
         }
     }

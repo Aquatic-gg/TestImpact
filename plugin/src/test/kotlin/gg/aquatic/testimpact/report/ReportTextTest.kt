@@ -101,7 +101,8 @@ class ReportTextTest {
         result: String? = "red",
         verdict: Boolean = false,
         red: List<String> = emptyList(),
-    ) = RedMemory(state, fullRunRequired, unknownFailure, phase, result, verdict, red)
+        quickNotRun: Int? = null,
+    ) = RedMemory(state, fullRunRequired, unknownFailure, phase, result, verdict, red, quickNotRun)
 
     @Test
     fun `duration lines of every form`() {
@@ -192,6 +193,11 @@ class ReportTextTest {
         assertEquals(
             "red memory: full run required, last full red, unknown failure",
             ReportText.memoryLine(memory(phase = "full", unknownFailure = true)),
+        )
+        assertEquals(
+            "red memory: full run required, last quick red, quick run stopped at the first failure, 1 red not run, " +
+                "red: a.ATest, b.BTest",
+            ReportText.memoryLine(memory(red = listOf("a.ATest", "b.BTest"), quickNotRun = 1)),
         )
         assertEquals(
             "red memory: verdict green (last full run green, nothing owed)",

@@ -42,6 +42,34 @@ class RedStateFileTest {
     }
 
     @Test
+    fun `a stopped quick run round trips its not-run count after last-result`() {
+        val state = RedState(true, setOf("a.A", "b.B"), false, RunPhase.QUICK, RunResult.RED, quickNotRun = 1)
+        val text = RedStateFile.render(state)
+        assertEquals(
+            "testimpact-escalation 1\nfull-run-required=true\nunknown-failure=false\nlast-phase=quick\nlast-result=red\n" +
+                "quick-not-run=1\nred=a.A\nred=b.B\n",
+            text,
+        )
+        assertEquals(state, read(text))
+        assertEquals(0, read(text.replace("quick-not-run=1", "quick-not-run=0")).quickNotRun)
+    }
+
+    @Test
+    fun `a file without the key reads null and renders without it`() {
+        val state = RedState(true, setOf("a.A"), false, RunPhase.QUICK, RunResult.RED)
+        assertEquals(null, read(RedStateFile.render(state)).quickNotRun)
+        assertFalse("quick-not-run" in RedStateFile.render(state))
+    }
+
+    @Test
+    fun `a bad or repeated not-run count reads as corrupt`() {
+        val cases = listOf("-1", "x", "", "10001", "+1", "1 ", "99999999999", "1.0")
+        for (value in cases) assertTrue(read(valid + "quick-not-run=$value\n").isCorrupt(), "value '$value'")
+        assertTrue(read(valid + "quick-not-run=1\nquick-not-run=1\n").isCorrupt(), "repeated")
+        assertEquals(10_000, read(valid + "quick-not-run=10000\n").quickNotRun)
+    }
+
+    @Test
     fun `a missing file is none`() {
         assertSame(RedState.NONE, RedStateFile.read(temp.resolve("absent.state")))
     }
