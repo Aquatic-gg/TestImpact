@@ -22,6 +22,7 @@ public class TestImpactPlugin @Inject constructor(
         extension.incremental.convention(false)
         extension.wideChangePercent.convention(60)
         extension.wideChangeMinClasses.convention(12)
+        extension.quickFailFast.convention(true)
         val sharedServices = target.gradle.sharedServices
         val classGraph = sharedServices.registerIfAbsent(ServiceNames.classGraph, ClassGraphService::class.java) { spec ->
             spec.parameters.cacheDirectory.set(target.layout.settingsDirectory.dir("build/testimpact/class-cache"))

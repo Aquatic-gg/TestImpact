@@ -64,7 +64,13 @@ class RedListenerTest {
         phase: RunPhase,
         service: EscalationService? = null,
         file: Path = temp.resolve("t.state"),
-    ) = RedListener(file, { phase }, ":test", service) { warnings.add(it) }
+        stops: Boolean = false,
+    ) = RedListener(file, { phase }, ":test", service, { warnings.add(it) }, stops)
+
+    private fun owe(vararg red: String) = Files.writeString(
+        temp.resolve("t.state"),
+        RedStateFile.render(RedState(true, red.toSet(), false, RunPhase.FULL, RunResult.RED)),
+    )
 
     private fun stateOf(file: Path = temp.resolve("t.state")): RedState = RedStateFile.read(file)
 
@@ -243,6 +249,91 @@ class RedListenerTest {
         listener.beforeSuite(root)
         listener.afterSuite(root, passed)
         assertFalse(assertNotNull(service.quickOutcome(":test")).red)
+    }
+
+    @Test
+    fun `a stopped quick run keeps the unrun red classes without an unknown failure`() {
+        owe("app.A", "app.B", "app.C")
+        val service = service()
+        val listener = listener(RunPhase.QUICK, service, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.C", root), passed)
+        val a = descriptor("app.A", root)
+        listener.afterTest(descriptor("app.A", a), failed)
+        listener.afterSuite(a, failed)
+        listener.afterSuite(descriptor("app.B", root), result(TestResult.ResultType.SKIPPED))
+        listener.afterSuite(root, result(TestResult.ResultType.SKIPPED))
+        val state = stateOf()
+        assertEquals(setOf("app.A", "app.B"), state.red)
+        assertFalse(state.unknownFailure)
+        assertEquals(1, assertNotNull(service.quickOutcome(":test")).notRun)
+    }
+
+    @Test
+    fun `a green nested suite does not clear its outer class`() {
+        owe("app.A", "app.B")
+        val listener = listener(RunPhase.QUICK, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.A\$Inner", root), passed)
+        listener.afterTest(descriptor("app.B", root), failed)
+        listener.afterSuite(root, failed)
+        assertEquals(setOf("app.A", "app.B"), stateOf().red)
+    }
+
+    @Test
+    fun `a class suite re-typed as skipped stays red`() {
+        owe("app.A", "app.B")
+        val listener = listener(RunPhase.QUICK, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.A", root), result(TestResult.ResultType.SKIPPED))
+        listener.afterTest(descriptor("app.B", root), failed)
+        listener.afterSuite(root, failed)
+        assertEquals(setOf("app.A", "app.B"), stateOf().red)
+    }
+
+    @Test
+    fun `without stops a red quick run replaces the red set`() {
+        owe("app.A", "app.B")
+        val service = service()
+        val listener = listener(RunPhase.QUICK, service)
+        listener.beforeSuite(root)
+        listener.afterTest(descriptor("app.B", root), failed)
+        listener.afterSuite(root, failed)
+        val state = stateOf()
+        assertEquals(setOf("app.B"), state.red)
+        assertNull(assertNotNull(service.quickOutcome(":test")).notRun)
+    }
+
+    @Test
+    fun `a stopping run that is green reports no stop`() {
+        owe("app.A")
+        val service = service()
+        val listener = listener(RunPhase.QUICK, service, stops = true)
+        listener.beforeSuite(root)
+        listener.afterSuite(descriptor("app.A", root), passed)
+        listener.afterSuite(root, passed)
+        assertEquals(setOf("app.A"), stateOf().red)
+        assertNull(assertNotNull(service.quickOutcome(":test")).notRun)
+    }
+
+    @Test
+    fun `parallel green suites are all remembered`() {
+        val red = (0 until 200).map { "app.T$it" }.toTypedArray()
+        owe(*red, "app.Bad")
+        val service = service()
+        val listener = listener(RunPhase.QUICK, service, stops = true)
+        listener.beforeSuite(root)
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            red.map { name -> pool.submit { listener.afterSuite(descriptor(name, root), passed) } }
+                .forEach { it.get(30, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+        listener.afterTest(descriptor("app.Bad", root), failed)
+        listener.afterSuite(root, failed)
+        assertEquals(setOf("app.Bad"), stateOf().red)
+        assertEquals(0, assertNotNull(service.quickOutcome(":test")).notRun)
     }
 
     @Test
