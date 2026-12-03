@@ -2,11 +2,13 @@ package gg.aquatic.testimpact.incremental
 
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.escalation.state.RunResult
+import gg.aquatic.testimpact.fallback.FullRunCheck
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
 import org.gradle.api.Action
 import org.gradle.api.Task
 import org.gradle.api.file.RegularFile
+import org.gradle.api.logging.Logger
 import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
@@ -29,6 +31,8 @@ internal class RecordSnapshot(
     private val inputs: Provider<SelectionInputsService>,
     private val snapshotFile: File,
     private val stateFile: File,
+    private val fullRun: FullRunCheck,
+    private val baselineDir: File,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
@@ -40,11 +44,44 @@ internal class RecordSnapshot(
             return
         }
         when {
-            miss == null -> logger.info("TestImpact {}: snapshot recorded in {}", test.path, snapshotFile)
+            miss == null -> {
+                logger.info("TestImpact {}: snapshot recorded in {}", test.path, snapshotFile)
+                publishQuietly(test, logger)
+            }
             miss == WRITE_FAILED ->
                 logger.warn("TestImpact {}: the snapshot could not be written to {}, the next run measures from the git base", test.path, snapshotFile)
             else -> logger.info("TestImpact {}: no snapshot recorded ({})", test.path, miss)
         }
+    }
+
+    private fun publishQuietly(test: Test, logger: Logger) {
+        val why = try {
+            publish(test, Instant.now())
+        } catch (e: Exception) {
+            "${e.javaClass.simpleName}: ${e.message}"
+        }
+        if (why == null) logger.info("TestImpact {}: baseline published in {}", test.path, baselineDir)
+        else logger.info("TestImpact {}: no baseline published ({})", test.path, why)
+    }
+
+    /**
+     * Shares the tree that [promote] just recorded with the other worktrees of the repository, when that tree is the
+     * merge base itself: a full run, no changed file, and a work tree that still has no change at the merge base.
+     *
+     * @return null when the baseline was written, otherwise why not
+     * @throws Exception when the full-run check cannot read the selection file
+     */
+    internal fun publish(test: Test, now: Instant): String? {
+        val service = inputs.get()
+        val candidate = service.candidate(snapshotFile.toPath()) ?: return "the selection measured no tree"
+        val tree = candidate.snapshot
+        if (!fullRun.isFull(test)) return "the run did not cover every test class"
+        if (tree.entries.isNotEmpty()) return "the tree differs from the merge base"
+        val repoId = service.repoId(candidate.top) ?: return "the project is in no git repository"
+        val head = service.cleanHeadOf(candidate.top) ?: return "the work tree has a change"
+        if (head != tree.mergeBase) return "HEAD is not the merge base"
+        val record = BaselineRecord(repoId, tree.mergeBase, tree.copy(writtenAt = now.toString()))
+        return if (BaselineStore.write(baselineDir.toPath(), record, now)) null else "the baseline could not be written"
     }
 
     /**
