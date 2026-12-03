@@ -171,7 +171,10 @@ internal object ReportText {
         return oneLine("result cache: ${parts.joinToString(", ")}")
     }
 
-    /** `runs because <reason>: <classes>`, one line per reason, at most [MAX_LISTED_MISSED] names each. */
+    /**
+     * `runs, <reason> (<n>): <class> (<runs> builds), ... ... and <n> more`, one line per reason, at most
+     * [MAX_LISTED_MISSED] names each.
+     */
     fun missedLines(cache: ImpactReport.ResultCache): List<String> =
         cache.missed.groupBy { it.reason }.entries.sortedBy { it.key }.map { (reason, items) ->
             val names = items.take(MAX_LISTED_MISSED).joinToString(", ") { item ->
