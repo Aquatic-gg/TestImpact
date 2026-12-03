@@ -76,6 +76,9 @@ internal object ReportText {
             if (memory.lastPhase != null && memory.lastResult != null) {
                 parts.add(oneLine("last ${memory.lastPhase} ${memory.lastResult}"))
             }
+            if (memory.quickNotRun != null) {
+                parts.add("quick run stopped at the first failure, ${memory.quickNotRun} red not run")
+            }
             if (memory.unknownFailure) parts.add("unknown failure")
             if (memory.red.isNotEmpty()) {
                 val shown = memory.red.take(MAX_LISTED_RED).joinToString(", ") { oneLine(it) }

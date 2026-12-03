@@ -17,10 +17,12 @@ import java.util.TreeSet
  * unknown-failure=false
  * last-phase=quick
  * last-result=green
+ * quick-not-run=1
  * red=app.CalcTest
  * ```
  *
- * Lines end with LF, keys are fixed, `red` lines are sorted. The file is untrusted input: anything that does not
+ * `quick-not-run` is written only after a quick run that stopped at its first failure. Lines end with LF, keys are
+ * fixed, `red` lines are sorted. The file is untrusted input: anything that does not
  * parse, is too large, or holds a refused name (see [validName]) reads as [RedState.CORRUPT].
  */
 internal object RedStateFile {
@@ -30,6 +32,7 @@ internal object RedStateFile {
     internal const val MAX_RED = 10_000
     internal const val MAX_NAME = 1_024
 
+    private const val MAX_COUNT_DIGITS = 5
     private const val RESERVED_BYTES = 256L
     private const val RED_LINE_OVERHEAD = 5
 
@@ -39,6 +42,7 @@ internal object RedStateFile {
         append("unknown-failure=").append(state.unknownFailure).append('\n')
         state.lastPhase?.let { append("last-phase=").append(it.text).append('\n') }
         state.lastResult?.let { append("last-result=").append(it.text).append('\n') }
+        state.quickNotRun?.let { append("quick-not-run=").append(it).append('\n') }
         for (name in state.red.sorted()) append("red=").append(name).append('\n')
     }
 
@@ -64,6 +68,7 @@ internal object RedStateFile {
         var unknown: Boolean? = null
         var phase: RunPhase? = null
         var result: RunResult? = null
+        var notRun: Int? = null
         var phaseSeen = false
         var resultSeen = false
         val red = LinkedHashSet<String>()
@@ -92,6 +97,10 @@ internal object RedStateFile {
                     resultSeen = true
                     result = RunResult.fromText(value) ?: return RedState.CORRUPT
                 }
+                "quick-not-run" -> {
+                    if (notRun != null) return RedState.CORRUPT
+                    notRun = count(value) ?: return RedState.CORRUPT
+                }
                 "red" -> {
                     if (!validName(value) || red.size >= MAX_RED) return RedState.CORRUPT
                     red.add(value)
@@ -105,7 +114,13 @@ internal object RedStateFile {
             unknownFailure = unknown ?: return RedState.CORRUPT,
             lastPhase = phase,
             lastResult = result,
+            quickNotRun = notRun,
         )
+    }
+
+    private fun count(value: String): Int? {
+        if (value.isEmpty() || value.length > MAX_COUNT_DIGITS || !value.all { it in '0'..'9' }) return null
+        return value.toInt().takeIf { it <= MAX_RED }
     }
 
     /**

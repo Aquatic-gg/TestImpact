@@ -72,6 +72,7 @@ internal object ReportJson {
             "lastResult" to task.redMemory.lastResult,
             "verdict" to task.redMemory.verdict,
             "red" to task.redMemory.red,
+            "quickNotRun" to task.redMemory.quickNotRun,
         ),
         "incremental" to task.incremental?.let(::incremental),
     )
