@@ -10,7 +10,7 @@ internal object BuildIdentity {
     /**
      * @param top the top level of the work tree.
      * @param settingsDir the directory of the settings file of the build.
-     * @param buildTreePath the path of the root project of the build in the build tree.
+     * @param buildTreePath the build tree path of the project that owns the test task.
      * @return a hash of [settingsDir] relative to [top] and of [buildTreePath], the same in every worktree.
      */
     fun of(top: Path, settingsDir: Path, buildTreePath: String): String {
