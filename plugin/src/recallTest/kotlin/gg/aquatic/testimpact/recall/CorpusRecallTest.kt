@@ -65,23 +65,11 @@ class CorpusRecallTest {
     }
 
     /**
-     * The three narrowed rules, proved on the corpus: a build script runs the tasks that read its module and no other, an
-     * unread documentation file runs nothing, and a constant of one module that reaches every class of it is selected
-     * instead of falling back to a full run.
+     * The two narrowed rules, proved on the corpus: an unread documentation file runs nothing, and a constant of one
+     * module that reaches every class of it is selected instead of falling back to a full run.
      */
     private fun assertNarrowedRules(results: List<ClassifiedMutant>, text: String) {
         fun of(kind: MutantKind) = results.filter { it.observation.mutant.kind == kind }
-
-        val scripts = of(MutantKind.CHANGE_BUILD_SCRIPT)
-        assertTrue(scripts.isNotEmpty(), "no build script mutant was planned:\n$text")
-        assertTrue(scripts.any { it.isKilled }, "no build script mutant was killed:\n$text")
-        for (script in scripts.filter { it.isKilled }) {
-            assertTrue(
-                script.observation.executed.none { it.startsWith("api.") },
-                "a script of core ran the tests of the unrelated api module: ${script.observation.executed}\n$text",
-            )
-            assertTrue(script.observation.executed.any { it.startsWith("core.") }, "the script of core ran no test of core:\n$text")
-        }
 
         val data = of(MutantKind.CHANGE_DATA_FILE)
         assertTrue(data.isNotEmpty(), "no data file mutant was planned:\n$text")

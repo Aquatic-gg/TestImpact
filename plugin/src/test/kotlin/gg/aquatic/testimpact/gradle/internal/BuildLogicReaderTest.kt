@@ -32,7 +32,6 @@ class BuildLogicReaderTest {
 
         val logic = BuildLogicReader.read(top, "")
 
-        assertEquals(mapOf("settings.gradle.kts" to "include(\"a\")\n"), logic.settings)
         assertEquals(
             setOf(
                 "buildSrc/build.gradle.kts", "buildSrc/src/main/kotlin/conventions.gradle.kts", "buildSrc/src/main/kotlin/gg/build/Plugin.kt",
@@ -44,7 +43,7 @@ class BuildLogicReaderTest {
     }
 
     @Test
-    fun `output directories and other file types are left out and nested settings are read as settings`() {
+    fun `output directories, other file types and nested settings are left out of the texts`() {
         file("settings.gradle.kts", "")
         file("buildSrc/build/generated/Accessors.kt", "val x = rootProject.allprojects\n")
         file("buildSrc/.gradle/cache.kts", "x")
@@ -56,7 +55,6 @@ class BuildLogicReaderTest {
         val logic = BuildLogicReader.read(top, "")
 
         assertEquals(setOf("buildSrc/src/main/kotlin/x.gradle.kts"), logic.texts?.keys)
-        assertEquals(setOf("settings.gradle.kts", "buildSrc/settings.gradle.kts"), logic.settings.keys)
     }
 
     @Test
@@ -86,10 +84,7 @@ class BuildLogicReaderTest {
         file("settings.gradle.kts", "includeBuild(file(logicDir))\n")
         file("buildSrc/src/main/kotlin/x.gradle.kts", "version = \"1\"\n")
 
-        val logic = BuildLogicReader.read(top, "")
-
-        assertNull(logic.texts)
-        assertEquals(1, logic.settings.size)
+        assertNull(BuildLogicReader.read(top, "").texts)
     }
 
     @Test
@@ -98,10 +93,7 @@ class BuildLogicReaderTest {
         file("tools/buildSrc/src/main/groovy/c.gradle", "version = '1'\n")
         file("buildSrc/src/main/kotlin/top.gradle.kts", "version = \"1\"\n")
 
-        val logic = BuildLogicReader.read(top, "tools")
-
-        assertEquals(setOf("tools/buildSrc/src/main/groovy/c.gradle"), logic.texts?.keys)
-        assertEquals(mapOf("tools/settings.gradle" to "include 'a'\n"), logic.settings)
+        assertEquals(setOf("tools/buildSrc/src/main/groovy/c.gradle"), BuildLogicReader.read(top, "tools").texts?.keys)
     }
 
     @Test

@@ -3,18 +3,15 @@ package gg.aquatic.testimpact.gradle.internal
 import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.DetectionInput
-import gg.aquatic.testimpact.change.internal.NestedBuilds
 import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.fallback.BuildReach
-import gg.aquatic.testimpact.fallback.BuildScriptReach
 import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.fallback.TaskReach
-import gg.aquatic.testimpact.fallback.TaskRoots
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TaskSelection
@@ -29,8 +26,6 @@ import gg.aquatic.testimpact.select.TestSelector
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
-import org.gradle.api.Task
-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.plugins.ExtensionAware
@@ -42,7 +37,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Callable
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The one decision path of a Test task, shared by its selection task and by `testImpactReport`, so the report never
@@ -64,19 +58,8 @@ internal class SelectionRun private constructor(
     private val sourceRoots: FileCollection,
     /** Class directories to source roots per source set; the ones the task runs against are picked at execution. */
     private val ownSourceSets: Provider<List<Pair<Set<File>, Set<File>>>>,
-    /** Per source set, the project directories its runtime class path reads or inherits from, each resolved lazily. */
-    private val moduleDirectories: Provider<List<SetProjects>>,
-    /** Where the projects of the build lie, null under isolated projects or when they could not be listed. */
-    private val places: ProjectPlaces?,
-    /** The path of the task's project. */
-    private val projectPath: String,
     /** The build files of the task's project and of every project above it, the root included. */
     private val scriptFiles: List<File>,
-    /**
-     * The directories of the projects whose tasks the Test task depends on and of the projects above those, absent
-     * when the task dependencies were not walked.
-     */
-    private val dependedProjects: Provider<List<File>>,
     private val resourceRoots: FileCollection,
     private val fallback: FallbackCapture,
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
@@ -85,12 +68,6 @@ internal class SelectionRun private constructor(
 ) {
 
     val taskPath: String get() = capture.taskPath
-
-    /**
-     * The class directories of one source set and the project directories its runtime class path reads or inherits
-     * from, absent when they could not be resolved. A configuration cache value: the provider is stored resolved.
-     */
-    internal class SetProjects(val classesDirs: Set<File>, val projectDirs: Provider<List<File>>)
 
     /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
     private class ScriptText(val content: String?, val exists: Boolean)
@@ -152,7 +129,7 @@ internal class SelectionRun private constructor(
         val candidate = (detection as? ChangeDetection.Known)
             ?.takeIf { SelectionMode.INCREMENTAL in SelectionMode.of(mode, settings.incremental) }
             ?.let { candidate(it, settings, filterFingerprint, input.testRoots + input.otherRoots, inputs) }
-        val reach = reachOf(settings, inputs, input.testRoots + input.otherRoots, resources, onPath)
+        val reach = reachOf(settings, inputs)
         FallbackRules.beforeSelection(detection, fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return SelectionOutcome(
@@ -163,7 +140,7 @@ internal class SelectionRun private constructor(
                 candidate = candidate,
             )
         }
-        val seeds = Seeds.from(withoutUnreached(detection, reach))
+        val seeds = Seeds.from(detection)
         val select = { from: SeedSet ->
             TestSelector.select(
                 input,
@@ -189,7 +166,7 @@ internal class SelectionRun private constructor(
             SnapshotFile.readWithId(snapshotFile.toPath()),
             RedStateFile.read(stateFile.toPath()),
             { delta ->
-                val narrowSeeds = Seeds.from(withoutUnreached(detection.copy(files = delta), reach))
+                val narrowSeeds = Seeds.from(detection.copy(files = delta))
                 narrowSeeds to select(narrowSeeds)
             },
             decide,
@@ -229,17 +206,12 @@ internal class SelectionRun private constructor(
     }
 
     /**
-     * What the change rules may narrow for this task: a module build script judged per task, and the documentation and
-     * data files of a source tree, each unless the setting keeps its rule broad. A script outside the repository, or
-     * one that the build reads as a nested build, never narrows. Build scripts are read from the worktree, each once.
+     * What the change rules may narrow for this task: the documentation and data files of a source tree, unless the
+     * setting keeps `unknown-file-type` broad. A changed build script is never narrowed. Build scripts are read from
+     * the worktree, each once.
      */
-    private fun reachOf(
-        settings: SelectionSettings,
-        inputs: SelectionInputsService,
-        classRoots: List<Path>,
-        resources: List<Path>,
-        onPath: Set<File>,
-    ): TaskReach {
+    private fun reachOf(settings: SelectionSettings, inputs: SelectionInputsService): TaskReach {
+        if (settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)) return TaskReach.NONE
         val top = inputs.topLevel(projectDir.toPath())
         val paths = RepoPaths(top)
         val texts = HashMap<String, ScriptText>()
@@ -247,7 +219,7 @@ internal class SelectionRun private constructor(
         val textOf = { script: String ->
             texts.getOrPut(script) {
                 if (Files.isRegularFile(top.resolve(script))) {
-                    ScriptText(inputs.scriptContent(top, settings.baseRef, script, false), exists = true)
+                    ScriptText(inputs.scriptContent(top, script), exists = true)
                 } else {
                     ScriptText(null, exists = false)
                 }
@@ -263,7 +235,6 @@ internal class SelectionRun private constructor(
             }
         }
         val rootDir = paths.relativize(settingsDir.toPath())
-        val dataFiles = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
         // A data file is named by a script above it or of the task's project, by a script one of those applies, or by
         // the build logic, which may run for any project; build logic that cannot be read names everything.
         val dataNamed = { path: String ->
@@ -273,47 +244,8 @@ internal class SelectionRun private constructor(
                     (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
             } || rootDir == null || inputs.namedByLogic(top, rootDir, path)
         }
-        if (settings.isBroad(FullRunRule.BUILD_LOGIC)) {
-            return TaskReach(dataFiles, dataNamed) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
-        }
-        val projectRel = paths.relativize(projectDir.toPath())
-        if (rootDir == null || projectRel == null) {
-            return TaskReach(dataFiles, dataNamed) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
-        }
-        // Asked of the whole build, once per build: a script anywhere that gets hold of another project can carry a
-        // module change to this task. Without the places the roots below are unknown and keep the full run.
-        val relativize = { file: File -> paths.relativize(file.toPath()) }
-        val reachesBeyond = {
-            places != null && inputs.reachesBeyond(top, rootDir, places.buildFiles.map(relativize), places.modules(relativize))
-        }
-        // The project scripts at or below a changed module, judged as strictly as the changed file itself; without
-        // the places they are unknown.
-        val below = { directory: String ->
-            val scripts = places?.scriptsBelow(directory, relativize) ?: listOf(null)
-            scripts.map { script -> script?.let(textOf)?.let { if (it.exists) it.content else "" } }
-        }
-        // Only a file in the directory of a project of this build is a module script; without the places none is.
-        val projectDirs by lazy { places?.modules(relativize)?.toSet() }
-        // The class paths behind the project directories are resolved only once a module script asks for its reach.
-        val task = TaskRoots(rootDir, projectRel, reachesBeyond) {
-            val projects = projectRoots(places?.above(projectPath), modulesOnPath(moduleDirectories.get(), onPath), dependedProjects.orNull)
-            projects?.let { (sourceRoots.files.map(File::toPath) + resources + classRoots + it.map(File::toPath)).mapNotNull(paths::relativize) }
-        }
-        return TaskReach(dataFiles, dataNamed) { path, base ->
-            if (NestedBuilds.containing(top, rootDir, listOf(path)).isNotEmpty()) {
-                BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT
-            } else {
-                BuildScriptReach.reaches(path, inputs.scriptContent(top, settings.baseRef, path, base), task, projectDirs, below)
-            }
-        }
+        return TaskReach(true, dataNamed)
     }
-
-    private fun withoutUnreached(detection: ChangeDetection, reach: TaskReach): ChangeDetection =
-        if (detection is ChangeDetection.Known) {
-            detection.copy(files = detection.files.filterNot { FallbackRules.unreached(it, reach) })
-        } else {
-            detection
-        }
 
     private fun millisSince(started: Long): Long = (System.nanoTime() - started) / NANOS_PER_MILLI
 
@@ -350,24 +282,13 @@ internal class SelectionRun private constructor(
             val own = project.providers.provider {
                 sourceSets?.map { it.output.classesDirs.files to sources(it) }.orEmpty()
             }
-            val places = ProjectPlaces.of(project)
-            val modules = project.providers.provider {
-                sourceSets?.map { set ->
-                    val directories = project.providers.provider { places?.let { moduleDirectories(project, set, it) } }
-                    SetProjects(set.output.classesDirs.files, directories)
-                }.orEmpty()
-            }
             return SelectionRun(
                 capture,
                 project.projectDir,
                 project.layout.settingsDirectory.asFile,
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::sources).orEmpty() }),
                 own,
-                modules,
-                places,
-                project.path,
                 generateSequence(project) { it.parent }.map { it.buildFile }.toList(),
-                dependedProjects(project, test, places),
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),
@@ -382,108 +303,6 @@ internal class SelectionRun private constructor(
         /** The source roots of the source sets (class directories to sources) whose class output the task runs against. */
         internal fun ownSources(sets: List<Pair<Set<File>, Set<File>>>, onPath: Set<File>): List<File> =
             sets.filter { (classes, _) -> classes.any { it in onPath } }.flatMap { it.second }
-
-        /**
-         * The project directories of the source sets whose class output the task runs against, see
-         * [moduleDirectories]; absent when one of them could not be resolved.
-         */
-        internal fun modulesOnPath(sets: List<SetProjects>, onPath: Set<File>): List<File>? {
-            val directories = LinkedHashSet<File>()
-            for (set in sets) {
-                if (set.classesDirs.none { it in onPath }) continue
-                directories += set.projectDirs.orNull ?: return null
-            }
-            return directories.toList()
-        }
-
-        /**
-         * The project directories a module script can reach the task from: the projects above the task's own, those on
-         * its class path and those whose tasks it depends on. Absent when any of the three is unknown (no project places
-         * under isolated projects, an unresolved class path, a task graph that was not walked), as a missing one would
-         * hide the projects behind it: the task then keeps the full run.
-         */
-        internal fun projectRoots(above: List<File>?, modules: List<File>?, depended: List<File>?): List<File>? =
-            if (above == null || modules == null || depended == null) null else above + modules + depended
-
-        /**
-         * The directories of the projects of this build that the runtime class path of [set] resolves, also those with
-         * no source or class output of their own (a platform, an aggregator of `api` dependencies), and of every project
-         * above each of those, short of the root: a child inherits the extra properties and the `gradle.properties` of
-         * its parents without naming them, wherever its directory lies. Absent when the resolution fails, also for a
-         * project of an included build: the caller then keeps the full run. Read at execution only for a source set on
-         * the task's path and only when a module script is in the diff; with the configuration cache, once when the
-         * entry is stored. No file is read: a listing that a task produces must not be read before that task ran. The
-         * projects are placed through [places], so no other project is asked at execution time.
-         */
-        private fun moduleDirectories(project: Project, set: SourceSet, places: ProjectPlaces): List<File>? {
-            try {
-                val configuration = project.configurations.findByName(set.runtimeClasspathConfigurationName) ?: return emptyList()
-                if (!configuration.isCanBeResolved) return emptyList()
-                val result = configuration.incoming.resolutionResult
-                val own = (result.root.id as? ProjectComponentIdentifier)?.build?.buildPath ?: return null
-                val directories = LinkedHashSet<File>()
-                for (component in result.allComponents) {
-                    val id = component.id as? ProjectComponentIdentifier ?: continue
-                    if (id.build.buildPath != own) return null
-                    directories += places.directory(id.projectPath) ?: return null
-                    directories += places.above(id.projectPath)
-                }
-                return directories.toList()
-            } catch (e: Exception) {
-                project.logger.info("testImpact: the runtime class path of ${project.path} could not be resolved, build scripts run in full", e)
-                return null
-            }
-        }
-
-        /**
-         * The directories of the projects of this build owning a task that [test] depends on, directly or through
-         * other tasks (`dependsOn(":b:distZip")`, the producer of an input), and of the projects above those: what
-         * such a task makes reaches the tests outside the class path. The task dependencies are walked once the task
-         * graph is ready, which is still configuration time with or without the configuration cache; nothing asks a
-         * task or a project at execution time. Absent when the graph was ready before this was asked for, when the
-         * walk fails, and under isolated projects, which forbid it ([places] is null): the caller then keeps the full
-         * run.
-         */
-        private fun dependedProjects(project: Project, test: Test, places: ProjectPlaces?): Provider<List<File>> {
-            val walked = AtomicReference<List<File>?>()
-            if (places != null) {
-                try {
-                    project.gradle.taskGraph.whenReady { walked.set(dependedDirectories(project, test, places)) }
-                } catch (e: Exception) {
-                    project.logger.info("testImpact: the task graph of ${test.path} cannot be watched, build scripts run in full", e)
-                }
-            }
-            return project.providers.provider { walked.get() }
-        }
-
-        /**
-         * Only the task dependencies are walked, never a file collection, so no listing is read before the task that
-         * writes it ran. A task is placed by its path, never through `Task.project`; a path this build does not hold
-         * (an included build's task) adds nothing.
-         */
-        private fun dependedDirectories(project: Project, test: Test, places: ProjectPlaces): List<File>? {
-            try {
-                val seen = LinkedHashSet<Task>()
-                val pending = ArrayDeque<Task>()
-                pending.add(test)
-                while (pending.isNotEmpty()) {
-                    val task = pending.removeFirst()
-                    for (dependency in task.taskDependencies.getDependencies(task)) {
-                        if (seen.add(dependency)) pending.add(dependency)
-                    }
-                }
-                val directories = LinkedHashSet<File>()
-                for (task in seen) {
-                    val owner = task.path.substringBeforeLast(':').ifEmpty { ":" }
-                    directories += places.directory(owner) ?: continue
-                    directories += places.above(owner)
-                }
-                return directories.toList()
-            } catch (e: Exception) {
-                project.logger.info("testImpact: the task dependencies of ${test.path} could not be resolved, build scripts run in full", e)
-                return null
-            }
-        }
 
         private fun sources(sourceSet: SourceSet): Set<File> {
             val kotlin = (sourceSet as ExtensionAware).extensions.findByName(KOTLIN_SOURCES) as? SourceDirectorySet

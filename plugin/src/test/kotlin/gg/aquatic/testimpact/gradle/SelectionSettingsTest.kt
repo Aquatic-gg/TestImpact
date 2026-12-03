@@ -57,28 +57,30 @@ class SelectionSettingsTest {
     @Test
     fun `broad rules default to none and are carried`() {
         assertEquals(emptySet(), settings().broadRules)
-        val value = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic", "wide-change"))
-        assertEquals(setOf("build-logic", "wide-change"), value.broadRules)
-        assertTrue(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.BUILD_LOGIC))
-        assertFalse(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.UNKNOWN_FILE_TYPE))
+        val value = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("unknown-file-type", "wide-change"))
+        assertEquals(setOf("unknown-file-type", "wide-change"), value.broadRules)
+        assertTrue(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.UNKNOWN_FILE_TYPE))
+        assertFalse(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.BUILD_LOGIC))
     }
 
     @Test
     fun `an unknown broad rule is rejected and the valid ids are named`() {
-        val message = problem { SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("resource-change")) }
-        assertTrue(message.contains("broadRules"), message)
-        assertTrue(message.contains("resource-change"), message)
-        assertTrue(message.contains("build-logic, unknown-file-type, wide-change"), message)
+        for (id in listOf("resource-change", "build-logic")) {
+            val message = problem { SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf(id)) }
+            assertTrue(message.contains("broadRules"), message)
+            assertTrue(message.contains("'$id'"), message)
+            assertTrue(message.endsWith("expected unknown-file-type, wide-change"), message)
+        }
     }
 
     @Test
     fun `the fingerprint changes with the broad rules only when there are some`() {
         val base = settings().settingsFingerprint()
         assertEquals(base, SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, emptyList()).settingsFingerprint())
-        val broad = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic"))
+        val broad = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("unknown-file-type"))
         assertNotEquals(base, broad.settingsFingerprint())
-        val reordered = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("wide-change", "build-logic"))
-        val sorted = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic", "wide-change"))
+        val reordered = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("wide-change", "unknown-file-type"))
+        val sorted = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("unknown-file-type", "wide-change"))
         assertEquals(sorted.settingsFingerprint(), reordered.settingsFingerprint())
     }
 

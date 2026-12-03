@@ -13,8 +13,8 @@ import java.nio.file.attribute.BasicFileAttributes
 /**
  * Reads the build logic of a build from the worktree for [LogicSources]: the scripts and the Kotlin, Java and Groovy
  * sources below `buildSrc`, `build-logic` and `gradle`, and below every build the settings script includes by a
- * constant path inside the repository; the settings scripts of the build and of the builds found there. A plugin that
- * comes as a binary, or from a build outside the repository, has no text to read and is left out. Never throws: what
+ * constant path inside the repository. The settings scripts are read only to find those builds and to check that a
+ * nested build includes nothing outside the directories read; their text is not kept. A plugin that comes as a binary, or from a build outside the repository, has no text to read and is left out. Never throws: what
  * cannot be read in full (an unreadable file, an included build whose path is computed or, for a nested build, lies
  * outside the directories read, more than [MAX_FILES] files or [MAX_BYTES] of text) gives sources without texts.
  */
@@ -87,11 +87,11 @@ internal object BuildLogicReader {
                     override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = throw Unreadable()
                 })
             }
-            return LogicSources(texts, settings)
+            return LogicSources(texts)
         } catch (_: IOException) {
-            return LogicSources(null, settings)
+            return LogicSources(null)
         } catch (_: RuntimeException) {
-            return LogicSources(null, settings)
+            return LogicSources(null)
         }
     }
 

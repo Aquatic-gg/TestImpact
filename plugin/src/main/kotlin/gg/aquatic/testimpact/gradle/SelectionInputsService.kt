@@ -70,12 +70,6 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val logic = OncePerKey<Pair<Path, String>, LogicSources> { (top, rootDir) -> BuildLogicReader.read(top, rootDir) }
 
-    private val beyond = OncePerKey<BuildKey, Boolean> { (top, rootDir, scripts, modules) ->
-        BuildReach.reachesBeyond(logic.get(top to rootDir), rootDir, scripts, modules) { script ->
-            if (isFile(top, script)) scriptContent(top, null, script, false) else ""
-        }
-    }
-
     private val logicNamed = OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
         BuildReach.namedByLogic(logic.get(top to rootDir), path)
     }
@@ -95,12 +89,11 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     fun contentHash(top: Path, path: String): String = contents.get(normal(top) to path)
 
     /**
-     * The text of a build script at the merge base ([base]) or in the worktree, null when it is missing, over
-     * [MAX_SCRIPT_BYTES], not valid text or cannot be read; a caller that gets null must assume the worst.
+     * The text of a build script in the worktree, null when it is missing, over [MAX_SCRIPT_BYTES], not valid text or
+     * cannot be read; a caller that gets null must assume the worst.
      */
-    fun scriptContent(top: Path, baseRef: String?, path: String, base: Boolean): String? {
-        val bytes = if (base) baseBytes(top, baseRef, path) else worktreeBytes(top, path)
-        if (bytes == null || bytes.size > MAX_SCRIPT_BYTES) return null
+    fun scriptContent(top: Path, path: String): String? {
+        val bytes = worktreeBytes(top, path) ?: return null
         return try {
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
         } catch (_: CharacterCodingException) {
@@ -114,29 +107,9 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
      */
     fun logicSources(top: Path, rootDir: String): LogicSources = logic.get(normal(top) to rootDir)
 
-    /**
-     * Whether a project script of [scripts] (repo-relative, null for one outside the repository), the build logic or
-     * a settings script of the build may get hold of another project, or of a file in one of [modules] (the
-     * repo-relative directories of the projects other than the root), see [BuildReach.reachesBeyond]; decided once
-     * per build from the worktree. A script that cannot be read counts.
-     */
-    fun reachesBeyond(top: Path, rootDir: String, scripts: List<String?>, modules: List<String>): Boolean =
-        beyond.get(BuildKey(normal(top), rootDir, scripts, modules))
-
-    private data class BuildKey(val top: Path, val rootDir: String, val scripts: List<String?>, val modules: List<String>)
-
     /** Whether the build logic of the build names the data file [path], see [BuildReach.namedByLogic]. */
     fun namedByLogic(top: Path, rootDir: String, path: String): Boolean =
         logicNamed.get(Triple(normal(top), rootDir, path))
-
-    private fun isFile(top: Path, path: String): Boolean = try {
-        Files.isRegularFile(top.resolve(path))
-    } catch (_: InvalidPathException) {
-        true
-    }
-
-    private fun baseBytes(top: Path, baseRef: String?, path: String): ByteArray? =
-        (gitReads.get(normal(top) to baseRef) as? GitRead.Ok)?.before?.get(path)
 
     private fun worktreeBytes(top: Path, path: String): ByteArray? = try {
         val root = normal(top)
@@ -215,7 +188,6 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         contents.clear()
         hashers.clear()
         logicNamed.clear()
-        beyond.clear()
         logic.clear()
         candidates.clear()
         watches.clear()

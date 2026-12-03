@@ -194,55 +194,24 @@ class FallbackRulesTest {
         assertNull(FallbackRules.forHistory(FallbackFacts(RunRecord("17"), "")))
     }
 
-    private fun reaching(result: BuildScriptReach.Reach, dataFiles: Boolean = true) = TaskReach(dataFiles) { _, _ -> result }
+    private val narrowing = TaskReach(true)
 
     private fun verdictOf(reach: TaskReach, vararg files: ChangedFile) = FallbackRules.forChanges(known(*files), reach)
 
     @Test
-    fun `a script that does not reach the task fires nothing`() {
-        val script = file("app/build.gradle.kts", FileKind.BUILD_LOGIC)
-        assertNull(verdictOf(reaching(BuildScriptReach.Reach.NOT_REACHED), script))
-        assertTrue(FallbackRules.unreached(script, reaching(BuildScriptReach.Reach.NOT_REACHED)))
-    }
-
-    @Test
-    fun `a script that reaches the task forces build-logic for this task only`() {
-        val script = file("core/build.gradle.kts", FileKind.BUILD_LOGIC)
-        val verdict = verdictOf(reaching(BuildScriptReach.Reach.REACHED), script)
-        assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)
-        assertFalse(verdict!!.changeWide)
-        assertFalse(FallbackRules.unreached(script, reaching(BuildScriptReach.Reach.REACHED)))
-    }
-
-    @Test
-    fun `a cross project script stays a project wide build-logic change`() {
-        val verdict = verdictOf(reaching(BuildScriptReach.Reach.CROSS_PROJECT), file("app/build.gradle.kts", FileKind.BUILD_LOGIC))
-        assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)
-        assertTrue(verdict!!.changeWide)
-    }
-
-    @Test
-    fun `one wide build-logic file makes the whole verdict wide`() {
-        val reach = TaskReach(true) { path, _ ->
-            if (path.startsWith("core/")) BuildScriptReach.Reach.REACHED else BuildScriptReach.Reach.CROSS_PROJECT
+    fun `a module build script keeps the project wide full run while data files are narrowed`() {
+        for (path in listOf("app/build.gradle.kts", "core/build.gradle", "modules/a/gradle.properties", "build.gradle.kts")) {
+            val verdict = verdictOf(narrowing, file(path, FileKind.BUILD_LOGIC))
+            assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule, path)
+            assertTrue(verdict!!.changeWide, path)
         }
-        val verdict = verdictOf(reach, file("core/build.gradle.kts", FileKind.BUILD_LOGIC), file("x/build.gradle.kts", FileKind.BUILD_LOGIC))
-        assertTrue(verdict!!.changeWide)
-    }
-
-    @Test
-    fun `a dependency change is never narrowed by a script that does not reach the task`() {
-        val verdict = verdictOf(
-            reaching(BuildScriptReach.Reach.NOT_REACHED),
-            file("app/build.gradle.kts", FileKind.BUILD_LOGIC),
-            file("gradle/libs.versions.toml", FileKind.BUILD_LOGIC),
-        )
-        assertEquals(FullRunRule.DEPENDENCY_CHANGE, verdict?.rule)
+        val mixed = verdictOf(narrowing, file("app/build.gradle.kts", FileKind.BUILD_LOGIC), file("m/src/test/data/x.json", FileKind.OTHER))
+        assertEquals(FullRunRule.BUILD_LOGIC, mixed?.rule)
     }
 
     @Test
     fun `a data file in a source tree is left to the selection and any other unknown file is not`() {
-        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        val reach = narrowing
         for (path in listOf("m/src/test/data/x.json", "m/src/main/docs/n.md", "m/src/main/docs/n.adoc", "m/src/x/y.rst", "m/src/x/y.txt", "m/src/test/y.csv", "m/src/x/y.md")) {
             assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
         }
@@ -253,17 +222,17 @@ class FallbackRulesTest {
 
     @Test
     fun `a data file a build script names keeps the full run for this task only`() {
-        val reach = TaskReach(true, { path -> path.startsWith("m/src/test/schema/") }) { _, _ -> BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT }
+        val reach = TaskReach(true) { path -> path.startsWith("m/src/test/schema/") }
         val verdict = verdictOf(reach, file("m/src/test/schema/x.json", FileKind.OTHER))
         assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdict?.rule)
         assertEquals(false, verdict?.changeWide)
         assertNull(verdictOf(reach, file("m/src/test/data/x.json", FileKind.OTHER)))
-        assertNull(verdictOf(reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT), file("m/src/test/schema/x.json", FileKind.OTHER)))
+        assertNull(verdictOf(narrowing, file("m/src/test/schema/x.json", FileKind.OTHER)))
     }
 
     @Test
     fun `json and csv in the main source set may feed a code generator and stay unknown`() {
-        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        val reach = narrowing
         for (path in listOf("m/src/main/openapi/schema.json", "m/src/main/graphql/data.csv", "m/src/main/x/Y.JSON")) {
             assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
         }
@@ -271,7 +240,7 @@ class FallbackRulesTest {
 
     @Test
     fun `json and csv are narrowed only in known test source sets`() {
-        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        val reach = narrowing
         for (path in listOf(
             "m/src/test/resources/x.json", "m/src/integrationTest/resources/x.json", "m/src/functionalTest/x.csv",
             "m/src/jmh/data/x.json", "m/src/fooTest/resources/x.json",
@@ -286,7 +255,7 @@ class FallbackRulesTest {
 
     @Test
     fun `json in a module nested under src or in a multiplatform main set stays unknown`() {
-        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT)
+        val reach = narrowing
         for (path in listOf(
             "src/gen/src/main/api.json", "m/src/gen/src/main/data/x.csv", "m/src/commonMain/graphql/schema.json",
             "m/src/jvmMain/data/x.json", "m/src/main/x/src/test/y.json",
@@ -300,8 +269,7 @@ class FallbackRulesTest {
 
     @Test
     fun `without data narrowing a data file in a source tree is unknown`() {
-        val reach = reaching(BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT, dataFiles = false)
-        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file("m/src/test/data/x.json", FileKind.OTHER))?.rule)
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(TaskReach.NONE, file("m/src/test/data/x.json", FileKind.OTHER))?.rule)
     }
 
     @Test

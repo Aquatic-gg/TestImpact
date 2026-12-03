@@ -43,7 +43,7 @@ internal object FallbackRules {
 
     /**
      * The detection failure, then the changed files; null when every changed file is one the selection can map.
-     * With the default [reach] every build script and every file of an unknown kind forces the full run.
+     * Every build script forces the full run; with the default [reach] so does every file of an unknown kind.
      */
     fun forChanges(detection: ChangeDetection, reach: TaskReach = TaskReach.NONE): Verdict? = when (detection) {
         is ChangeDetection.Unknown -> Verdict(
@@ -78,14 +78,7 @@ internal object FallbackRules {
         -> false
     }
 
-    /**
-     * Whether [file] is a build script that [reach] judged not to reach the task: no rule fires for it, and the seed
-     * mapping must not treat it as a build-logic change either.
-     */
-    fun unreached(file: ChangedFile, reach: TaskReach): Boolean =
-        listOfNotNull(file.before, file.after).any { it.kind == FileKind.BUILD_LOGIC } && ruleOf(file, reach) == null
-
-    /** A rule a changed file fires; [perTask] when it holds for this task only, because the reach of a script was judged. */
+    /** A rule a changed file fires; [perTask] when it holds for this task only, because a script of the task names the file. */
     private data class Hit(val rule: FullRunRule, val perTask: Boolean = false)
 
     private fun forFiles(files: List<ChangedFile>, reach: TaskReach): Verdict? {
@@ -98,10 +91,7 @@ internal object FallbackRules {
 
     private fun ruleOf(file: ChangedFile, reach: TaskReach): Hit? {
         val sides = listOfNotNull(file.before, file.after)
-        val hits = listOfNotNull(
-            file.before?.let { ruleOf(it, true, reach) },
-            file.after?.let { ruleOf(it, false, reach) },
-        ).toMutableList()
+        val hits = sides.mapNotNull { ruleOf(it, reach) }.toMutableList()
         if (sides.any { it.kind == FileKind.SOURCE } && unmapped(file)) hits.add(Hit(FullRunRule.NO_INDEX))
         if (sides.any { it.kind == FileKind.RESOURCE } && sides.any { it.kind != FileKind.RESOURCE }) {
             hits.add(Hit(FullRunRule.RESOURCE_CHANGE))
@@ -110,7 +100,7 @@ internal object FallbackRules {
         return Hit(rule, hits.filter { it.rule == rule }.all { it.perTask })
     }
 
-    private fun ruleOf(side: FileSnapshot, base: Boolean, reach: TaskReach): Hit? {
+    private fun ruleOf(side: FileSnapshot, reach: TaskReach): Hit? {
         val path = side.path
         val name = path.substringAfterLast('/')
         return when {
@@ -118,12 +108,7 @@ internal object FallbackRules {
                 Hit(FullRunRule.DEPENDENCY_CHANGE)
             name in TOOLCHAIN_NAMES || TOOLCHAIN_PATHS.any { path == it || path.endsWith("/$it") } ->
                 Hit(FullRunRule.TOOLCHAIN_CHANGE)
-            side.kind == FileKind.BUILD_LOGIC -> when (reach.script(path, base)) {
-                BuildScriptReach.Reach.NOT_REACHED -> null
-                BuildScriptReach.Reach.REACHED -> Hit(FullRunRule.BUILD_LOGIC, perTask = true)
-                BuildScriptReach.Reach.CROSS_PROJECT, BuildScriptReach.Reach.NOT_A_MODULE_SCRIPT ->
-                    Hit(FullRunRule.BUILD_LOGIC)
-            }
+            side.kind == FileKind.BUILD_LOGIC -> Hit(FullRunRule.BUILD_LOGIC)
             side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> Hit(FullRunRule.RESOURCE_CHANGE)
             side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(path) ->
                 if (reach.dataNamed(path)) Hit(FullRunRule.UNKNOWN_FILE_TYPE, perTask = true) else null

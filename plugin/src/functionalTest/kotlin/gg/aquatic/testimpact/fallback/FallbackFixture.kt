@@ -10,24 +10,13 @@ import kotlin.test.assertTrue
 
 /** Writes the marker of a previous green full run, so a scenario does not start on the first-run fallback. */
 internal object FallbackFixture {
-    private val common = listOf("--warning-mode=fail", "--no-watch-fs", "--stacktrace")
-    private val flags = listOf("--configuration-cache") + common
+    private val flags = listOf("--configuration-cache", "--warning-mode=fail", "--no-watch-fs", "--stacktrace")
 
-    /**
-     * Runs a green build; [probe] puts the selection probe plugin on the classpath, [environment] is added to the
-     * build's environment. Without [configurationCache] the providers of the plugin are asked while the tasks run.
-     */
-    fun build(
-        root: Path,
-        vararg args: String,
-        probe: Boolean = false,
-        environment: Map<String, String> = emptyMap(),
-        configurationCache: Boolean = true,
-    ): BuildResult {
+    /** Runs a green build; [probe] puts the selection probe plugin on the classpath, [environment] is added to the build's environment. */
+    fun build(root: Path, vararg args: String, probe: Boolean = false, environment: Map<String, String> = emptyMap()): BuildResult {
         val base = if (probe) MultiModuleFixture.runner(root) else GradleRunner.create().withProjectDir(root.toFile()).withPluginClasspath()
         val runner = if (environment.isEmpty()) base else base.withEnvironment(System.getenv() + environment)
-        val mode = if (configurationCache) flags else listOf("--no-configuration-cache") + common
-        return runner.withArguments(args.toList() + mode).forwardOutput().build()
+        return runner.withArguments(args.toList() + flags).forwardOutput().build()
     }
 
     /** Runs a build that is expected to fail. */
