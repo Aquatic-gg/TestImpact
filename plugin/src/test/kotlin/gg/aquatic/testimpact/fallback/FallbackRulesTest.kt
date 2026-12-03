@@ -267,6 +267,41 @@ class FallbackRulesTest {
         }
     }
 
+    private fun inSourceRoot(path: String): ChangedFile {
+        val side = FileSnapshot(path, FileKind.OTHER, inSourceRoot = true)
+        return ChangedFile(ChangeStatus.MODIFIED, side, side)
+    }
+
+    @Test
+    fun `a data file under a configured source folder keeps the full run whatever its path says`() {
+        for (path in listOf(
+            "m/src/com/acme/FooTest.bar.approved.txt", "m/src/test/approvals/FooTest.bar.approved.txt",
+            "m/src/test/java/com/src/a/FooTest.x.approved.txt", "m/src/test/data/x.json", "m/src/jmh/budgets.json",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, inSourceRoot(path))?.rule, path)
+        }
+        val renamed = ChangedFile(
+            ChangeStatus.RENAMED,
+            FileSnapshot("m/src/test/approvals/x.txt", FileKind.OTHER, inSourceRoot = true),
+            FileSnapshot("m/src/test/data/x.txt", FileKind.OTHER),
+        )
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, renamed)?.rule)
+    }
+
+    @Test
+    fun `a code folder after any src of a path outside the configured folders keeps the full run`() {
+        for (path in listOf(
+            "m/src/test/java/com/src/a/FooTest.x.approved.txt", "m/src/test/kotlin/src/test/x.json",
+            "src/test/java/src/data/x.md",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, file(path, FileKind.OTHER))?.rule, path)
+        }
+        for (path in listOf("m/src/jmh/budgets.json", "src/jmh/budgets.json", "m/src/test/data/x.json")) {
+            assertNull(verdictOf(narrowing, file(path, FileKind.OTHER)), path)
+        }
+        assertNull(verdictOf(narrowing, file("README.md", FileKind.OTHER)))
+    }
+
     @Test
     fun `a data file a build script names keeps the full run for this task only`() {
         val reach = TaskReach(true) { path -> path.startsWith("m/src/test/schema/") }

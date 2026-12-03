@@ -11,11 +11,18 @@ internal object DataFiles {
     private val STRUCTURED = setOf("json", "csv")
 
     /**
-     * True for a file inside `src/<set>/` whose full-run rule is narrowed: a document in any set, json or csv only in a
+     * True for a file inside `src/<set>/`, outside every configured source folder of the projects, whose full-run rule
+     * is narrowed: a document in any set, json or csv only in a
      * known test set (`test`, `jmh`, `integrationTest`, `functionalTest` or a name ending in `Test`). The set is the
      * segment after the last `src/<set>/`, so a module nested under `src` is read as its own; a file below a main set
      * (`main`, or a `*Main` such as `commonMain`) stays in it even when a folder named `src` follows. Every other set
      * (Android variants such as `debug`, custom names) is production and keeps the full run.
+     */
+    fun isNarrowed(side: FileSnapshot): Boolean = !side.inSourceRoot && isNarrowed(side.path)
+
+    /**
+     * The path-only judgement for a file no configured source folder holds (see [FileSnapshot.inSourceRoot]): a file
+     * below a code folder after any `src` of the path is never narrowed.
      */
     fun isNarrowed(path: String): Boolean {
         val normal = path.replace('\\', '/')
@@ -28,13 +35,13 @@ internal object DataFiles {
     }
 
     /**
-     * True for a file below `src/<set>/java`, `kotlin`, `groovy` or `scala` of the last `src`: a library such as
-     * ApprovalTests builds the path of a file stored beside the test code at run time, so no string names it.
+     * True for a file below `src/<set>/java`, `kotlin`, `groovy` or `scala` of any `src` in the path, not only the last
+     * one, since a package may be named `src`: a library such as ApprovalTests builds the path of a file stored beside
+     * the test code at run time, so no string names it.
      */
     private fun inCodeRoot(path: String): Boolean {
         val segments = path.split('/')
-        val src = segments.indices.lastOrNull { segments[it] == SRC && segments.size - it >= 3 } ?: return false
-        return segments.size - src >= 4 && segments[src + 2] in CODE_ROOTS
+        return segments.indices.any { segments[it] == SRC && segments.size - it >= 4 && segments[it + 2] in CODE_ROOTS }
     }
 
     /** The segment after each `src` that has a set and something inside it, outermost first. */

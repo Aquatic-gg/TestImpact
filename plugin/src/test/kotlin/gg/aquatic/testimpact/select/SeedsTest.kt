@@ -212,6 +212,15 @@ class SeedsTest {
     }
 
     @Test
+    fun `a data file under a configured source folder is never a data seed`() {
+        val approved = modified(FileSnapshot("core/src/test/approvals/FooTest.bar.approved.txt", FileKind.OTHER, inSourceRoot = true))
+        val json = modified(FileSnapshot("core/src/test/data/expected.json", FileKind.OTHER, inSourceRoot = true))
+        val set = Seeds.from(known(approved, json))
+        assertEquals(emptyList(), set.data)
+        assertEquals(2, set.others.size)
+    }
+
+    @Test
     fun `a source file outside the roots is still not mapped and not a candidate`() {
         val set = Seeds.from(known(modified(FileSnapshot("x/Foo.kt", FileKind.OTHER))))
         assertEquals(SelectionUnknownReason.CHANGE_NOT_MAPPED, set.forced?.reason)

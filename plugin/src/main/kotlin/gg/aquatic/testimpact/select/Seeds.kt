@@ -60,7 +60,7 @@ internal object Seeds {
                     val gone = listOfNotNull(file.before?.path?.replace('\\', '/')?.takeIf { it != after })
                     val change = OtherChange(file.path, paths.distinct().sorted(), gone)
                     others.add(change)
-                    if (paths.any(DataFiles::isNarrowed)) data.add(change)
+                    if (listOfNotNull(file.before, file.after).any { DataFiles.isNarrowed(it) }) data.add(change)
                     null
                 }
 

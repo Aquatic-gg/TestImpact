@@ -143,7 +143,7 @@ internal object FallbackRules {
                 Hit(FullRunRule.TOOLCHAIN_CHANGE)
             side.kind == FileKind.BUILD_LOGIC -> Hit(FullRunRule.BUILD_LOGIC)
             side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> Hit(FullRunRule.RESOURCE_CHANGE)
-            side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(path) ->
+            side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(side) ->
                 if (reach.dataNamed(path)) Hit(FullRunRule.UNKNOWN_FILE_TYPE, perTask = true) else null
             side.kind == FileKind.OTHER &&
                 (name.substringAfterLast('.', "") in SOURCE_EXTENSIONS || DataFiles.inSourceTree(path)) ->
