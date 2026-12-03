@@ -44,11 +44,11 @@ The groups are looked at differently inside and outside the task's own test root
 When that stamp never reaches an assertion, vouch for it with `resultCacheTrust`:
 
 - `clock` or `random` lifts that group for every class outside the test roots;
-- a class pattern, with the syntax of `alwaysRun` (`com.example.Clocked`, `*Stamp`, `com.example.http.*`), lifts every group of that class and its nested classes. `duration`, `network` and `container` cannot be trusted as a whole: name the classes instead.
+- a class pattern, with the syntax of `alwaysRun` (`com.example.Clocked`, `*Stamp`, `com.example.http.*`), lifts every group of that class and its nested classes. `duration`, `network` and `container` cannot be trusted as a whole, and neither can a pattern made only of `*`: name the classes instead.
 
 The setting follows the usual order: `-PtestImpact.resultCacheTrust=clock,com.example.Stamp`, then the environment variable `TEST_IMPACT_RESULT_CACHE_TRUST`, then `testImpact { resultCacheTrust.add("clock") }`. Trust lifts a refusal into a plain miss: the class still has to pass 3 builds with its key before it is left out, and the trust is not part of any key, so withdrawing it makes the cache refuse again at once. It never reaches a test class, and never reflection. You are the one who answers for it: a class that reads the clock and then decides a result stays reused while the key says nothing changed.
 
-The [report](Report-and-JSON-schema.md#report) and the console name the classes that keep the most test classes from having a key (`tainted by: com.example.Stamp (clock: java.lang.System.currentTimeMillis) 14`), at most 5 per task, so you see what to vouch for.
+The [report](Report-and-JSON-schema.md#report) (`report.txt` and `report.json` from `testImpactReport`; the console shows only the reused count) names the classes that keep the most test classes from having a key (`tainted by: com.example.Stamp (clock: java.lang.System.currentTimeMillis) 14`), at most 5 per task, so you see what to vouch for.
 
 ## What a run that reused classes does
 

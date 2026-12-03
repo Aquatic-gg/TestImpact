@@ -43,6 +43,7 @@ internal object ResultCacheTrustResolution {
     private fun problem(entry: String): String? = when {
         entry.length > SeedRules.MAX_LENGTH -> "is longer than ${SeedRules.MAX_LENGTH} characters"
         entry.lowercase() in untrustable -> "cannot be trusted as a group, name the classes instead"
+        entry.all { it == '*' } -> "matches every class, name the classes instead"
         entry == NondeterminismPolicy.TRUST_CLOCK || entry == NondeterminismPolicy.TRUST_RANDOM -> null
         !SeedRules.isPattern(entry) -> "is neither clock, random nor a class name pattern"
         else -> null

@@ -45,6 +45,14 @@ class ResultCacheTrustResolutionTest {
     }
 
     @Test
+    fun `a pattern made only of stars is rejected`() {
+        for (entry in listOf("*", "**")) {
+            val error = assertFailsWith<IllegalArgumentException> { ResultCacheTrustResolution.resolve(entry, null, emptySet()) }
+            assertTrue("name the classes instead" in error.message.orEmpty())
+        }
+    }
+
+    @Test
     fun `an invalid entry names the environment variable`() {
         val error = assertFailsWith<IllegalArgumentException> {
             ResultCacheTrustResolution.resolve(null, "clock,a b\u0001", emptySet())

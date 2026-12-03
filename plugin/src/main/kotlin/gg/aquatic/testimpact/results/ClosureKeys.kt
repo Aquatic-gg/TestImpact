@@ -89,7 +89,7 @@ internal class ClosureKeys private constructor(
             graph: DependencyGraph,
             seeds: SeedGraph,
             contents: Map<String, ContentKey>,
-            policy: NondeterminismPolicy = NondeterminismPolicy.NONE,
+            policy: NondeterminismPolicy,
         ): ClosureKeys {
             val names = graph.classes
             val count = names.size

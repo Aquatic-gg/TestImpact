@@ -127,7 +127,7 @@ tasks[].resultCache.tainting[].reason | string | `nondeterministic` or `dynamic`
 tasks[].resultCache.tainting[].groups | array | what it reads outside its inputs and blocks reuse; empty for `dynamic`
 tasks[].resultCache.tainting[].groups[] | string | `duration`, `clock`, `random`, `network` or `container`
 tasks[].resultCache.tainting[].apis | array | the first call of each group, in the order of `groups`
-tasks[].resultCache.tainting[].apis[] | string | `owner.name` of the call
+tasks[].resultCache.tainting[].apis[] | string | `owner.name` of the call, or the sentence `seeded random source built from the time` for a seeded random source
 tasks[].resultCache.tainting[].classes | number | test classes of the task it keeps from having a key
 totals | object | sums over the tasks
 totals.tasks | number | Test tasks

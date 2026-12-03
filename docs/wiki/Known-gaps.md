@@ -44,7 +44,7 @@ What the [result cache](Result-cache.md) cannot see, so a class can be left out 
 - The environment variables a test reads from the shell. Only the entries the build script adds to the task are part of the key; the ones the task inherits differ between shells and would stop any sharing. A test that reads such a variable should set it in the build, or be listed in `alwaysRun`.
 - Test order pollution: a class is judged alone, so a class that passes only after another one set shared state (a static field, a file in the temp directory, a database) can be left out although a full run would fail it.
 - A clock, random source or network call inside a library. Only the call sites of project classes are looked at, so a library that reads the clock internally stays invisible.
-- A random source reached through a field (`Random.Default`, `list.random()`) is not seen, because only method and constructor calls are looked at. A fixed-seed source is not counted, and neither is one whose seed comes from a place the scan does not follow.
+- A random source passed as a value (`list.random()`, `shuffled(Random)`) is not seen, because only the call that builds or fetches a source (`Random.Default`, `new Random()`) is looked at. A fixed-seed source is not counted, and neither is one whose seed comes from a place the scan does not follow.
 - A class vouched for with `resultCacheTrust` stays reused while its key does not move, even if it reads the clock and then decides a result.
 - A duration read outside the test roots is ignored: production code that branches on `System.nanoTime` can change a result without moving any key.
 - Files and services outside the build that a test reads, as for any selection.
