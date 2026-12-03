@@ -36,3 +36,13 @@ A changed resource selects the classes that name it. A class names a resource by
 - An include that is not a descriptor, and everything below `META-INF/maven/`.
 
 When the reading is unknown or doubtful, the task runs in full with `resource-change`; this is the safe side.
+
+## Result cache
+
+What the [result cache](Result-cache.md) cannot see, so a class can be left out although it would fail:
+
+- The environment variables a test reads from the shell. Only the entries the build script adds to the task are part of the key; the ones the task inherits differ between shells and would stop any sharing. A test that reads such a variable should set it in the build, or be listed in `alwaysRun`.
+- Test order pollution: a class is judged alone, so a class that passes only after another one set shared state (a static field, a file in the temp directory, a database) can be left out although a full run would fail it.
+- A clock, random source or network call inside a library. Only the call sites of project classes are looked at, so a library that reads the clock internally stays invisible.
+- Files and services outside the build that a test reads, as for any selection.
+- An absolute path in a JVM argument, a system property or the working directory (outside the project) is part of the key, so two checkouts in different directories do not share entries for such a task.
