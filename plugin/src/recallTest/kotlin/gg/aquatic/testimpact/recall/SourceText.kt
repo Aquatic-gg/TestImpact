@@ -19,6 +19,7 @@ internal class SourceText private constructor(
         JSON(false),
         TEXT(false),
         GRADLE(false),
+        CONVENTION_SCRIPT(false),
     }
 
     fun replaceLine(index: Int, replacement: String): String = buildString {
@@ -71,7 +72,7 @@ internal class SourceText private constructor(
         }
 
         private fun isDataFile(path: String, content: String, language: Language): Boolean =
-            !language.isCode && language != Language.GRADLE && !isResource("/$path", content)
+            !language.isCode && language != Language.GRADLE && language != Language.CONVENTION_SCRIPT && !isResource("/$path", content)
 
         private fun isResource(rooted: String, content: String): Boolean =
             "/src/main/resources/" in rooted || SCENARIO_MARK.containsMatchIn(content)
@@ -83,6 +84,8 @@ internal class SourceText private constructor(
                 extension == "kt" && inCodeRoot(rooted) -> Language.KOTLIN
                 extension == "java" && inCodeRoot(rooted) -> Language.JAVA
                 path.endsWith(".gradle.kts") -> if (SCRIPT_MARKER in content) Language.GRADLE else null
+                path.endsWith(".gradle") && (rooted.startsWith("/gradle/") || "/build-logic/" in rooted) ->
+                    if (SCRIPT_MARKER in content) Language.CONVENTION_SCRIPT else null
                 isResource(rooted, content) -> RESOURCE_LANGUAGES[extension]
                 "/src/" in rooted && "/resources/" !in rooted -> DATA_LANGUAGES[extension]
                 else -> null

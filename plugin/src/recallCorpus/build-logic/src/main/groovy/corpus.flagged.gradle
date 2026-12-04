@@ -1,0 +1,3 @@
+tasks.withType(Test).configureEach {
+    systemProperty "corpus.flag", "on" // recall-mutant: the flag the convention plugin gives the tests
+}

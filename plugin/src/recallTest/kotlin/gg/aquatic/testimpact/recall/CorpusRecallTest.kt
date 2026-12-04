@@ -30,8 +30,8 @@ class CorpusRecallTest {
                 partial = run.partial,
             )
             val report = RecallReport(header, run.score, run.perMode)
-            val text = report.text() + run.mismatches.joinToString("") { "mismatch: $it\n" }
-            CorpusFixture.writeReport("recall-corpus", text, report.json())
+            val text = report.text() + run.mismatches.joinToString("") { "mismatch: $it\n" } + fullTasksByRule(run.score.results)
+            CorpusFixture.writeReport(if (broadBuildLogic) "recall-corpus-broad-build-logic" else "recall-corpus", text, report.json())
 
             val total = run.score.total
             assertEquals(HarnessModes.runnable.map { it.id }, run.perMode.keys.toList(), "every runnable mode must have run:\n$text")
@@ -53,7 +53,12 @@ class CorpusRecallTest {
             val saving = total.saving ?: 0.0
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
             assertNarrowedRules(run.score.results, text)
-            assertReadmeFigures(total)
+            if (broadBuildLogic) {
+                assertConventionBroad(run.score.results, text)
+            } else {
+                assertConventionNarrowing(run.score.results, text)
+                assertReadmeFigures(total)
+            }
             for ((kind, metrics) in run.score.perKind) {
                 if (kind in FULL_BY_RULE) continue
                 assertTrue(metrics.killed > metrics.fullFallback, "no killed mutant of $kind was decided by the selection itself:\n$text")
@@ -101,6 +106,45 @@ class CorpusRecallTest {
         assertTrue(constant.outcome == Outcome.CAUGHT, "the one-module wide constant escaped:\n$text")
     }
 
+    /**
+     * A change of a precompiled convention plugin runs in full only in the project that applies it, here `appk` through
+     * `corpus.base`, which applies `corpus.flagged`; every other test task is selected and runs nothing. A script applied by
+     * file has no model, so every task runs in full.
+     */
+    private fun assertConventionNarrowing(results: List<ClassifiedMutant>, text: String) {
+        val plugin = results.filter { it.observation.mutant.path.startsWith(LOGIC_BUILD) }
+        assertTrue(plugin.isNotEmpty(), "the convention plugin was not mutated:\n$text")
+        for (mutant in plugin) {
+            val observation = mutant.observation
+            assertTrue(mutant.isKilled && mutant.outcome == Outcome.CAUGHT, "the convention plugin mutant escaped:\n$text")
+            assertEquals(mapOf(APPLIER_TASK to BUILD_LOGIC), observation.fullTasks, "only the applier may run in full:\n$text")
+            val others = observation.executedByTask.filterKeys { it != APPLIER_TASK }.filterValues { it.isNotEmpty() }
+            assertEquals(emptyMap(), others, "a project that does not apply the plugin ran tests:\n$text")
+        }
+        val script = results.filter { it.observation.mutant.path == EXTRA_SCRIPT }
+        assertTrue(script.isNotEmpty(), "the applied script was not mutated:\n$text")
+        for (mutant in script) {
+            assertTrue(mutant.isKilled && mutant.outcome == Outcome.CAUGHT, "the applied script mutant escaped:\n$text")
+            val tasks = mutant.observation.fullTasks
+            assertTrue(tasks.size > 1 && tasks.values.all { it == BUILD_LOGIC }, "an applied script must keep every task full with $BUILD_LOGIC, got $tasks:\n$text")
+        }
+    }
+
+    /** With `build-logic` kept broad the old behaviour returns: a convention plugin change runs every task in full. */
+    private fun assertConventionBroad(results: List<ClassifiedMutant>, text: String) {
+        val convention = results.filter { it.observation.mutant.kind == MutantKind.CHANGE_CONVENTION_PLUGIN }
+        assertTrue(convention.isNotEmpty(), "no convention plugin mutant was planned:\n$text")
+        for (mutant in convention) {
+            val tasks = mutant.observation.fullTasks
+            assertTrue(tasks.size > 1 && tasks.values.all { it == BUILD_LOGIC }, "broad build-logic must run every task in full, got $tasks:\n$text")
+        }
+    }
+
+    private fun fullTasksByRule(results: List<ClassifiedMutant>): String {
+        val counts = results.flatMap { it.observation.fullTasks.values }.groupingBy { it }.eachCount().toSortedMap()
+        return "full tasks by rule: " + counts.entries.joinToString(", ") { "${it.key}=${it.value}" } + "\n"
+    }
+
     private fun assertReadmeFigures(total: KindMetrics) {
         val docsRoot = Path.of(requireNotNull(System.getProperty("testimpact.docsRoot")) { "testimpact.docsRoot is not set" })
         val readme = Files.readString(docsRoot.resolve("docs/wiki/Recall-and-validation.md"))
@@ -140,8 +184,23 @@ class CorpusRecallTest {
         const val READ_DATA = "core/src/test/data/expected.json"
 
         val UNKNOWN_FILE_TYPE = FullRunRule.UNKNOWN_FILE_TYPE.id
+        val BUILD_LOGIC = FullRunRule.BUILD_LOGIC.id
+
+        /** The precompiled convention plugins of the corpus, a Groovy included build. */
+        const val LOGIC_BUILD = "build-logic/"
+
+        /** The one corpus project applying `corpus.base`, so also `corpus.flagged`. */
+        const val APPLIER_TASK = "modules/appk:test"
+
+        /** A script `core` applies by file. */
+        const val EXTRA_SCRIPT = "gradle/corpus-extra.gradle"
+
+        /** When set (an id list, e.g. `build-logic`) the corpus runs with those rules kept broad; the figures of the page are not checked. */
+        val broadBuildLogic: Boolean = System.getenv("TESTIMPACT_RECALL_BROAD_RULES")?.split(',')?.contains("build-logic") == true
 
         /** Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. */
-        val FULL_BY_RULE = setOf(MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE)
+        val FULL_BY_RULE = setOf(
+            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE, MutantKind.CHANGE_CONVENTION_PLUGIN,
+        )
     }
 }

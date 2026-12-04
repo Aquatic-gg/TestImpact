@@ -180,6 +180,21 @@ class SourceMutatorTest {
     }
 
     @Test
+    fun `a marked line of a convention plugin or an applied script is its own kind`() {
+        val script = "tasks.withType(Test).configureEach {\n    systemProperty \"corpus.flag\", \"on\" // recall-mutant: why\n}\n"
+        for (path in listOf("build-logic/src/main/groovy/corpus.flagged.gradle", "gradle/corpus-extra.gradle")) {
+            assertEquals(listOf(MutantKind.CHANGE_CONVENTION_PLUGIN), SourceMutator.enumerate(path, script).map { it.kind }, path)
+            assertEquals(
+                "    systemProperty \"corpus.flag\", \"on#\" // recall-mutant: why",
+                applied(script, MutantKind.CHANGE_CONVENTION_PLUGIN, path, 2),
+            )
+            assertNull(SourceMutator.apply(script, mutant(MutantKind.CHANGE_BUILD_SCRIPT, path, 2)))
+        }
+        assertEquals(emptyList(), SourceMutator.enumerate("build-logic/build.gradle", "plugins { }\n"))
+        assertEquals(emptyList(), SourceMutator.enumerate("docs/other.gradle", script))
+    }
+
+    @Test
     fun `a data file beside the sources is its own kind and a resource keeps its kind`() {
         val path = "core/src/test/data/expected.json"
         val json = "{\n  \"status\": \"ok\"\n}\n"
