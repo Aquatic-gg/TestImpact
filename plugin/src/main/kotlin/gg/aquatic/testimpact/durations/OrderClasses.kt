@@ -58,7 +58,7 @@ internal class OrderClasses(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val ORDERER_CLASS = "gg.aquatic.testimpact.orderer.TestImpactClassOrderer"
         const val ORDER_FILE_PROPERTY = "testimpact.order.file"
     }

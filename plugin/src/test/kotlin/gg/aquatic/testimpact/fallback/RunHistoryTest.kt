@@ -22,6 +22,28 @@ class RunHistoryTest {
     }
 
     @Test
+    fun `the fingerprints of a record read back`() {
+        val record = RunRecord("17", classpath = "a".repeat(64), config = "b".repeat(64))
+        assertTrue(RunHistory.write(file(), record))
+        assertEquals(record, RunHistory.read(file()))
+    }
+
+    @Test
+    fun `a marker written before the fingerprints reads without them`() {
+        Files.createDirectories(file().parent)
+        assertTrue(RunHistory.write(file(), RunRecord("17")))
+        val old = RunHistory.read(file())
+        assertNull(old?.classpath)
+        assertNull(old?.config)
+    }
+
+    @Test
+    fun `a fingerprint that is not a digest is dropped, not the record`() {
+        assertTrue(RunHistory.write(file(), RunRecord("17", classpath = "short", config = "B".repeat(64))))
+        assertEquals(RunRecord("17"), RunHistory.read(file()))
+    }
+
+    @Test
     fun `a record without a launcher reads back without one`() {
         assertTrue(RunHistory.write(file(), RunRecord(null)))
         assertEquals(RunRecord(null), RunHistory.read(file()))

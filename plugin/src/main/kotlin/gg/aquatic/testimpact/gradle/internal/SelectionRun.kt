@@ -4,18 +4,22 @@ import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.DetectionInput
+import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RedStateFile
 import gg.aquatic.testimpact.fallback.BuildReach
+import gg.aquatic.testimpact.fallback.DependencyDiff
 import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.fallback.ModuleReach
 import gg.aquatic.testimpact.fallback.InputNaming
 import gg.aquatic.testimpact.fallback.RunRecord
 import gg.aquatic.testimpact.fallback.ScriptNaming
+import gg.aquatic.testimpact.fallback.ScriptReach
 import gg.aquatic.testimpact.fallback.TaskReach
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
@@ -33,10 +37,13 @@ import gg.aquatic.testimpact.incremental.SnapshotCandidate
 import gg.aquatic.testimpact.incremental.SnapshotCandidates
 import gg.aquatic.testimpact.incremental.SnapshotFile
 import gg.aquatic.testimpact.incremental.TreeSnapshot
+import gg.aquatic.testimpact.seed.SeedGraph
+import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.select.SeedSet
 import gg.aquatic.testimpact.select.Seeds
 import gg.aquatic.testimpact.select.Selection
 import gg.aquatic.testimpact.select.TestSelector
+import gg.aquatic.testimpact.select.TestTaskInput
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
@@ -171,7 +178,7 @@ internal class SelectionRun private constructor(
         val red = RedStateFile.read(stateFile.toPath())
         val local = candidate?.let { SnapshotFile.readWithId(snapshotFile.toPath()) }
         val lookup = candidate?.let { baselineLookup(it, detection.files, fallback.facts(), local, red, inputs) }
-        val reach = reachOf(settings, inputs)
+        val reach = reachOf(settings, inputs, detection, input)
         FallbackRules.beforeSelection(detection, lookup?.facts ?: fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return reuse(
@@ -184,7 +191,8 @@ internal class SelectionRun private constructor(
                 ),
             )
         }
-        val seeds = Seeds.from(detection)
+        val seeded = withoutUnreachedScripts(detection, reach)
+        val seeds = Seeds.from(seeded)
         val select = { from: SeedSet ->
             TestSelector.select(
                 input,
@@ -210,7 +218,7 @@ internal class SelectionRun private constructor(
             lookup?.snapshot ?: local,
             red,
             { delta ->
-                val narrowSeeds = Seeds.from(detection.copy(files = delta))
+                val narrowSeeds = Seeds.from(withoutUnreachedScripts(detection.copy(files = delta), reach))
                 narrowSeeds to select(narrowSeeds)
             },
             decide,
@@ -227,6 +235,19 @@ internal class SelectionRun private constructor(
                 candidate = candidate,
             ),
         )
+    }
+
+    /**
+     * [detection] without the build scripts that [reach] judged unreached by this task: the change rules let them pass, so
+     * the seed mapping must not force the task for them again.
+     */
+    private fun withoutUnreachedScripts(detection: ChangeDetection, reach: TaskReach): ChangeDetection {
+        if (detection !is ChangeDetection.Known) return detection
+        val kept = detection.files.filterNot { file ->
+            val sides = listOfNotNull(file.before, file.after)
+            sides.isNotEmpty() && sides.all { it.kind == FileKind.BUILD_LOGIC && reach.scripts(it.path) == ScriptReach.Unreached }
+        }
+        return if (kept.size == detection.files.size) detection else detection.copy(files = kept)
     }
 
     /**
@@ -352,12 +373,20 @@ internal class SelectionRun private constructor(
 
     /**
      * What the change rules may narrow for this task: the documentation and data files of a source tree, unless the
-     * setting keeps `unknown-file-type` broad. A data file stays a full run when the Test inputs, a system property
-     * value, an argument provider or an added environment variable of the task names it, or a build script does. A
-     * changed build script is never narrowed. Build scripts are read from the worktree, each once.
+     * setting keeps `unknown-file-type` broad, and the build script of a module whose change is coordinate-only, unless
+     * the setting keeps `build-logic` broad. A data file stays a full run when the Test inputs, a system property
+     * value, an argument provider or an added environment variable of the task names it, or a build script does. Build
+     * scripts are read from the worktree, each once.
      */
-    private fun reachOf(settings: SelectionSettings, inputs: SelectionInputsService): TaskReach {
-        if (settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)) return TaskReach.NONE
+    private fun reachOf(
+        settings: SelectionSettings,
+        inputs: SelectionInputsService,
+        detection: ChangeDetection,
+        input: TestTaskInput,
+    ): TaskReach {
+        val data = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
+        val scripts = !settings.isBroad(FullRunRule.BUILD_LOGIC) && detection is ChangeDetection.Known
+        if (!data && !scripts) return TaskReach.NONE
         val top = inputs.topLevel(projectDir.toPath())
         val paths = RepoPaths(top)
         val texts = HashMap<String, ScriptText>()
@@ -399,7 +428,63 @@ internal class SelectionRun private constructor(
                     (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
             } || rootDir == null || inputs.namedByLogic(top, rootDir, path)
         }
-        return TaskReach(true, dataNamed)
+        val moduleScripts = if (scripts) moduleScripts(settings, inputs, detection as ChangeDetection.Known, input, top) else null
+        return TaskReach(data, if (data) dataNamed else { _ -> false }, moduleScripts)
+    }
+
+    /**
+     * Whether the changed build script of a module can still affect this task: its change must be dependency
+     * coordinates only, see [DependencyDiff], and the model must show the task unreached, see [ModuleReach]. Each
+     * script is judged once; the model of the task is read at the first script that needs it.
+     */
+    private fun moduleScripts(
+        settings: SelectionSettings,
+        inputs: SelectionInputsService,
+        detection: ChangeDetection.Known,
+        input: TestTaskInput,
+        top: Path,
+    ): (String) -> ScriptReach {
+        val judged = HashMap<String, ScriptReach>()
+        val model by lazy { capture.model() }
+        val layout = inputs.projectDirs()
+        val record = fallback.facts().history
+        val roots = input.testRoots + input.otherRoots
+        val named = { script: String ->
+            when (val seeds = inputs.seeds(roots, resourceRoots.files.map(File::toPath))) {
+                is SeedResult.Unknown -> true
+                is SeedResult.Known -> SeedGraph.of(seeds.inputs, settings.rules).namesFile(script)
+            }
+        }
+        return { script ->
+            judged.getOrPut(script) {
+                try {
+                    judgeScript(script, inputs, detection, top, ModuleReach.Task(taskPath, record, model, layout) { named(script) })
+                } catch (e: RuntimeException) {
+                    ScriptReach.Full("$script: the reach of the script could not be judged (${e.javaClass.name})", perTask = false)
+                }
+            }
+        }
+    }
+
+    private fun judgeScript(
+        script: String,
+        inputs: SelectionInputsService,
+        detection: ChangeDetection.Known,
+        top: Path,
+        task: ModuleReach.Task,
+    ): ScriptReach {
+        val name = script.substringAfterLast('/')
+        val segments = script.split('/')
+        if (name != "build.gradle" && name != "build.gradle.kts" || segments.size < 2 || segments.first() in BUILD_LOGIC_DIRECTORIES) {
+            return ScriptReach.Full("", perTask = false)
+        }
+        val diff = inputs.scriptDiff(top, detection.mergeBase, script)
+        val judgement = DependencyDiff.judge(diff.base, diff.head, diff.hunks, groovy = name == "build.gradle")
+        if (judgement.verdict != DependencyDiff.Verdict.COORDINATES) {
+            return ScriptReach.Full("$script: ${judgement.reason}", perTask = false)
+        }
+        val scriptDir = CanonicalPath.of(top.resolve(script).parent)
+        return ModuleReach.judge(script, scriptDir, task)
     }
 
     private fun millisSince(started: Long): Long = (System.nanoTime() - started) / NANOS_PER_MILLI
@@ -448,7 +533,7 @@ internal class SelectionRun private constructor(
                 own,
                 generateSequence(project) { it.parent }.map { it.buildFile }.toList(),
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
-                FallbackCapture.of(project, test),
+                FallbackCapture.of(project, test, capture),
                 snapshotFile(project, test.name),
                 EscalationWiring.stateFile(project, test.name).get().asFile,
                 baselineDirectory(project.gradle.gradleUserHomeDir),
