@@ -18,9 +18,17 @@ internal object ScratchTree {
 
     private const val ATTEMPTS = 5
     private const val RETRY_MILLIS = 100L
+    private const val BUDGET_MILLIS = 2_000L
     private val logger = Logging.getLogger(ScratchTree::class.java)
 
-    fun delete(root: Path) {
+    fun delete(
+        root: Path,
+        budgetMillis: Long = BUDGET_MILLIS,
+        clock: () -> Long = System::nanoTime,
+        sleeper: (Long) -> Unit = Thread::sleep,
+    ) {
+        val deadline = clock() + budgetMillis * 1_000_000L
+        fun remove(path: Path) = remove(path, deadline, clock, sleeper)
         val realRoot = try {
             root.toRealPath()
         } catch (e: IOException) {
@@ -64,7 +72,7 @@ internal object ScratchTree {
     }
 
     /** A file another process still holds open (Windows) is retried briefly; what stays is reported by the caller. */
-    private fun remove(path: Path) {
+    private fun remove(path: Path, deadline: Long, clock: () -> Long, sleeper: (Long) -> Unit) {
         for (attempt in 1..ATTEMPTS) {
             try {
                 Files.deleteIfExists(path)
@@ -73,10 +81,12 @@ internal object ScratchTree {
                 return
             } catch (_: IOException) {
                 if (attempt == ATTEMPTS || Files.isDirectory(path) && !isEmpty(path)) return
+                // Past the one deadline of the whole deletion a file is tried once and left for the next run.
+                if (clock() - deadline >= 0) return
                 // An interrupted cleanup stops retrying; what stays is reclaimed by the next run.
                 if (Thread.currentThread().isInterrupted) return
                 try {
-                    Thread.sleep(RETRY_MILLIS)
+                    sleeper(RETRY_MILLIS)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return

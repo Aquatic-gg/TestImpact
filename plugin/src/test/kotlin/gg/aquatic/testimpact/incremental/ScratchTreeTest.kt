@@ -60,6 +60,33 @@ class ScratchTreeTest {
     }
 
     @Test
+    fun `held files share one retry budget and never throw`() {
+        val root = temp.resolve("tree")
+        Files.createDirectories(root)
+        val first = root.resolve("a.txt")
+        val second = root.resolve("b.txt")
+        Files.writeString(first, "x")
+        Files.writeString(second, "x")
+        val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
+        if (!windows) root.toFile().setWritable(false)
+        var now = 0L
+        var slept = 0L
+        try {
+            val held = if (windows) listOf(RandomAccessFile(first.toFile(), "r"), RandomAccessFile(second.toFile(), "r")) else emptyList()
+            try {
+                ScratchTree.delete(root, budgetMillis = 150, clock = { now }, sleeper = { millis -> slept += millis; now += millis * 1_000_000L })
+            } finally {
+                held.forEach { it.close() }
+            }
+        } finally {
+            if (!windows) root.toFile().setWritable(true)
+        }
+
+        assertTrue(slept in 100L..200L, "slept $slept ms against a 150 ms budget")
+        assertTrue(Files.exists(root))
+    }
+
+    @Test
     fun `a junction or symlink inside the tree is removed without touching the folder it points at`() {
         val outside = temp.resolve("outside")
         Files.createDirectories(outside.resolve("deep"))
