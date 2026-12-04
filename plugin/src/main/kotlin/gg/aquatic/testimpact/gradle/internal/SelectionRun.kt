@@ -102,7 +102,11 @@ internal class SelectionRun private constructor(
 
     val taskPath: String get() = capture.taskPath
 
-    private val testInputsRead by lazy { testInputs.read() }
+    // Not a lazy delegate: the configuration cache would serialize it and so read the inputs while the entry is stored.
+    @Transient
+    private var inputsRead: TestInputCapture.Captured? = null
+
+    private fun testInputsRead(): TestInputCapture.Captured = inputsRead ?: testInputs.read().also { inputsRead = it }
 
     /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
     val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
@@ -398,7 +402,7 @@ internal class SelectionRun private constructor(
         // of the task's project, by a script one of those applies, or by the build logic, which may run for any
         // project; build logic that cannot be read names everything. The inputs are read when the first data file asks.
         val inputNaming by lazy {
-            val given = testInputsRead
+            val given = testInputsRead()
             given.unreadable?.let {
                 Logging.getLogger(SelectionRun::class.java)
                     .info("TestImpact {}: the Test inputs could not be read ({}), every data file counts as named", taskPath, it)
@@ -456,7 +460,7 @@ internal class SelectionRun private constructor(
             ?: return LogicVerdict.Unresolved("$path is not a precompiled script plugin that could be read on both sides")
         LogicEscape.escapes(path, before, after, logic)?.let { return LogicVerdict.Unresolved(it) }
         val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
-        val given = testInputsRead
+        val given = testInputsRead()
         given.unreadable?.let { return LogicVerdict.Unresolved("the inputs of the Test task could not be read ($it)") }
         val inputPaths = given.inputFiles + given.propertyValues
         val descriptors = inputs.pluginDescriptors(
