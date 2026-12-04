@@ -60,13 +60,15 @@ internal class BaselineRunner(
         offline: Boolean,
         initScripts: List<String>,
     ): BaselineRunResult {
-        val arguments = BaselineCommand.buildArguments(tasks, outerBaseRef, offline, initScripts)
+        BaselineCommand.buildArguments(tasks, outerBaseRef, offline, initScripts)
         val top = repository.topLevel(settingsDir)?.toRealPath() ?: return failed(OUTSIDE)
         val realSettings = settingsDir.toRealPath()
         if (!realSettings.startsWith(top)) return failed(OUTSIDE)
         val relative = top.relativize(realSettings)
         val (ref, commit) = repository.baseCommit(top, outerBaseRef)
             ?: return failed("the base ref${outerBaseRef?.let { " $it" }.orEmpty()} does not resolve to a commit; fetch it first")
+        // A detached scratch worktree has no branch to guess a base from, so the nested build gets the ref this run resolved.
+        val arguments = BaselineCommand.buildArguments(tasks, outerBaseRef ?: ref, offline, initScripts)
         val common = GitCommonDir.find(top) ?: return failed("the git directory of $top was not found")
         val repoId = GitCommonDir.repoId(common)
         val parent = top.parent ?: return failed("the repository $top has no parent directory for the scratch worktree")

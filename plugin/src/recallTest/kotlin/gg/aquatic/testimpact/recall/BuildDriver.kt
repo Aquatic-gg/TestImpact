@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.SelectionFile
+import gg.aquatic.testimpact.incremental.BaselineLaunch
 import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
 import java.io.File
 import java.io.IOException
@@ -187,11 +188,7 @@ internal class BuildDriver(
             if (resultCache && trust.isNotEmpty()) add("-PtestImpact.resultCacheTrust=${trust.joinToString(",")}")
             addAll(listOf("--init-script", initScript.toString()))
         }
-        val runner = GradleRunner.create()
-            .withProjectDir(root.toFile())
-            .withTestKitDir(testKitDir.toFile())
-            .withArguments(arguments)
-        if (external) distribution?.let { runner.withGradleDistribution(it) } else runner.withPluginClasspath()
+        val runner = gradleRunner(root, arguments)
         val started = System.nanoTime()
         val result: BuildResult = try {
             runner.build()
@@ -206,12 +203,37 @@ internal class BuildDriver(
         val reasons = failureReasons(result.output).mapKeys { resultKey(it.key, directories) }
         val unreadable = mutableListOf<String>()
         val lines = IncrementalLine.fromConsole(result.output, unreadable).mapKeys { resultKey(it.key, directories) }
+        return Execution(
+            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable,
+            notesOf(result, directories),
+        )
+    }
+
+    private fun gradleRunner(dir: Path, arguments: List<String>): GradleRunner {
+        val runner = GradleRunner.create()
+            .withProjectDir(dir.toFile())
+            .withTestKitDir(testKitDir.toFile())
+            .withArguments(arguments)
+        if (external) distribution?.let { runner.withGradleDistribution(it) } else runner.withPluginClasspath()
+        return runner
+    }
+
+    private fun notesOf(result: BuildResult, directories: Map<String, String>): List<String> {
         val outcomes = result.tasks.filter { it.path.substringAfterLast(':').contains("test", ignoreCase = true) }
             .map { "${resultKey(it.path, directories)} ${it.outcome}" }
-        val notes = outcomes + SNAPSHOT_NOTE.findAll(result.output).map { it.value.trim() }.toList()
-        return Execution(
-            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable, notes,
-        )
+        return outcomes + SNAPSHOT_NOTE.findAll(result.output).map { it.value.trim() }.toList()
+    }
+
+    /** The nested build of the baseline runner: the scratch checkout is built like any other, in this TestKit directory, so the baseline lands in its Gradle user home. */
+    override fun launcher(): BaselineLaunch = BaselineLaunch { dir, arguments ->
+        val runner = gradleRunner(dir, arguments + listOf("--info", "--init-script", initScript.toString()))
+        val (result, exit) = try {
+            runner.build() to 0
+        } catch (e: UnexpectedBuildFailure) {
+            e.buildResult to 1
+        }
+        lastNotes = notesOf(result, readProjectDirectories())
+        exit
     }
 
     private fun readProjectDirectories(): Map<String, String> =

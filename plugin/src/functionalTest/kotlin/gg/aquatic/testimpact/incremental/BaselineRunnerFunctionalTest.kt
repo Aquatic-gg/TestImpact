@@ -1,0 +1,170 @@
+package gg.aquatic.testimpact.incremental
+
+import gg.aquatic.testimpact.gradle.GitFixture
+import gg.aquatic.testimpact.gradle.ImpactFixture
+import org.gradle.testkit.runner.BuildResult
+import org.gradle.testkit.runner.GradleRunner
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * `testImpactBaseline` through TestKit: the plugin comes from the staged repository, because the nested build is a separate
+ * Gradle process that resolves it itself. Gradle runs the nested build from the real distribution (gradle.bat on Windows).
+ */
+class BaselineRunnerFunctionalTest {
+
+    @TempDir
+    lateinit var temp: Path
+
+    /** One Gradle user home per test below the build directory: the daemon of a build keeps its lock files open on Windows. */
+    private val testKit: Path by lazy {
+        Files.createDirectories(Path.of("build", "functional-testkit").toAbsolutePath()).let { Files.createTempDirectory(it, "runner-") }
+    }
+
+    private val repository: Path get() = temp.resolve("repo")
+
+    private val scratch: Path get() = temp.resolve("repo.testimpact-baseline")
+
+    private fun project(redInB: Boolean = false): Path {
+        val staging = Path.of(property("testimpact.stagingRepository"))
+        val version = property("testimpact.version")
+        assertTrue(Files.isDirectory(staging), "the staged repository $staging does not exist; run publishDryRun first")
+        val root = repository
+        ImpactFixture.file(
+            root, "settings.gradle.kts",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri("${staging.toUri()}") }
+                    gradlePluginPortal()
+                }
+            }
+
+            rootProject.name = "fixture"
+            dependencyResolutionManagement { repositories { mavenCentral() } }
+            include("a", "b")
+            """.trimIndent() + "\n",
+        )
+        ImpactFixture.file(root, ".gitignore", "build/\n.gradle/\n.kotlin/\n")
+        ImpactFixture.file(root, "gradle.properties", "org.gradle.caching=true\n")
+        ImpactFixture.file(root, "build.gradle.kts", "plugins {\n    id(\"gg.aquatic.testimpact\") version \"$version\" apply false\n}\n")
+        for (module in listOf("a", "b")) {
+            ImpactFixture.file(
+                root, "$module/build.gradle.kts",
+                """
+                plugins {
+                    `java-library`
+                    id("gg.aquatic.testimpact")
+                }
+
+                testing { suites { named<JvmTestSuite>("test") { useJUnitJupiter("${ImpactFixture.JUPITER}") } } }
+                """.trimIndent() + "\n",
+            )
+            ImpactFixture.file(root, "$module/src/main/java/app/Calc.java", ImpactFixture.calc(1))
+            val body = if (redInB && module == "b") "org.junit.jupiter.api.Assertions.fail(\"red\");" else "new Calc().add(1, 2);"
+            ImpactFixture.file(root, "$module/src/test/java/app/CalcTest.java", ImpactFixture.test("CalcTest", body))
+        }
+        GitFixture.init(root)
+        return root
+    }
+
+    private fun gradle(root: Path, vararg args: String): GradleRunner =
+        GradleRunner.create().withProjectDir(root.toFile()).withTestKitDir(testKit.toFile())
+            .withArguments(args.toList() + listOf("--warning-mode=fail", "--no-watch-fs", "--stacktrace")).forwardOutput()
+
+    private fun build(root: Path, vararg args: String): BuildResult = gradle(root, *args).build()
+
+    private fun commit(root: Path): String = GitFixture.git(root, "rev-parse", "main").trim()
+
+    private fun baselines(): List<Path> {
+        val store = testKit.resolve("caches/testimpact/baseline/v1")
+        if (!Files.exists(store)) return emptyList()
+        return Files.walk(store).use { paths -> paths.filter { it.isRegularFile() && it.fileName.toString().endsWith(".baseline") }.toList() }
+    }
+
+    private fun worktrees(root: Path): List<String> =
+        GitFixture.git(root, "worktree", "list", "--porcelain").lines().filter { it.startsWith("worktree ") }
+
+    private fun assertScratchGone(root: Path) {
+        assertFalse(Files.exists(scratch), "the scratch worktree $scratch is still there")
+        assertEquals(1, worktrees(root).size, worktrees(root).toString())
+        val store = testKit.resolve("caches/testimpact/baseline")
+        if (Files.isDirectory(store)) {
+            val locks = Files.list(store).use { paths -> paths.filter { it.fileName.toString().endsWith(".lock") }.toList() }
+            assertTrue(locks.isEmpty(), "the runner lock is left: $locks")
+        }
+    }
+
+    private fun occurrences(text: String, needle: String): Int = text.windowed(needle.length).count { it == needle }
+
+    @Test
+    fun `the task publishes the baseline of the tip once and a new worktree starts from it`() {
+        val root = project()
+        val tip = commit(root)
+
+        val first = build(root, "testImpactBaseline", "--configuration-cache")
+
+        assertEquals(2, baselines().size, "a:test and b:test")
+        assertTrue(baselines().all { it.fileName.toString().endsWith("-$tip.baseline") })
+        assertEquals(1, occurrences(first.output, "TestImpact: baseline of $tip"), "one nested build for the two projects")
+        assertContains(first.output, "written for 1 task(s)")
+        assertScratchGone(root)
+
+        val second = build(root, "testImpactBaseline", "--configuration-cache")
+        assertContains(second.output, "already present")
+        assertScratchGone(root)
+
+        val linked = temp.resolve("feature")
+        GitFixture.git(root, "worktree", "add", "-q", "-b", "feature", linked.toString(), "main")
+        val lookup = build(linked, "test", "--info", "-PtestImpact=auto", "-PtestImpact.incremental=true")
+        assertContains(lookup.output, "baseline $tip")
+        assertFalse(lookup.output.contains("full: first-run"), lookup.output)
+    }
+
+    @Test
+    fun `a dirty invoking checkout stays as it was and a build cache does not stop the baseline`() {
+        val root = project()
+        val tip = commit(root)
+        build(root, "test", "-PtestImpact=auto", "-PtestImpact.incremental=true")
+        assertEquals(2, baselines().size)
+        assertTrue(testKit.resolve("caches/testimpact/baseline").toFile().deleteRecursively())
+        Files.writeString(root.resolve("a/src/main/java/app/Calc.java"), ImpactFixture.calc(7))
+        Files.writeString(root.resolve("untracked.txt"), "keep\n")
+        val status = GitFixture.git(root, "status", "--porcelain")
+        val head = GitFixture.git(root, "rev-parse", "HEAD")
+
+        build(root, "testImpactBaseline")
+
+        assertEquals(2, baselines().size)
+        assertTrue(baselines().all { it.fileName.toString().endsWith("-$tip.baseline") })
+        assertEquals(status, GitFixture.git(root, "status", "--porcelain"))
+        assertEquals(head, GitFixture.git(root, "rev-parse", "HEAD"))
+        assertEquals("keep\n", Files.readString(root.resolve("untracked.txt")))
+        assertEquals(ImpactFixture.calc(7), Files.readString(root.resolve("a/src/main/java/app/Calc.java")))
+        assertEquals("main", GitFixture.git(root, "branch", "--list").trim().removePrefix("* "))
+        assertScratchGone(root)
+    }
+
+    @Test
+    fun `a red test on the base commit fails the task and writes no baseline`() {
+        val root = project(redInB = true)
+
+        val result = gradle(root, "testImpactBaseline").buildAndFail()
+
+        assertContains(result.output, "failed (exit")
+        assertContains(result.output, "no baseline written")
+        // Gradle stops at the red module; the green module that ran before it keeps its own valid baseline, the red one has none.
+        assertTrue(baselines().size < 2, "the red module must not have a baseline: ${baselines()}")
+        assertScratchGone(root)
+    }
+
+    private fun property(name: String): String =
+        requireNotNull(System.getProperty(name)?.takeIf { it.isNotBlank() }) { "$name is not set; run the test through :plugin:functionalTest" }
+}

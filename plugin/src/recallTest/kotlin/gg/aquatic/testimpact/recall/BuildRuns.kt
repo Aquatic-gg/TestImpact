@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.recall
 
+import gg.aquatic.testimpact.incremental.BaselineLaunch
 import java.nio.file.Path
 
 /** The two real builds measured for a mutant of the project in its current state. */
@@ -38,6 +39,12 @@ internal interface BuildRuns {
      * must not pretend to measure it, so the default refuses.
      */
     fun cached(trust: List<String> = emptyList()): SelectedRun = error("${this::class.simpleName} cannot run with the result cache")
+
+    /**
+     * Starts the nested build of the baseline runner in a scratch checkout, with the plugin and the TestKit directory of these
+     * builds, or null when this run cannot. Its notes are those of [lastNotes] afterwards.
+     */
+    fun launcher(): BaselineLaunch? = null
 
     /** What the last selecting build said about its test tasks and their snapshots: outcome and the plugin's reason, for a fault text. */
     fun lastNotes(): List<String> = emptyList()
