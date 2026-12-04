@@ -27,19 +27,28 @@ internal object SmokeRoots {
     private val ENTRY = Regex("""^(?:main|bootstrapper|loader)\s*:\s*(?:'([^']*)'|"([^"]*)"|([^\s#'"]+))\s*(?:#.*)?$""")
     private val CLASS_NAME = Regex("""[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*""")
 
-    /** The entry points of every descriptor at the root of an element of [universe] (a directory or a jar). */
+    /**
+     * The entry points of every descriptor at the root of an element of [universe] (a directory or a jar), and the
+     * directories without one. A jar without a descriptor is a library, never harness code: a project's own source sets
+     * reach its runtime classpath as class directories, and an external jar never holds a changed class.
+     */
     fun read(universe: List<Path>): DescriptorRoots {
         val entries = TreeSet<String>()
         val problems = ArrayList<String>()
+        val bare = ArrayList<Path>()
         var found = 0
         for (element in universe) {
+            var carries = false
+            var unreadable = false
             for (name in DESCRIPTORS) {
                 val bytes = try {
                     load(element, name)
                 } catch (e: IOException) {
                     problems.add("$element cannot be read: ${e.javaClass.simpleName}")
+                    unreadable = true
                     break
                 } ?: continue
+                carries = true
                 if (++found > MAX_DESCRIPTORS) {
                     problems.add("more than $MAX_DESCRIPTORS descriptors on the smoke classpath")
                     return DescriptorRoots(entries, problems)
@@ -55,8 +64,9 @@ internal object SmokeRoots {
                 }
                 entries.addAll(entriesOf(text))
             }
+            if (!carries && !unreadable && Files.isDirectory(element)) bare.add(element)
         }
-        return DescriptorRoots(entries, problems)
+        return DescriptorRoots(entries, problems, if (found == 0) emptyList() else bare)
     }
 
     /** The class names a descriptor text names under a top-level `main`, `bootstrapper` or `loader` key. */

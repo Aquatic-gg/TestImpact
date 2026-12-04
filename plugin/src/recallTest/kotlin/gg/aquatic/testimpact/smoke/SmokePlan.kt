@@ -54,6 +54,7 @@ internal object SmokePlan {
         Swap("shared/build.gradle.kts", "description = \"smoke shared\"", "description = \"smoke shared2\"", emptySet()),
         Swap("testonly/src/main/java/testonly/Helper.java", "Collections.sort(copy);", "Collections.sort(copy, Collections.reverseOrder());", emptySet()),
         Swap("harness/src/smokeTest/kotlin/harness/SmokeTest.kt", "|nested|annotated", "|nested2|annotated", emptySet()),
+        Swap("harness/src/main/kotlin/harness/Expectations.kt", "\"extra:[mod]\"", "\"extra2:[mod]\"", emptySet()),
         Swap(DEAD, "\"dead\"", "\"dead2\"", emptySet()),
         Swap("docs/guide.md", "no build reads this file", "no build reads this file at all", emptySet()),
         Swap("dyn/src/main/java/dyn/Hidden.java", "\"hidden\"", "\"hidden2\"", emptySet(), variant = "dyn"),

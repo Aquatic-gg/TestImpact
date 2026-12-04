@@ -88,6 +88,16 @@ internal object SmokeReach {
         seeds.firstOrNull { !mainLike(it.origin) && (it in inGraph || smokeSet(it.origin)) }?.let {
             return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
         }
+        // The test framework loads the harness, not the server, so no root reaches it whatever its source set is called.
+        val harness = if (descriptors.harness.isEmpty() || inGraph.isEmpty()) emptySet() else {
+            when (val result = request.scan(descriptors.harness)) {
+                is ClassGraphResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))
+                is ClassGraphResult.Known -> harnessSeeds(inGraph, result)
+            }
+        }
+        seeds.firstOrNull { it in harness }?.let {
+            return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness: its classes sit in a class directory without a plugin descriptor")
+        }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
             DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable)?.let {
@@ -140,6 +150,14 @@ internal object SmokeReach {
     private fun related(seed: Seed, graph: DependencyGraph, sources: Set<String>): Boolean {
         if (seed.classes.any { graph.facts(it) != null }) return true
         return seed.sourceKeys.any { key -> key in sources || sources.any { it.endsWith("/$key") } }
+    }
+
+    /** The changed sources that declare a class of the harness directories [scanned], readable or not. */
+    private fun harnessSeeds(seeds: List<Seed>, scanned: ClassGraphResult.Known): Set<Seed> {
+        val graph = scanned.graph
+        val unreadable = scanned.unreadable.mapTo(HashSet()) { it.name }
+        val sources = graph.classes.mapNotNullTo(HashSet()) { graph.sourceOf(it) }
+        return seeds.filterTo(HashSet()) { seed -> related(seed, graph, sources) || seed.classes.any { it in unreadable } }
     }
 
     /** A source of the production code: below `src/<set>` where the set is not a test, fixture or benchmark set. */

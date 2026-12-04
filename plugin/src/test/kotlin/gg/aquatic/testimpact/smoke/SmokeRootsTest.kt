@@ -58,6 +58,16 @@ class SmokeRootsTest {
     }
 
     @Test
+    fun `a class directory without a descriptor is harness only beside an element with one`() {
+        val plugin = directory.resolve("plugin").createDirectories()
+        plugin.resolve("plugin.yml").writeText("main: p.Main\n")
+        val harness = directory.resolve("harness").createDirectories()
+        val library = jar("lib.jar", mapOf("l/L.class" to byteArrayOf(1)))
+        assertEquals(listOf(harness), SmokeRoots.read(listOf(plugin, harness, library)).harness)
+        assertEquals(emptyList(), SmokeRoots.read(listOf(harness, library)).harness)
+    }
+
+    @Test
     fun `a descriptor that is too large, not text or not a zip is a problem and no entry`() {
         val big = directory.resolve("big").createDirectories()
         big.resolve("plugin.yml").writeText("main: big.Main\n" + "#".repeat(SmokeRoots.MAX_DESCRIPTOR_BYTES))

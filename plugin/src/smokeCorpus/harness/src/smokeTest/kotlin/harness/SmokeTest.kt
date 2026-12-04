@@ -23,7 +23,7 @@ class SmokeTest {
             assertEquals(if (variant == "dyn") "dyn:hidden" else PLAIN_OUTPUT, main.javaClass.getMethod("enable").invoke(main))
             for (name in descriptor["modules"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
                 val module = loader.loadClass(name).getDeclaredConstructor().newInstance()
-                assertEquals(MODULE_OUTPUT, module.javaClass.getMethod("run").invoke(module))
+                assertEquals(Expectations.module(), module.javaClass.getMethod("run").invoke(module))
             }
         }
 
@@ -41,7 +41,6 @@ class SmokeTest {
 
     private companion object {
         const val PLAIN_OUTPUT = "server:[39|hello anon|inner:server|nested|annotated:smoke|n=3]"
-        const val MODULE_OUTPUT = "extra:[mod]"
         val LINE = Regex("^([A-Za-z-]+):\\s*(.*)$")
     }
 }

@@ -16,6 +16,9 @@ import gg.aquatic.testimpact.smoke.SmokeFixtures.request
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+import kotlin.io.path.createDirectories
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -89,6 +92,54 @@ class SmokeReachTest {
         assertEquals(SmokeReason.OUTSIDE_GRAPH, decide(universe, plain).reason)
         val unrelated = SmokeFixtures.source("harness/src/integrationTest/kotlin", name("harness.Scenario"))
         assertEquals(SmokeReason.UNREACHED, decide(universe, unrelated).reason)
+    }
+
+    @Test
+    fun `harness code of a main-like set on the classpath runs whatever the descriptor roots are`() {
+        val universe = pluginJarAndHarness(name("app.Orphan"))
+        for (set in listOf("smoke/src/main/java", "harness/src/smoke/java")) {
+            val decision = decide(universe, SmokeFixtures.source(set, name("app.Orphan")))
+            assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason, "$set: ${decision.detail}")
+            assertContains(decision.detail, "without a plugin descriptor")
+        }
+    }
+
+    @Test
+    fun `a class of the descriptor jar no root reaches stays a skip beside a harness directory`() {
+        val universe = pluginJarAndHarness(name("app.Orphan"))
+        val island = decide(universe, main(name("dyn.Island")))
+        assertEquals(SmokeReason.UNREACHED, island.reason, island.detail)
+        assertEquals(SmokeReason.REACHED, decide(universe, main(name("lib.Helper"))).reason)
+    }
+
+    @Test
+    fun `a library jar without a descriptor is not harness code`() {
+        val (plugin, harness) = pluginJarAndHarness(name("app.Orphan"))
+        val library = jar(harness, directory.resolve("library.jar"))
+        val decision = decide(listOf(plugin, library), main(name("app.Orphan")))
+        assertEquals(SmokeReason.UNREACHED, decision.reason, decision.detail)
+    }
+
+    /** A plugin jar with a descriptor naming the app main and every fixture class but [moved], and a class directory holding [moved]. */
+    private fun pluginJarAndHarness(moved: String): List<Path> {
+        val plugin = SmokeFixtures.universe(directory.resolve("plugin"), appMain).single()
+        val entry = moved.replace('.', '/') + ".class"
+        val harness = directory.resolve("harness")
+        harness.resolve(entry).parent.createDirectories()
+        Files.move(plugin.resolve(entry), harness.resolve(entry))
+        return listOf(jar(plugin, directory.resolve("plugin.jar")), harness)
+    }
+
+    private fun jar(source: Path, target: Path): Path {
+        val files = Files.walk(source).use { stream -> stream.filter { Files.isRegularFile(it) }.sorted().toList() }
+        JarOutputStream(Files.newOutputStream(target)).use { out ->
+            for (file in files) {
+                out.putNextEntry(JarEntry(source.relativize(file).joinToString("/")))
+                Files.copy(file, out)
+                out.closeEntry()
+            }
+        }
+        return target
     }
 
     @Test

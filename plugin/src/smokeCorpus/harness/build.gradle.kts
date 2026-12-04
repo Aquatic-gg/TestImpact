@@ -33,6 +33,7 @@ testing {
         register<JvmTestSuite>("smokeTest") {
             useJUnitJupiter("@JUNIT_VERSION@")
             dependencies {
+                implementation(project())
                 implementation(project(":testonly"))
                 implementation("org.jetbrains.kotlin:kotlin-stdlib:@KOTLIN_VERSION@")
                 implementation("org.jetbrains.kotlin:kotlin-test-junit5:@KOTLIN_VERSION@")
@@ -45,7 +46,12 @@ testImpact {
     mode.set("off")
     smoke {
         classpath.from(smokePlugins)
-        classpath.from(if (universe == "plugins") smokeHelpers else sourceSets["smokeTest"].runtimeClasspath)
+        // The full universe is what Waves configures: the main set's runtime classpath (harness code in src/main) and the smoke test's.
+        if (universe == "plugins") {
+            classpath.from(smokeHelpers)
+        } else {
+            classpath.from(sourceSets["main"].runtimeClasspath, sourceSets["smokeTest"].runtimeClasspath)
+        }
         // -Psmoke.roots=* makes every universe class a root, the oracle that needs no descriptor to be right.
         providers.gradleProperty("smoke.roots").orNull?.let { roots.add(it) }
     }
