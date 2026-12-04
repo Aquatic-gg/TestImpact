@@ -159,6 +159,28 @@ class FileClassifierTest {
     }
 
     @Test
+    fun `a non source file under any configured source folder is marked as such`() {
+        val roots = FileClassifier(
+            sourceRoots = listOf("flat/src", "custom/src/test/approvals", "pkg/src/test/java"),
+            resourceRoots = listOf("pkg/src/test/resources"),
+            buildLogicRoots = emptyList(),
+        )
+        for (path in listOf(
+            "flat/src/com/acme/FooTest.bar.approved.txt", "custom/src/test/approvals/FooTest.bar.approved.txt",
+            "pkg/src/test/java/com/src/a/FooTest.x.approved.txt",
+        )) {
+            val snapshot = roots.classify(path)
+            assertEquals(FileKind.OTHER, snapshot.kind, path)
+            assertEquals(true, snapshot.inSourceRoot, path)
+        }
+        for (path in listOf("pkg/src/jmh/budgets.json", "pkg/src/test/data/x.json", "README.md", "pkg/src/test/resources/x.json")) {
+            assertEquals(false, roots.classify(path).inSourceRoot, path)
+        }
+        assertEquals(false, roots.classify("flat/src/com/acme/A.kt").inSourceRoot)
+        assertEquals(true, FileClassifier(listOf(""), emptyList(), emptyList()).classify("README.md").inSourceRoot)
+    }
+
+    @Test
     fun `everything else is other`() {
         assertEquals(FileKind.OTHER, kind("README.md"))
         assertEquals(FileKind.OTHER, kind("docs/guide.md"))

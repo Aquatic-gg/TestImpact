@@ -137,6 +137,10 @@ tasks[].resultCache.notCacheable[].reason | string | lower-case reason code
 tasks[].resultCache.notCacheable[].count | number | classes with that reason
 tasks[].resultCache.blocked | number | classes that run because they failed lately
 tasks[].resultCache.misses | number | classes with a key that has not passed often enough
+tasks[].resultCache.missed | array | every keyed class that runs, sorted by name, with the reason it was not reused; absent in older reports
+tasks[].resultCache.missed[].class | string | binary class name
+tasks[].resultCache.missed[].reason | string | `red`, `no-entry` or `few-runs`, see [Result cache](Result-cache.md#why-a-class-that-has-a-key-still-runs)
+tasks[].resultCache.missed[].runs | number | builds that passed the current key; only for `few-runs`
 tasks[].resultCache.tainting | array | the classes that keep the most test classes from having a key, largest count first, at most 5; empty when none
 tasks[].resultCache.tainting[].class | string | binary class name that carries the reason itself
 tasks[].resultCache.tainting[].reason | string | `nondeterministic` or `dynamic`
@@ -189,6 +193,6 @@ durationsMs.selection | number | milliseconds
 durationsMs.total | number | milliseconds
 ```
 
-Reason codes of `forced.reason` and `tasks[].rule.reason` are the ids of the [Full-run rules](Full-run-rules.md) in upper case with underscores: `ANALYSIS_ERROR`, `NO_BASE`, `DEPENDENCY_CHANGE`, `TOOLCHAIN_CHANGE`, `BUILD_LOGIC`, `UNKNOWN_FILE_TYPE`, `RESOURCE_CHANGE`, `NO_INDEX`, `FIRST_RUN`, `WIDE_CHANGE`, `NOT_RECOGNISED`, `UNSUPPORTED_FRAMEWORK`, `UNKNOWN_ENGINE`, `MODE_FULL`, `MODE_OFF`, `USER_TESTS`. `forced` is set when every task is forced by the same rule decided from the change set. Codes of `changes.reason`: `NOT_A_REPOSITORY`, `GIT_UNAVAILABLE`, `GIT_FAILED`, `NO_HEAD_COMMIT`, `DETACHED_HEAD`, `SHALLOW_CLONE`, `BASE_REF_NOT_FOUND`, `NO_MERGE_BASE`, `ANALYSIS_ERROR`, `NOT_ANALYSED`.
+Reason codes of `forced.reason` and `tasks[].rule.reason` are the ids of the [Full-run rules](Full-run-rules.md) in upper case with underscores: `ANALYSIS_ERROR`, `NO_BASE`, `DEPENDENCY_CHANGE`, `TOOLCHAIN_CHANGE`, `BUILD_LOGIC`, `UNKNOWN_FILE_TYPE`, `RESOURCE_CHANGE`, `NO_INDEX`, `FIRST_RUN`, `WIDE_CHANGE`, `NOT_RECOGNISED`, `UNSUPPORTED_FRAMEWORK`, `UNKNOWN_ENGINE`, `MODE_FULL`, `MODE_OFF`, `USER_TESTS`. `forced` is set when every task is forced by the same rule decided from the change set. The narrowed rules (see [Narrowed rules](Full-run-rules.md#narrowed-rules)) keep their codes and the schema version, and `WIDE_CHANGE` details end with `, changes in N modules`. Codes of `changes.reason`: `NOT_A_REPOSITORY`, `GIT_UNAVAILABLE`, `GIT_FAILED`, `NO_HEAD_COMMIT`, `DETACHED_HEAD`, `SHALLOW_CLONE`, `BASE_REF_NOT_FOUND`, `NO_MERGE_BASE`, `ANALYSIS_ERROR`, `NOT_ANALYSED`.
 
 New fields and new codes may appear without a new version: ignore fields you do not know and treat a code you do not know as a full run. Removing or renaming a field, or changing what it means, raises `schemaVersion`.

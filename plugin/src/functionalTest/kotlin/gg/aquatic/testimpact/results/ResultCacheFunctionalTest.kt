@@ -153,6 +153,24 @@ class ResultCacheFunctionalTest {
         val cache = assertNotNull(ResultCacheFixture.reportCache(projectDir))
         assertEquals("none", cache["state"])
         assertEquals(2, (cache["misses"] as Number).toInt())
+        val missed = (cache["missed"] as List<*>).map { it as Map<*, *> }
+        assertEquals(ResultCacheFixture.all, missed.map { it["class"] }.toSet())
+        assertTrue(missed.all { it["reason"] == "few-runs" && (it["runs"] as Number).toInt() == 2 }, "$missed")
+    }
+
+    @Test
+    fun `a class whose key changed names no-entry in the report and the others few-runs`() {
+        prepare()
+        green(1)
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+
+        val cache = assertNotNull(ResultCacheFixture.reportCache(projectDir))
+
+        val missed = (cache["missed"] as List<*>).map { it as Map<*, *> }.associateBy { it["class"] }
+        assertEquals("no-entry", missed.getValue("app.CalcTest")["reason"])
+        assertFalse(missed.getValue("app.CalcTest").containsKey("runs"))
+        assertEquals("few-runs", missed.getValue("app.OtherTest")["reason"])
+        assertEquals(1, (missed.getValue("app.OtherTest")["runs"] as Number).toInt())
     }
 
     @Test

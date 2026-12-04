@@ -322,7 +322,7 @@ class ReportBuilderTest {
         val settings = SelectionSettings.of(null, 1, 0, emptySet(), emptySet())
         val selection = ReportFixtures.known(":c:test", listOf(ReportFixtures.reachedTest()), candidates = 2)
 
-        val report = ReportFixtures.report(listOf(selection), settings = settings)
+        val report = ReportFixtures.report(listOf(selection), detection = ReportFixtures.changedTwoModules(), settings = settings)
 
         val task = report.tasks.single()
         assertEquals(ImpactReport.Result.FULL, task.result)
@@ -330,7 +330,7 @@ class ReportBuilderTest {
         assertTrue(task.tests.isEmpty())
         val rule = assertNotNull(task.rule)
         assertEquals("WIDE_CHANGE", rule.reason)
-        assertEquals("1 of 2 test classes are affected, above 1%", rule.detail)
+        assertEquals("1 of 2 test classes are affected, above 1%, changes in 2 modules", rule.detail)
         assertEquals(ImpactReport.Totals(tasks = 1, fullRunTasks = 1, selectedTests = 0, candidates = 0), report.totals)
     }
 
@@ -402,7 +402,8 @@ class ReportBuilderTest {
         val tests = (1..15).map { ReportFixtures.unreadableTest().copy(className = "c.T$it") }
         val unreadable = listOf(UnreadableClass("c.Broken", "c/Broken.class", "truncated"))
 
-        val task = build(listOf(ReportFixtures.known(":c:test", tests, candidates = 20, unreadable = unreadable))).tasks.single()
+        val selection = ReportFixtures.known(":c:test", tests, candidates = 20, unreadable = unreadable)
+        val task = ReportFixtures.report(listOf(selection), detection = ReportFixtures.changedTwoModules()).tasks.single()
 
         assertEquals(ImpactReport.Result.FULL, task.result)
         assertEquals(listOf("c.Broken"), task.unreadable.map { it.className })

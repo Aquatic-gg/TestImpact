@@ -35,7 +35,7 @@ internal class FileClassifier(
             }
         }
         if (conventionalRoots) conventional(path)?.let { return it }
-        return FileSnapshot(path, FileKind.OTHER)
+        return FileSnapshot(path, FileKind.OTHER, inSourceRoot = sourceRoots.any { under(path, it) })
     }
 
     private fun conventional(path: String): FileSnapshot? {
