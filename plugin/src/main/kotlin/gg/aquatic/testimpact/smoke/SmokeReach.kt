@@ -220,8 +220,9 @@ internal object SmokeReach {
     }
 
     /**
-     * A source whose classes a smoke run may load without the test framework: below `src/<set>` where the set is not a
-     * test or benchmark set. Test fixtures count, since they exist for other projects to load.
+     * A source whose classes a smoke run may load without the test framework: below `src/<set>` where the set is not
+     * `test` or `jmh` and its name does not end in `Test` or `Tests`. Every other set counts (`main`, `testFixtures`,
+     * `bootstrap`, a custom set), and so does a path with no source set.
      */
     private fun mainLike(path: String): Boolean {
         val set = sourceSet(path) ?: return true

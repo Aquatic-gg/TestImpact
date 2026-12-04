@@ -409,6 +409,17 @@ class SmokeReachTest {
     }
 
     @Test
+    fun `a set named for tests is test-like and any other set is main-like`() {
+        val universe = universe()
+        for (set in listOf("unitTests", "jmh")) {
+            val outside = SmokeFixtures.source("plugin/src/$set/java", "other.Foreign")
+            assertEquals(SmokeReason.UNREACHED, decide(universe, outside).reason, set)
+        }
+        val bootstrap = SmokeFixtures.source("plugin/src/bootstrap/java", "other.Foreign")
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decide(universe, bootstrap).reason)
+    }
+
+    @Test
     fun `a descriptor entry naming no class is a run`() {
         val universe = universe(main = name("app.Missing"))
         val decision = decide(universe, main(name("app.Orphan")))

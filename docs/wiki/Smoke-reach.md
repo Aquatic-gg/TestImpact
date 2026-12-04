@@ -51,8 +51,8 @@ The first rung that applies wins. Every rung but the last answers `run`.
 | `graph-unknown` | the graph is incomplete: an archive or a root of the classpath cannot be read (a single class file that cannot be read does not cause it, see `dynamic-loading`) |
 | `change-not-mapped` | a changed source cannot be mapped to classes |
 | `resource-not-mapped` | a changed resource cannot be mapped to classes |
-| `outside-graph` | the classpath does not show what a changed source feeds: a main or test fixtures source declares no class of the classpath, or declares one class of it and another that it does not hold; a changed source declares a class the classpath does not hold (or a class nested in one it holds) while a class of the classpath uses it, or a literal or a resource (a service file) holds its name; a source no longer declares a class it declared at the base (deleted, renamed or moved to another package), in any source set, since the classpath is built from the changed tree and cannot show what used that class; or the class file of a changed class cannot be read |
-| `harness-changed` | a changed source of a test-like set (`test`, `*Test`) declares a class of the classpath, a changed source sits in a source set whose name contains `smoke` (`smokeTest`), or a changed source of any set declares a class of an element of the classpath that is no plugin jar, a class directory or a jar without a descriptor entry (a harness in `src/main`, a helper library): the smoke run is the only check of that code |
+| `outside-graph` | the classpath does not show what a changed source feeds: a main-like source (see below) declares no class of the classpath, or declares one class of it and another that it does not hold; a changed source declares a class the classpath does not hold (or a class nested in one it holds) while a class of the classpath uses it, or a literal or a resource (a service file) holds its name; a source no longer declares a class it declared at the base (deleted, renamed or moved to another package), in any source set, since the classpath is built from the changed tree and cannot show what used that class; or the class file of a changed class cannot be read |
+| `harness-changed` | a changed source of a test-like set (`test`, `jmh`, `*Test`, `*Tests`) declares a class of the classpath, a changed source sits in a source set whose name contains `smoke` (`smokeTest`), or a changed source of any set declares a class of an element of the classpath that is no plugin jar, a class directory or a jar without a descriptor entry (a harness in `src/main`, a helper library): the smoke run is the only check of that code |
 | `root-missing` | a descriptor entry or a pattern names no class of the classpath, or a descriptor cannot be read |
 | `dynamic-loading` | a class a root reaches loads classes by name (see Known gaps), or is a class file that cannot be read, which may load anything |
 | `reached` | a changed class reaches a root; the report holds the paths |
@@ -77,12 +77,14 @@ An unconfigured project still writes the file, with `decision` `run`.
 
 ## What forces `run`
 
+A source set is test-like when it is named `test` or `jmh`, or its name ends in `Test` or `Tests`; every other set (`main`, `testFixtures`, `bootstrap`, any custom set) is main-like. A change under a test-like set that the classpath does not hold answers `unreached` (the smoke run is skipped): a test or a benchmark (`src/jmh`) never loads in the smoke JVM, so only a main-like source forces `outside-graph` there.
+
 - no smoke classpath, no base, an analysis problem, a red or owed run;
 - any build script, dependency or toolchain change, and any changed resource;
 - a changed file of an unknown kind (other than documents);
 - a changed source that cannot be mapped, or an archive of the classpath that cannot be read;
 - a class file that cannot be read, when a root reaches it (`dynamic-loading`);
-- a changed main or test fixtures source that declares no class of the classpath, or a class that the classpath does not hold beside one it holds (an output split over two jars);
+- a changed main-like source that declares no class of the classpath, or a class that the classpath does not hold beside one it holds (an output split over two jars);
 - a changed class that the classpath does not hold while a class, a literal or a resource of it names that class: the output of another project that the classpath leaves out, or a class deleted while a service file still lists it;
 - a class that a changed source no longer declares: a deleted or renamed class, also of a test;
 - a changed class whose class file cannot be read;
@@ -95,7 +97,7 @@ An unconfigured project still writes the file, with `decision` `run`.
 
 - Reflection by a computed name that loads a class from an external jar that did not change is not seen, because the jar did not change and nothing names it. A change in such a jar is seen as a changed class entry of the classpath.
 - Inside a plugin jar the roots must cover what the server loads. A class of a plugin jar that the server, or a library outside the classpath, loads by a name it computes or reads from data, while no descriptor, resource, pattern or reached class names it, is not a root, and a change that reaches only it answers `unreached`. Add a pattern for it. A changed class that the classpath holds answers `skip` in this case only: it sits in a plugin jar and no root reaches it.
-- The classpath must hold every project output the smoke JVM loads. A changed class of an output that is left out is seen when it is main or test fixtures code (`outside-graph`), or when a class, a literal or a resource of the classpath names it. A test class of another project that the harness reaches only through a second class that is left out as well answers `unreached`.
+- The classpath must hold every project output the smoke JVM loads. A changed class of an output that is left out is seen when it is main-like code (`outside-graph`), or when a class, a literal or a resource of the classpath names it. A test class of another project that the harness reaches only through a second class that is left out as well answers `unreached`.
 - Every class of an element that is no plugin jar is a root, and the dynamic-loading veto looks at every class the roots reach. A harness that loads classes by a computed name, or a test framework jar on the classpath (class loaders, service contributors), puts such a class below the roots, and then every change of a class of the classpath answers `run`. Keep jars of external dependencies off the classpath: none of them holds a changed class, so nothing is lost. A plugin's class directory on the classpath counts as harness, which only costs runs; put the plugin jar on it instead.
 - Precision is not complete: a no-op edit (an added unused constant, for example) may still answer `run`, and a source of an included build or a `compileOnly` constant answers `run` as `build-input` or `outside-graph`.
 
