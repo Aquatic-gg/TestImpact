@@ -9,15 +9,17 @@ internal object SeedApis {
     const val DYNAMIC = 1
     const val LOADER = 2
     const val BY_NAME = 4
-    const val SERVICE_USE = 8
+
+    /** Bytes turned into a class: no selection signal (the base reflection list stays), only the result cache reads it. */
+    const val DEFINES = 8
 
     private const val SERVICE_LOADER = "java.util.ServiceLoader"
     private const val LOOKUP = "java.lang.invoke.MethodHandles\$Lookup"
+    private const val DEFINE_CLASS = "defineClass"
     private val byNameMethods = setOf("forName", "loadClass", "findClass")
-    private val serviceLoads = setOf("load", "loadInstalled")
 
     private val classReflection = setOf(
-        "forName", "defineClass", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
+        "forName", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
         "getField", "getFields", "getDeclaredField", "getDeclaredFields",
         "getConstructor", "getConstructors", "getDeclaredConstructor", "getDeclaredConstructors",
         "newInstance",
@@ -42,16 +44,17 @@ internal object SeedApis {
             flags = flags or confinement(owner, name)
         }
         if (isLoader(owner, name)) flags = flags or LOADER
+        if (name == DEFINE_CLASS && (isClassLoading(owner) || owner == LOOKUP)) flags = flags or DEFINES
         return flags
     }
 
     /**
      * [BY_NAME] marks a lookup of a class by its name, which a constant name confines to a class the seed graph already
-     * sees; [SERVICE_USE] marks what is done with a loaded `ServiceLoader`. Everything else dynamic is member reflection.
+     * sees. A `ServiceLoader` is never confined: its providers are named in files that are not part of the cache key.
+     * Everything else dynamic is member reflection.
      */
     private fun confinement(owner: String, name: String): Int = when {
         isClassLoading(owner) -> if (name in byNameMethods) BY_NAME else 0
-        owner == SERVICE_LOADER -> if (name in serviceLoads) BY_NAME else SERVICE_USE
         owner == LOOKUP -> if (name == "findClass") BY_NAME else 0
         else -> 0
     }

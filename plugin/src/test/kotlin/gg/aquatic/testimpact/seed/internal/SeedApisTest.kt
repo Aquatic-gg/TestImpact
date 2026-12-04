@@ -20,10 +20,12 @@ class SeedApisTest {
     }
 
     @Test
-    fun `defineClass is dynamic on class loaders and lookups but never a lookup by name`() {
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.ClassLoader", "defineClass"))
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.security.SecureClassLoader", "defineClass"))
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineClass"))
+    fun `defineClass is a signal for the result cache only, selection sees what it saw before`() {
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("java.lang.ClassLoader", "defineClass"))
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("java.security.SecureClassLoader", "defineClass"))
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.PluginClassLoader", "defineClass"))
+        assertEquals(SeedApis.DYNAMIC or SeedApis.DEFINES, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineClass"))
+        assertEquals(0, SeedApis.classify("com.acme.Service", "defineClass"))
     }
 
     @Test
@@ -31,7 +33,6 @@ class SeedApisTest {
         val byName = SeedApis.DYNAMIC or SeedApis.BY_NAME
         assertEquals(byName, SeedApis.classify("java.lang.Class", "forName"))
         assertEquals(byName, SeedApis.classify("java.lang.ClassLoader", "findClass"))
-        assertEquals(byName, SeedApis.classify("java.util.ServiceLoader", "loadInstalled"))
         assertEquals(byName, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findClass"))
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual"))
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.reflect.Method", "invoke"))
@@ -51,8 +52,9 @@ class SeedApisTest {
 
     @Test
     fun `service loading and method handle lookups are dynamic for any member`() {
-        assertEquals(SeedApis.DYNAMIC or SeedApis.BY_NAME, SeedApis.classify("java.util.ServiceLoader", "load"))
-        assertEquals(SeedApis.DYNAMIC or SeedApis.SERVICE_USE, SeedApis.classify("java.util.ServiceLoader", "iterator"))
+        for (name in listOf("load", "loadInstalled", "iterator", "findFirst")) {
+            assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.util.ServiceLoader", name), name)
+        }
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual"))
     }
 

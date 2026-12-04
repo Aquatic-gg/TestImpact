@@ -11,6 +11,7 @@ import gg.aquatic.testimpact.seed.lookupfixture.ComputedForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConcatForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantAndMemberReflection
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantForNameDotless
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantLoadClass
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantLoaderForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantLookupFindClass
@@ -478,19 +479,49 @@ class SeedFactsReaderTest {
     }
 
     @Test
-    fun `a service loader of a class literal is confined, one of a computed type or passed in is not`() {
-        assertConfined(ServiceLoaderConstant::class.java)
-        assertConfined(ServiceLoaderWithLoader::class.java)
+    fun `a service loader is never confined, its providers are not part of the key`() {
+        assertDynamicForCache(ServiceLoaderConstant::class.java)
+        assertDynamicForCache(ServiceLoaderWithLoader::class.java)
         assertDynamicForCache(ServiceLoaderComputed::class.java)
         assertDynamicForCache(ServiceLoaderPassedIn::class.java)
     }
 
     @Test
-    fun `member reflection and defining a class stay dynamic for the result cache`() {
+    fun `member reflection stays dynamic for the result cache`() {
         assertDynamicForCache(MemberReflection::class.java)
         assertDynamicForCache(ConstantAndMemberReflection::class.java)
-        assertDynamicForCache(DefiningClassLoader::class.java)
-        assertDynamicForCache(DefiningLookup::class.java)
+    }
+
+    @Test
+    fun `defining a class refuses for the result cache and leaves the selection flag as it was`() {
+        val loader = compiled(DefiningClassLoader::class.java)
+        assertFalse(loader.dynamic, "ClassLoader.defineClass was never a selection signal")
+        assertTrue(loader.cacheDynamic)
+
+        val lookup = compiled(DefiningLookup::class.java)
+        assertTrue(lookup.dynamic, "every Lookup member is dynamic for selection")
+        assertTrue(lookup.cacheDynamic)
+    }
+
+    @Test
+    fun `a constant name without a package is not confined, the seed graph does not link it`() {
+        val facts = compiled(ConstantForNameDotless::class.java)
+
+        assertTrue(facts.dynamic)
+        assertTrue(facts.cacheDynamic)
+        assertTrue(facts.literals.none { it == "Fixture" })
+    }
+
+    @Test
+    fun `a lookup whose code cannot be walked stays readable and dynamic`() {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        b.member(ClassBytes.METHOD_REF, b.classRef("java/lang/Class"), b.nameAndType("forName", "(Ljava/lang/String;)Ljava/lang/Class;"))
+        val truncated = b.attribute("Code", byteArrayOf(0, 1, 0, 1, 0, 0, 0, 100))
+        val facts = SeedFactsReader.read(b.classFile(self, methods = listOf(b.declaration(0x1, "m", "()V", listOf(truncated)))))
+
+        assertTrue(facts.dynamic)
+        assertTrue(facts.cacheDynamic)
     }
 
     @Test

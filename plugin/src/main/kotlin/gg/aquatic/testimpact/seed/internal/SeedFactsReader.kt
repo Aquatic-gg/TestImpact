@@ -33,7 +33,7 @@ internal object SeedFactsReader {
             name = name,
             literals = literals(pool),
             dynamic = dynamic,
-            cacheDynamic = dynamic && !confined(calls, cursor, bytes, pool, access),
+            cacheDynamic = calls.flags and SeedApis.DEFINES != 0 || dynamic && !confined(calls, cursor, bytes, pool, access),
             loadsResources = calls.flags and SeedApis.LOADER != 0,
             provides = provides,
             words = words(pool),
@@ -187,8 +187,9 @@ internal object SeedFactsReader {
     )
 
     /**
-     * True when every dynamic call of the class is a class-by-name lookup with a constant name (proven per call
-     * site), or the use of a service loader the class loads itself, and none is passed on as a method handle.
+     * True when every dynamic call of the class is a class-by-name lookup with a constant name that the class records
+     * as a literal (proven per call site), and none is passed on as a method handle. A class whose code cannot be
+     * walked is not confined; it stays readable and dynamic.
      */
     private fun confined(calls: Calls, cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, access: Int): Boolean {
         if (calls.memberDynamic) return false
@@ -197,13 +198,28 @@ internal object SeedFactsReader {
         pool.forEachOfTag(ConstantPool.METHOD_HANDLE) { index ->
             if (pool.methodHandleReferenceIndex(index) in calls.sites) passed = true
         }
-        return !passed && ConstantLookupWalker.allConfined(cursor, bytes, pool, calls.sites)
+        if (passed) return false
+        return try {
+            ConstantLookupWalker.allConfined(cursor, bytes, pool, calls.sites, ::isRecordedName)
+        } catch (_: MalformedClassException) {
+            false
+        }
+    }
+
+    /** True when [text] is a name [literals] records, so that the seed graph links the class it names. */
+    private fun isRecordedName(text: String): Boolean {
+        val name = when {
+            '.' !in text -> return false
+            text.none { it in FORBIDDEN_IN_LITERAL } -> text
+            text.none { it in FORBIDDEN_IN_ARRAY_LITERAL } -> arrayElementName(text) ?: return false
+            else -> return false
+        }
+        return name.length in MIN_LITERAL..MAX_LITERAL
     }
 
     private fun callFlags(pool: ConstantPool): Calls {
         var flags = 0
         var memberDynamic = false
-        var serviceUse = false
         val sites = HashMap<Int, String>()
         var groups = 0
         var seeded = false
@@ -217,8 +233,6 @@ internal object SeedFactsReader {
                 flags = flags or classified
                 if (classified and SeedApis.BY_NAME != 0) {
                     sites[index] = pool.nameAndTypeDescriptor(nameAndType)
-                } else if (classified and SeedApis.SERVICE_USE != 0) {
-                    serviceUse = true
                 } else if (classified and SeedApis.DYNAMIC != 0) {
                     memberDynamic = true
                 }
@@ -248,11 +262,7 @@ internal object SeedFactsReader {
             groups = groups or NondeterministicApis.RANDOM
             first[NondeterministicApis.RANDOM] = "seeded random source built from the time"
         }
-        val loadsServices = sites.values.any { it.endsWith(SERVICE_RETURN) }
-        return Calls(
-            flags, groups, first.map { NondeterministicCall(it.key, it.value) }, sites,
-            memberDynamic || serviceUse && !loadsServices,
-        )
+        return Calls(flags, groups, first.map { NondeterministicCall(it.key, it.value) }, sites, memberDynamic)
     }
 
     private fun readModule(cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool): List<ServiceProvision> {
@@ -314,7 +324,6 @@ internal object SeedFactsReader {
         NondeterministicApis.NETWORK, NondeterministicApis.CONTAINER,
     )
     private const val ACC_MODULE = 0x8000
-    private const val SERVICE_RETURN = ")Ljava/util/ServiceLoader;"
     private const val REQUIRES_SIZE = 6
     private const val MIN_LITERAL = 2
     private const val MAX_LITERAL = 1024

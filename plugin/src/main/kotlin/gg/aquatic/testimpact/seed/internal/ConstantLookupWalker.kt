@@ -5,19 +5,24 @@ import gg.aquatic.testimpact.graph.internal.classfile.ConstantPool
 import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 
 /**
- * Proves, per call site, that a class-by-name lookup takes a compile-time constant: the name (a class literal for a
- * `ServiceLoader`) is pushed by an `ldc` that feeds the call through one of a few fixed shapes, and no instruction
- * from that `ldc` to the call is the target of a jump, a switch or an exception handler, so no other value can reach
- * the call. Any other shape is not confined.
+ * Proves, per call site, that a class-by-name lookup takes a compile-time constant: the name is pushed by an `ldc`
+ * that feeds the call through one of a few fixed shapes, and no instruction from that `ldc` to the call is the target
+ * of a jump, a switch or an exception handler, so no other value can reach the call. Any other shape is not confined.
  */
 internal object ConstantLookupWalker {
 
     /**
      * True when every call of a pool entry in [sites] (pool index to descriptor) in the methods of the class is a
-     * confined shape. [cursor] stands right after `this_class`. Input that breaks the format throws
-     * [MalformedClassException].
+     * confined shape and its constant satisfies [isLinked] (the seed graph links the name to a class). [cursor] stands
+     * right after `this_class`. Input that breaks the format throws [MalformedClassException].
      */
-    fun allConfined(cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, sites: Map<Int, String>): Boolean {
+    fun allConfined(
+        cursor: ByteCursor,
+        bytes: ByteArray,
+        pool: ConstantPool,
+        sites: Map<Int, String>,
+        isLinked: (String) -> Boolean,
+    ): Boolean {
         cursor.u2()
         cursor.skip(cursor.u2() * 2)
         repeat(cursor.u2()) {
@@ -36,14 +41,19 @@ internal object ConstantLookupWalker {
                 val start = cursor.position
                 cursor.skip(length)
                 if (confined && attribute == "Code") {
-                    confined = Method(ByteCursor(bytes, start, start + length.toInt()), pool, sites).confined()
+                    confined = Method(ByteCursor(bytes, start, start + length.toInt()), pool, sites, isLinked).confined()
                 }
             }
         }
         return confined
     }
 
-    private class Method(private val body: ByteCursor, private val pool: ConstantPool, private val sites: Map<Int, String>) {
+    private class Method(
+        private val body: ByteCursor,
+        private val pool: ConstantPool,
+        private val sites: Map<Int, String>,
+        private val isLinked: (String) -> Boolean,
+    ) {
         private var count = 0
         private lateinit var ops: IntArray
         private lateinit var args: IntArray
@@ -128,13 +138,11 @@ internal object ConstantLookupWalker {
                 STRING_ONLY -> call - 1
                 FOR_NAME -> loaderStart(call)
                     .let { if (it >= 2 && ops[it - 1] in ICONST_0..ICONST_1) it - 2 else -1 }
-                SERVICE -> call - 1
-                SERVICE_WITH_LOADER -> loaderStart(call).let { if (it >= 1) it - 1 else -1 }
                 else -> -1
             }
             if (name < 0) return false
-            val literal = if (descriptor == STRING_ONLY || descriptor == FOR_NAME) STRING else CLASS
-            if (ops[name] != LDC && ops[name] != LDC_W || pool.tag(args[name]) != literal) return false
+            if (ops[name] != LDC && ops[name] != LDC_W || pool.tag(args[name]) != STRING) return false
+            if (!isLinked(pool.stringValue(args[name]))) return false
             for (i in name + 1..call) if (targets[starts[i]]) return false
             return true
         }
@@ -199,6 +207,4 @@ internal object ConstantLookupWalker {
 
     private const val STRING_ONLY = "(Ljava/lang/String;)Ljava/lang/Class;"
     private const val FOR_NAME = "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;"
-    private const val SERVICE = "(Ljava/lang/Class;)Ljava/util/ServiceLoader;"
-    private const val SERVICE_WITH_LOADER = "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;"
 }
