@@ -258,6 +258,31 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `a build script the model shows unreached is left to the selection and a reached one is not`() {
+        val unreached = TaskReach(false, scripts = { ScriptReach.Unreached })
+        val reached = TaskReach(false, scripts = { ScriptReach.Full("app/build.gradle.kts reaches this task (x)", perTask = true) })
+        val script = file("app/build.gradle.kts", FileKind.BUILD_LOGIC)
+        assertNull(verdictOf(unreached, script))
+        val verdict = verdictOf(reached, script)
+        assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)
+        assertFalse(verdict!!.changeWide)
+        assertEquals("app/build.gradle.kts reaches this task (x)", verdict.detail)
+    }
+
+    @Test
+    fun `one reached script among unreached ones keeps the full run, and another rule is not hidden`() {
+        val reach = TaskReach(false, scripts = { if (it.startsWith("a/")) ScriptReach.Unreached else ScriptReach.Full("b", true) })
+        assertEquals(
+            FullRunRule.BUILD_LOGIC,
+            verdictOf(reach, file("a/build.gradle.kts", FileKind.BUILD_LOGIC), file("b/build.gradle.kts", FileKind.BUILD_LOGIC))?.rule,
+        )
+        assertEquals(
+            FullRunRule.DEPENDENCY_CHANGE,
+            verdictOf(TaskReach(false, scripts = { ScriptReach.Unreached }), file("gradle/libs.versions.toml", FileKind.BUILD_LOGIC))?.rule,
+        )
+    }
+
+    @Test
     fun `a data file in a source tree is left to the selection and any other unknown file is not`() {
         val reach = narrowing
         for (path in listOf("m/src/test/data/x.json", "m/src/main/docs/n.md", "m/src/main/docs/n.adoc", "m/src/x/y.rst", "m/src/x/y.txt", "m/src/test/y.csv", "m/src/x/y.md")) {
@@ -318,7 +343,7 @@ class FallbackRulesTest {
 
     @Test
     fun `a data file a build script names keeps the full run for this task only`() {
-        val reach = TaskReach(true) { path -> path.startsWith("m/src/test/schema/") }
+        val reach = TaskReach(true, dataNamed = { path -> path.startsWith("m/src/test/schema/") })
         val verdict = verdictOf(reach, file("m/src/test/schema/x.json", FileKind.OTHER))
         assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdict?.rule)
         assertEquals(false, verdict?.changeWide)

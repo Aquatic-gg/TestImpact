@@ -32,7 +32,7 @@ internal class RecordHistory(
             return
         }
         if (!ranInFull) return
-        if (!RunHistory.write(capture.historyFile.toPath(), RunRecord(capture.currentToolchain()))) {
+        if (!RunHistory.write(capture.historyFile.toPath(), capture.record())) {
             logger.warn("TestImpact {}: the history could not be written to {}, the next run is a full run", task.path, capture.historyFile)
         }
     }

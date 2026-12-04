@@ -46,7 +46,8 @@ internal object FallbackRules {
 
     /**
      * The detection failure, then the changed files; null when every changed file is one the selection can map.
-     * Every build script forces the full run; with the default [reach] so does every file of an unknown kind.
+     * Every build script forces the full run unless [reach] shows the task cannot be affected; with the default [reach]
+     * so does every file of an unknown kind.
      */
     fun forChanges(detection: ChangeDetection, reach: TaskReach = TaskReach.NONE): Verdict? = when (detection) {
         is ChangeDetection.Unknown -> Verdict(
@@ -86,20 +87,22 @@ internal object FallbackRules {
     }
 
     /** A rule a changed file fires; [perTask] when it holds for this task only, because a script of the task names the file. */
-    private data class Hit(val rule: FullRunRule, val perTask: Boolean = false)
+    private data class Hit(val rule: FullRunRule, val perTask: Boolean = false, val detail: String? = null)
 
     private fun forFiles(files: List<ChangedFile>, reach: TaskReach): Verdict? {
         val byRule = files.sortedBy { it.path }.mapNotNull { file -> ruleOf(file, reach)?.let { it to file.path } }
         val rule = CHANGE_RULES.firstOrNull { wanted -> byRule.any { it.first.rule == wanted } } ?: return null
         val fired = byRule.filter { it.first.rule == rule }
         val more = if (fired.size > 1) " and ${fired.size - 1} more" else ""
-        return Verdict(rule, "${fired.first().second}$more", changeWide = !fired.all { it.first.perTask })
+        val first = fired.first()
+        return Verdict(rule, "${first.first.detail ?: first.second}$more", changeWide = !fired.all { it.first.perTask })
     }
 
     private fun ruleOf(file: ChangedFile, reach: TaskReach): Hit? {
         val hits = hitsOf(file, reach)
         val rule = hits.minOfOrNull { CHANGE_RULES.indexOf(it.rule) }?.let(CHANGE_RULES::get) ?: return null
-        return Hit(rule, hits.filter { it.rule == rule }.all { it.perTask })
+        val fired = hits.filter { it.rule == rule }
+        return Hit(rule, fired.all { it.perTask }, fired.firstNotNullOfOrNull { it.detail })
     }
 
     private fun hitsOf(file: ChangedFile, reach: TaskReach): List<Hit> {
@@ -145,7 +148,10 @@ internal object FallbackRules {
                 Hit(FullRunRule.DEPENDENCY_CHANGE)
             name in TOOLCHAIN_NAMES || TOOLCHAIN_PATHS.any { path == it || path.endsWith("/$it") } ->
                 Hit(FullRunRule.TOOLCHAIN_CHANGE)
-            side.kind == FileKind.BUILD_LOGIC -> Hit(FullRunRule.BUILD_LOGIC)
+            side.kind == FileKind.BUILD_LOGIC -> when (val script = reach.scripts(path)) {
+                ScriptReach.Unreached -> null
+                is ScriptReach.Full -> Hit(FullRunRule.BUILD_LOGIC, script.perTask, script.detail.takeIf { it.isNotEmpty() })
+            }
             side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> Hit(FullRunRule.RESOURCE_CHANGE)
             side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(side) ->
                 if (reach.dataNamed(path)) Hit(FullRunRule.UNKNOWN_FILE_TYPE, perTask = true) else null

@@ -127,8 +127,10 @@ public abstract class TestImpactExtension {
      * a change, but two rules look at it more closely: `unknown-file-type` lets a documentation or data file that no
      * string of the task names pass, and `wide-change` counts only changes that span two modules. Listing an id
      * restores that rule to the earlier behaviour: any file in a source tree the plugin cannot map, any wide
-     * selection. A changed build script always runs in full. Valid ids are `unknown-file-type` and `wide-change`;
-     * another id fails the build naming them. Defaults to empty.
+     * selection. A changed module build script runs in full unless only its dependency coordinates changed and the
+     * build model shows the task cannot reach the module; `build-logic` restores the full run for every build script.
+     * Valid ids are `unknown-file-type`, `wide-change` and `build-logic`; another id fails the build naming them.
+     * Defaults to empty.
      */
     public abstract val broadRules: SetProperty<String>
 

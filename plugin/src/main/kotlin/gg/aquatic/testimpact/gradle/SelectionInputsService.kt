@@ -3,11 +3,17 @@ package gg.aquatic.testimpact.gradle
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangeDetector
 import gg.aquatic.testimpact.change.DetectionInput
+import gg.aquatic.testimpact.change.internal.GitFailure
 import gg.aquatic.testimpact.change.internal.GitRead
+import gg.aquatic.testimpact.change.internal.GitRunner
 import gg.aquatic.testimpact.fallback.BuildReach
+import gg.aquatic.testimpact.fallback.DependencyDiff
 import gg.aquatic.testimpact.fallback.LogicSources
+import gg.aquatic.testimpact.fallback.ScriptDiff
 import gg.aquatic.testimpact.gradle.internal.BuildLogicReader
+import gg.aquatic.testimpact.gradle.internal.CanonicalPath
 import gg.aquatic.testimpact.gradle.internal.GitCommonDir
+import gg.aquatic.testimpact.incremental.BaselineFile
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.incremental.GreenRunListener
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
@@ -19,6 +25,7 @@ import gg.aquatic.testimpact.results.ResultStore
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.seed.SeedScanner
 import org.gradle.api.logging.Logging
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import java.io.IOException
@@ -36,7 +43,15 @@ import java.util.concurrent.ConcurrentHashMap
  * facts of each root. Each answer is computed once per distinct request, however many tasks ask at the same time; the
  * git state is read once per repository and base ref, and every project derives its own changes from it.
  */
-internal abstract class SelectionInputsService : BuildService<BuildServiceParameters.None>, AutoCloseable {
+internal abstract class SelectionInputsService : BuildService<SelectionInputsService.Parameters>, AutoCloseable {
+    internal interface Parameters : BuildServiceParameters {
+        /**
+         * Project path to absolute project directory of every project of the build, set once at configuration. Absent
+         * when the layout cannot be read safely (isolated projects), empty when nobody set it.
+         */
+        val layout: MapProperty<String, String>
+    }
+
     /** The repository of a project directory, a seam for tests. */
     internal var topLevelOf: (Path) -> Path? = { dir ->
         ChangeDetector.topLevel(DetectionInput(dir, null, emptyList(), emptyList(), emptyList(), emptyList()))
@@ -91,6 +106,19 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val logicNamed = OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
         BuildReach.namedByLogic(logic.get(top to rootDir), path)
+    }
+
+    private val projectLayout: Map<String, Path>? by lazy {
+        try {
+            parameters.layout.orNull?.mapValues { CanonicalPath.of(Path.of(it.value)) }
+        } catch (e: InvalidPathException) {
+            Logging.getLogger(SelectionInputsService::class.java).info("TestImpact: the project layout is not readable ({})", e.message)
+            null
+        }
+    }
+
+    private val scriptDiffs = OncePerKey<Triple<Path, String, String>, ScriptDiff> { (top, mergeBase, path) ->
+        readScriptDiff(top, mergeBase, path)
     }
 
     private val selected: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -177,6 +205,34 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     fun namedByLogic(top: Path, rootDir: String, path: String): Boolean =
         logicNamed.get(Triple(normal(top), rootDir, path))
 
+    /**
+     * Project path to canonical project directory of every project of the build; null when the layout is not known
+     * (isolated projects, nothing set), in which case a caller must assume the worst.
+     */
+    fun projectDirs(): Map<String, Path>? = projectLayout?.takeIf { it.isNotEmpty() }
+
+    /**
+     * The build script at [path] as the merge base [mergeBase] and the work tree of [top] hold it, with the hunks of
+     * `git diff -U0` between them. Read once per build; never throws, a part git cannot give is null.
+     */
+    fun scriptDiff(top: Path, mergeBase: String, path: String): ScriptDiff = scriptDiffs.get(Triple(normal(top), mergeBase, path))
+
+    private fun readScriptDiff(top: Path, mergeBase: String, path: String): ScriptDiff {
+        if (!BaselineFile.isCommit(mergeBase)) return ScriptDiff(null, null, null)
+        val head = worktreeBytes(top, path)
+        return try {
+            val runner = GitRunner()
+            val base = runner.run(top, listOf("cat-file", "blob", "$mergeBase:$path"))
+                .takeIf { it.exitCode == 0 && it.stdout.size <= MAX_SCRIPT_BYTES }?.stdout
+            val diff = runner.run(top, listOf("diff", "--no-ext-diff", "--no-renames", "--no-color", "-U0", mergeBase, "--", path))
+                .takeIf { it.exitCode == 0 && it.stdout.size <= MAX_DIFF_BYTES }
+            ScriptDiff(base, head, diff?.let { DependencyDiff.parseHunks(String(it.stdout, Charsets.UTF_8)) })
+        } catch (e: GitFailure) {
+            Logging.getLogger(SelectionInputsService::class.java).info("TestImpact: {} could not be compared with the merge base ({})", path, e.message)
+            ScriptDiff(null, head, null)
+        }
+    }
+
     private fun worktreeBytes(top: Path, path: String): ByteArray? = try {
         val root = normal(top)
         val file = root.resolve(path).normalize()
@@ -256,6 +312,7 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         hashers.clear()
         logicNamed.clear()
         logic.clear()
+        scriptDiffs.clear()
         candidates.clear()
         watches.clear()
         repositoryIds.clear()
@@ -270,6 +327,7 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private companion object {
         const val MAX_SCRIPT_BYTES = 512 * 1024
+        const val MAX_DIFF_BYTES = 4 * 1024 * 1024
         const val RESULT_STORE_DIRECTORY = "caches/testimpact/results/v1"
     }
 }

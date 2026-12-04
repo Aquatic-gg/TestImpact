@@ -49,7 +49,7 @@ internal class SelectionSettings private constructor(
         private const val SHOWN_LENGTH = 40
 
         /** The full-run rules whose narrowed form a setting can turn back to the broad one. */
-        val BROAD_RULES: List<FullRunRule> = listOf(FullRunRule.UNKNOWN_FILE_TYPE, FullRunRule.WIDE_CHANGE)
+        val BROAD_RULES: List<FullRunRule> = listOf(FullRunRule.UNKNOWN_FILE_TYPE, FullRunRule.WIDE_CHANGE, FullRunRule.BUILD_LOGIC)
 
         /** @throws IllegalArgumentException naming every invalid setting in one message */
         fun of(
