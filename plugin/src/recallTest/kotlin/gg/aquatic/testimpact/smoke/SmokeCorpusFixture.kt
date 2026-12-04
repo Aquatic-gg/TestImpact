@@ -26,6 +26,14 @@ internal class SmokeCorpusFixture private constructor(private val workspace: Wor
         .forwardOutput()
         .build()
 
+    /** [tasks] for [variant] with [extra] Gradle arguments; a red build is returned, never thrown, and its output stays in the result. */
+    fun execute(variant: String, tasks: List<String>, vararg extra: String): BuildResult = GradleRunner.create()
+        .withProjectDir(root.toFile())
+        .withTestKitDir(kit.toFile())
+        .withPluginClasspath()
+        .withArguments(tasks + listOf("-Psmoke.variant=$variant", "--console=plain") + extra)
+        .run()
+
     /** The class names the last smoke run loaded from the plugin jar. */
     fun loaded(): Set<String> = Files.readAllLines(root.resolve("harness/build/smoke-loaded.txt")).filter { it.isNotBlank() }.toSet()
 
