@@ -204,6 +204,21 @@ class LogicEscapeTest {
     }
 
     @Test
+    fun `groovy def methods are found under their names, generic or not`() {
+        val bodies = listOf(
+            "    def <T> T pick(Closure<T> c) {\n",
+            "    def pick(c) {\n",
+            "    static def <T> T pick(Closure<T> c) {\n",
+            "    public static def pick(c) {\n",
+        )
+        for (body in bodies) {
+            val groovy = "build-logic/src/main/groovy/gg/Tools.groovy" to "package gg\n\nclass Tools {\n$body        c.allprojects { }\n    }\n}\n"
+            val text = "$clean\npick(this)\n"
+            assertContains(assertNotNull(escapes(text, text, logic(groovy)), body), "`pick`", message = body)
+        }
+    }
+
+    @Test
     fun `typed methods are found under their names at any generic depth`() {
         fun nested(depth: Int): String = (1..depth).fold("V") { inner, level -> "M$level<K, $inner>" }
         val bodies = listOf(

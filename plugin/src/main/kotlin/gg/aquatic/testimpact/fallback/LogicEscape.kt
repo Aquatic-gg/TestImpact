@@ -41,6 +41,7 @@ internal object LogicEscape {
     // Runs on the code without its generic groups; a bracket left unpaired there stays matchable as part of the prefix or the type.
     private val TYPED_METHOD = Regex(
         """(?m)^[ \t]*+(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)[ \t]++""" +
+            """|def[ \t]++(?=[\w.]++[ \t]++[A-Za-z_])""" +
             """|@[\w.]++(?:\([^)\n]*+\))?+[ \t]++|[<>]++[ \t]*+)*""" +
             """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.<>]++(?:\[\])*+[ \t]++([A-Za-z_]\w*)[ \t]*+\(""",
     )
