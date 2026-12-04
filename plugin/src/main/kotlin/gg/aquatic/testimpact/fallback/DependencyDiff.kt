@@ -135,7 +135,7 @@ internal object DependencyDiff {
             kinds[index] = when {
                 line.isBlank() -> LineKind.COMMENT_OR_BLANK
                 code.isBlank() && startsInComment == inComment -> LineKind.COMMENT_OR_BLANK
-                !startsInComment && !inComment && startDepth == 1 && inDependencies && dependency.matches(line) -> LineKind.DEPENDENCY
+                !startsInComment && !inComment && startDepth == 1 && inDependencies && isDeclaration(dependency, line) -> LineKind.DEPENDENCY
                 else -> LineKind.OTHER
             }
             if (startDepth == 0) inDependencies = depth == 1 && DEPENDENCIES_HEADER.matches(code.trim())
@@ -189,8 +189,15 @@ internal object DependencyDiff {
 
     private const val CONFIGURATION = "[A-Za-z][A-Za-z0-9]*"
     private const val ACCESSOR = "(?:\\.[A-Za-z][\\w-]*)+"
-    private const val KOTLIN_STRING = "\"[^\"\\\\]*\""
-    private const val GROOVY_STRING = "(?:\"[^\"\\\\]*\"|'[^'\\\\]*')"
+
+    /** A string whose only templates are `$name` and `${name.name}`: a template may not call code at configuration. */
+    private const val KOTLIN_STRING = "\"(?:[^\"\\\\$]++|\\$[A-Za-z_]\\w*+|\\$\\{[A-Za-z_]\\w*+(?:\\.[A-Za-z_]\\w*+)*\\})*+\""
+    private const val GROOVY_STRING = "(?:$KOTLIN_STRING|'[^'\\\\]*')"
+
+    /** The regex engine recurses once per repeated group, so a longer line is never read as a declaration. */
+    private const val MAX_DECLARATION_CHARS = 400
+
+    private fun isDeclaration(regex: Regex, line: String) = line.length <= MAX_DECLARATION_CHARS && regex.matches(line)
 
     private fun operand(string: String): String {
         val argument = "(?:$string|libs$ACCESSOR|projects$ACCESSOR|project\\($string\\))"
@@ -212,6 +219,9 @@ internal object DependencyDiff {
         return token to { line -> compiled.containsMatchIn(line) }
     }
 
+    /** A `project(...)` that is not an operand of a dependency declaration reads or configures another project. */
+    private val PROJECT_CALL = Regex("\\bproject\\s*\\(")
+
     private val VETOES: List<Pair<String, (String) -> Boolean>> = listOf(
         literal("System.setProperty"),
         literal("sharedServices"),
@@ -228,5 +238,11 @@ internal object DependencyDiff {
         pattern("ext/extra", "(?<![\\w:-])(?:ext|extra)\\s*[.\\[{=(]"),
         pattern(".dependencies", "\\.dependencies\\b"),
         literal("allDependencies"),
+        literal("findProject"),
+        literal("evaluationDependsOn"),
+        pattern("configure(", "\\bconfigure\\s*\\("),
+        literal("getByPath"),
+        literal("findByPath"),
+        "project(" to { line -> PROJECT_CALL.containsMatchIn(line) && !isDeclaration(KOTLIN_DEPENDENCY, line) && !isDeclaration(GROOVY_DEPENDENCY, line) },
     )
 }

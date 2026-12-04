@@ -27,6 +27,13 @@ class DependencyDiffVetoTest {
         "extra.set(\"x\", 1)",
         "val d = configurations.getByName(\"x\").dependencies",
         "val d = configurations.allDependencies",
+        "project(\":x\").tasks.withType<Test> { }",
+        "project(\":x\") { apply(plugin = \"java\") }",
+        "val p = findProject(\":x\")",
+        "evaluationDependsOn(\":x\")",
+        "configure(listOf(a)) { }",
+        "val t = tasks.getByPath(\":x:test\")",
+        "val t = tasks.findByPath(\":x:test\")",
     )
 
     private val script = "dependencies {\n    implementation(\"a:b:1\")\n}\n"
@@ -51,6 +58,12 @@ class DependencyDiffVetoTest {
     @Test
     fun `a plain dependency script has no veto`() {
         assertNull(DependencyDiff.veto(script))
+    }
+
+    @Test
+    fun `a project operand of a dependency declaration is not a veto`() {
+        assertNull(DependencyDiff.veto("dependencies {\n    api(project(\":stats\"))\n    testImplementation(testFixtures(project(\":storage\")))\n}\n"))
+        assertNull(DependencyDiff.veto("dependencies {\n    implementation project(':core')\n    api(\"a:b:\${WavesVersions.X}\")\n}\n"))
     }
 
     @Test

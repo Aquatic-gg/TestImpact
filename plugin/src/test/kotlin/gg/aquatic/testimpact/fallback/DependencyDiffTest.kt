@@ -208,6 +208,30 @@ class DependencyDiffTest {
     }
 
     @Test
+    fun `a line of 100000 characters is other and never overflows the stack`() {
+        val base = kotlinScript()
+        val accessor = ".a".repeat(50_000)
+        assertEquals(Verdict.OTHER, verdict(base, kotlinScript("    implementation(libs$accessor)")))
+        val string = "x".repeat(100_000)
+        assertEquals(Verdict.OTHER, verdict(base, kotlinScript("    implementation(\"$string\")")))
+    }
+
+    @Test
+    fun `a string template is a declaration only when it names a value`() {
+        val base = kotlinScript()
+        for (line in listOf(
+            "    implementation(\"a:b:\$version\")",
+            "    implementation(\"a:b:\${Versions.X}\")",
+        )) assertEquals(Verdict.COORDINATES, verdict(base, kotlinScript(line)), line)
+        for (line in listOf(
+            "    implementation(\"a:b:\${compute()}\")",
+            "    implementation(\"a:b:\${System.getProperty(\\\"x\\\")}\")",
+            "    implementation(\"a:b:\${a.b()}\")",
+            "    implementation(\"a:b:\${a[0]}\")",
+        )) assertEquals(Verdict.OTHER, verdict(base, kotlinScript(line)), line)
+    }
+
+    @Test
     fun `a script of 100000 lines is judged without a stack overflow`() {
         val body = (1..100_000).joinToString("\n") { "    implementation(\"group:artifact-$it:1.0\")" }
         val base = "dependencies {\n$body\n}\n"

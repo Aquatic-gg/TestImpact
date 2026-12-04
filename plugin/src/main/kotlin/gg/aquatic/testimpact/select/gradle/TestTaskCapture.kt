@@ -26,6 +26,7 @@ import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 import org.gradle.api.tasks.testing.testng.TestNGOptions
 import java.io.File
 import java.io.IOException
+import java.nio.file.Path
 import java.util.TreeSet
 import java.util.concurrent.Callable
 import javax.inject.Inject
@@ -50,6 +51,7 @@ internal class TestTaskCapture private constructor(
     private val closure: Provider<List<String>>,
     private val inputRoots: FileCollection,
     private val configFingerprint: Provider<String>,
+    private val repositoryRoot: File,
 ) {
 
     /**
@@ -69,24 +71,54 @@ internal class TestTaskCapture private constructor(
      * something could not be read. Never throws. Call it at execution time.
      */
     fun model(): ModelFacts? = try {
-        val onPath = testClassesDirs.files + classpath.files
-        val underTest = sourceSets.get().filter { set -> set.classesDirs.files.any { it in onPath } }
-        val config = configFingerprint.orNull
-        if (underTest.isEmpty() || config == null) {
-            null
-        } else {
-            val components = underTest.flatMapTo(TreeSet()) { it.runtimeComponents.get() }
-            ModelFacts(
-                components,
-                closure.orNull?.toSet(),
-                inputRoots.files.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() },
-                ContentHash.sha256(components.joinToString("\n")),
-                config,
-            )
+        read()?.let {
+            ModelFacts(it.components, closure.orNull?.toSet(), it.inputRoots, it.classpathFingerprint, it.configFingerprint)
         }
     } catch (e: RuntimeException) {
+        unreadable(e)
+    }
+
+    /** The two fingerprints of [model] without the task graph walk, or null when [model] would be null. Never throws. */
+    fun fingerprints(): Fingerprints? = try {
+        read()?.let { Fingerprints(it.classpathFingerprint, it.configFingerprint) }
+    } catch (e: RuntimeException) {
+        unreadable(e)
+    }
+
+    /** @property classpath digest of the components and of the classpath files outside the repository. */
+    internal class Fingerprints(val classpath: String, val config: String)
+
+    private class Read(
+        val components: Set<String>,
+        val inputRoots: Set<Path>,
+        val classpathFingerprint: String,
+        val configFingerprint: String,
+    )
+
+    private fun unreadable(e: RuntimeException): Nothing? {
         Logging.getLogger(TestTaskCapture::class.java).info("TestImpact {}: the model of the task could not be read ({})", taskPath, e.toString())
-        null
+        return null
+    }
+
+    /**
+     * The classpath digest covers the components of the task's own source sets and every file of the classpath and the
+     * declared inputs outside the repository: a classpath or input that carries another project's configuration
+     * (`classpath += project(":b").configurations["runtimeClasspath"]`) lists the jars of that project, whose paths
+     * name the versions.
+     */
+    private fun read(): Read? {
+        val classpathFiles = classpath.files
+        val onPath = testClassesDirs.files + classpathFiles
+        val underTest = sourceSets.get().filter { set -> set.classesDirs.files.any { it in onPath } }
+        val config = configFingerprint.orNull
+        if (underTest.isEmpty() || config == null) return null
+        val components = underTest.flatMapTo(TreeSet()) { it.runtimeComponents.get() }
+        val roots = inputRoots.files.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() }
+        val top = repositoryRoot.toPath().toAbsolutePath().normalize()
+        val foreign = (classpathFiles.map { it.toPath().toAbsolutePath().normalize() } + roots)
+            .filterNotTo(TreeSet()) { it.startsWith(top) }
+        val digest = ContentHash.sha256(components.joinToString("\n") + "\n--\n" + foreign.joinToString("\n"))
+        return Read(components, roots, digest, config)
     }
 
     /**
@@ -163,7 +195,7 @@ internal class TestTaskCapture private constructor(
             val closure = providers.provider { if (taskGraph) closureOf(test) else null }
             val inputRoots = objects.fileCollection().from(Callable { test.inputs.files })
             val config = providers.provider { TestConfigFingerprint.of(test) }
-            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, views, closure, inputRoots, config)
+            return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, views, closure, inputRoots, config, test.project.rootDir)
         }
 
         /** Isolated projects forbid reading the task dependencies of a project; where that cannot be told, assume it. */

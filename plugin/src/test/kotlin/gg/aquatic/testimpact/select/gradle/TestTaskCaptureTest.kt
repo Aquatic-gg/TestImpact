@@ -18,6 +18,8 @@ import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class TestTaskCaptureTest {
@@ -86,6 +88,46 @@ class TestTaskCaptureTest {
         for (field in fields) {
             assertFalse(forbidden.any { it.isAssignableFrom(field.type) }, "field ${field.name} holds ${field.type}")
         }
+    }
+
+    @kotlin.test.Test
+    fun `a classpath file outside the repository changes the classpath fingerprint and one inside does not`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val before = assertNotNull(capture.fingerprints())
+        val inside = Files.createDirectories(dir.resolve("project/extra-classes"))
+        test.classpath += project.files(inside.toFile())
+        assertEquals(before.classpath, assertNotNull(capture.fingerprints()).classpath)
+
+        val foreign = Files.createFile(dir.resolve("b-lib-1.0.jar"))
+        test.classpath += project.files(foreign.toFile())
+        val withForeign = assertNotNull(capture.fingerprints())
+        assertNotEquals(before.classpath, withForeign.classpath)
+        assertEquals(before.config, withForeign.config)
+
+        test.classpath = test.classpath.minus(project.files(foreign.toFile())) + project.files(dir.resolve("b-lib-1.1.jar").toFile())
+        assertNotEquals(withForeign.classpath, assertNotNull(capture.fingerprints()).classpath)
+    }
+
+    @kotlin.test.Test
+    fun `a declared input outside the repository changes the classpath fingerprint`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val before = assertNotNull(capture.fingerprints())
+        test.inputs.files(project.files(dir.resolve("b-config-1.0.jar").toFile()))
+        assertNotEquals(before.classpath, assertNotNull(capture.fingerprints()).classpath)
+    }
+
+    @kotlin.test.Test
+    fun `the fingerprints are those of the model`() {
+        val project = project()
+        val capture = capture(project, testTask(project))
+        val model = assertNotNull(capture.model())
+        val fingerprints = assertNotNull(capture.fingerprints())
+        assertEquals(model.classpathFingerprint, fingerprints.classpath)
+        assertEquals(model.configFingerprint, fingerprints.config)
     }
 
     @kotlin.test.Test

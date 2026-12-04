@@ -22,8 +22,8 @@ internal class FallbackCapture(
 
     /** The marker of a full run that ends now: the launcher and the fingerprints of the model of the task. Never throws. */
     fun record(): RunRecord {
-        val model = taskModel?.model()
-        return RunRecord(currentToolchain(), model?.classpathFingerprint, model?.configFingerprint)
+        val fingerprints = taskModel?.fingerprints()
+        return RunRecord(currentToolchain(), fingerprints?.classpath, fingerprints?.config)
     }
 
     /** The launcher identity now, or null when it is not known. Never throws. */
