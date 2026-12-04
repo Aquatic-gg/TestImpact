@@ -53,6 +53,8 @@ internal object SmokePlan {
         Swap("server/build.gradle.kts", "description = \"smoke server\"", "description = \"smoke server2\"", emptySet()),
         Swap("shared/build.gradle.kts", "description = \"smoke shared\"", "description = \"smoke shared2\"", emptySet()),
         Swap("testonly/src/main/java/testonly/Helper.java", "Collections.sort(copy);", "Collections.sort(copy, Collections.reverseOrder());", emptySet()),
+        Swap("testonly/src/main/java/testonly/Helper.java", "return copy;", "return null;", emptySet()),
+        Swap("lib/src/test/java/lib/StepCheck.java", "\"step\"", "\"step2\"", emptySet()),
         Swap("harness/src/smokeTest/kotlin/harness/SmokeTest.kt", "|nested|annotated", "|nested2|annotated", emptySet()),
         Swap("harness/src/main/kotlin/harness/Expectations.kt", "\"extra:[mod]\"", "\"extra2:[mod]\"", emptySet()),
         Swap(DEAD, "\"dead\"", "\"dead2\"", emptySet()),
@@ -65,11 +67,12 @@ internal object SmokePlan {
         if (path.startsWith("shared/")) add(SmokeCategory.INCLUDED_BUILD)
         if ("/src/main/resources/" in "/$path") add(SmokeCategory.RESOURCE)
         if (path.endsWith(".gradle.kts")) add(SmokeCategory.BUILD_SCRIPT)
-        if (path.startsWith("testonly/")) add(SmokeCategory.TEST_ONLY)
+        if ("/src/test/" in "/$path") add(SmokeCategory.TEST_ONLY)
         if (path == DEAD) add(SmokeCategory.DEAD_CLASS)
         if (path.startsWith("docs/")) add(SmokeCategory.DOCS)
         if (path.startsWith("dyn/")) add(SmokeCategory.DYNAMIC)
-        if (path.startsWith("harness/")) add(SmokeCategory.HARNESS)
+        // The helper library is harness code: the smoke JVM calls it, no server does.
+        if (path.startsWith("harness/") || path.startsWith("testonly/")) add(SmokeCategory.HARNESS)
     }
 
     /** A file that is no class, so a change of it needs a run whatever the classes say: a build script, a build property or a classpath resource. */

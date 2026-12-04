@@ -8,9 +8,9 @@ import java.nio.file.Path
  * @property entries `main`, `bootstrapper` and `loader` class names, sorted.
  * @property problems a descriptor that could not be read, was too large or too many of them; each makes the roots
  * untrustworthy.
- * @property harness the class directories that carry no descriptor while another element of the classpath does: a
- * project's own output that the test framework loads, not the server, so no root needs to reach it; empty when no element
- * carries a descriptor.
+ * @property harness the elements of the classpath that are no plugin jar: every directory, and every jar whose
+ * descriptors name no entry point. The harness, a library it calls, a plugin's class directory. The test framework or
+ * the harness loads their classes, not a server at a known class, so every class of them counts as loaded.
  */
 internal data class DescriptorRoots(val entries: Set<String>, val problems: List<String>, val harness: List<Path> = emptyList()) {
     companion object {

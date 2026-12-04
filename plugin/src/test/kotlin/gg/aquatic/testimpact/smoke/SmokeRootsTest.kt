@@ -58,13 +58,26 @@ class SmokeRootsTest {
     }
 
     @Test
-    fun `a class directory without a descriptor is harness only beside an element with one`() {
-        val plugin = directory.resolve("plugin").createDirectories()
-        plugin.resolve("plugin.yml").writeText("main: p.Main\n")
+    fun `every element but a jar whose descriptor names an entry point is harness`() {
+        val plugin = jar("plugin.jar", mapOf("plugin.yml" to "main: p.Main\n".toByteArray()))
+        val merged = directory.resolve("merged").createDirectories()
+        merged.resolve("plugin.yml").writeText("main: m.Main\n")
         val harness = directory.resolve("harness").createDirectories()
         val library = jar("lib.jar", mapOf("l/L.class" to byteArrayOf(1)))
-        assertEquals(listOf(harness), SmokeRoots.read(listOf(plugin, harness, library)).harness)
-        assertEquals(emptyList(), SmokeRoots.read(listOf(harness, library)).harness)
+        val nameless = jar("nameless.jar", mapOf("plugin.yml" to "name: X\n".toByteArray()))
+        val roots = SmokeRoots.read(listOf(plugin, merged, harness, library, nameless))
+        assertEquals(listOf(merged, harness, library, nameless), roots.harness)
+        assertEquals(setOf("p.Main", "m.Main"), roots.entries)
+        assertEquals(listOf(harness, library), SmokeRoots.read(listOf(harness, library)).harness)
+    }
+
+    @Test
+    fun `an element with a descriptor problem is not harness`() {
+        val broken = directory.resolve("broken.jar")
+        Files.write(broken, "not a zip".toByteArray())
+        val binary = directory.resolve("bin").createDirectories()
+        binary.resolve("plugin.yml").writeBytes(byteArrayOf(0x6d, 0x61, 0x69, 0x6e, 0x3a, 0x20, -1, -2))
+        assertEquals(emptyList(), SmokeRoots.read(listOf(broken, binary)).harness)
     }
 
     @Test
@@ -117,6 +130,25 @@ class SmokeRootsTest {
         )
         assertFalse(roots.everything)
         assertEquals(listOf(name("app.Main"), name("dyn.Island"), name("lib.Helper")).sorted(), roots.names)
+        assertTrue(roots.problems.isEmpty())
+    }
+
+    @Test
+    fun `without a descriptor entry a pattern leaves every class a root`() {
+        val roots = resolve(patterns = listOf("Island"))
+        assertTrue(roots.everything)
+        assertEquals(SmokeFixtures.classNames.sorted(), roots.names)
+    }
+
+    @Test
+    fun `the classes of the harness elements are roots beside the descriptor entries`() {
+        val classes = SmokeFixtures.classNames
+        val roots = SmokeRoots.resolve(
+            classes, classes, DescriptorRoots(setOf(name("app.Main")), emptyList()), emptyList(), emptyList(),
+            listOf(name("app.Orphan"), "not.On.The.Classpath"),
+        )
+        assertFalse(roots.everything)
+        assertEquals(listOf(name("app.Main"), name("app.Orphan")), roots.names)
         assertTrue(roots.problems.isEmpty())
     }
 

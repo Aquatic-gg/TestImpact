@@ -14,8 +14,9 @@ import java.util.TreeSet
 import java.util.zip.ZipFile
 
 /**
- * Finds the classes a server loads first: the entry points of the plugin descriptors on the smoke classpath, the
- * classes a resource of the classpath names, and the classes the `roots` patterns match. Descriptors and resources come
+ * Finds the classes a smoke run loads first: the entry points of the plugin descriptors on the smoke classpath, the
+ * classes a resource of the classpath names, the classes the `roots` patterns match, and every class of an element that
+ * is no plugin jar (the harness and what it calls). Descriptors and resources come
  * from the build, but a jar of a dependency is not trusted: every read is bounded and a failure is reported, never
  * thrown.
  */
@@ -29,44 +30,50 @@ internal object SmokeRoots {
 
     /**
      * The entry points of every descriptor at the root of an element of [universe] (a directory or a jar), and the
-     * directories without one. A jar without a descriptor is a library, never harness code: a project's own source sets
-     * reach its runtime classpath as class directories, and an external jar never holds a changed class.
+     * harness elements: every element but a jar whose descriptor names an entry point. A server starts a plugin from
+     * a jar, so only such a jar is loaded at known classes. A class directory is loaded through a class path, at any
+     * class, whatever descriptor it holds, and so is a jar without an entry point: a project library reaches the
+     * classpath as a jar, and a jar of a dependency holds no changed class, so counting it costs nothing. An element
+     * with a problem is left out, the problem alone forces a run.
      */
     fun read(universe: List<Path>): DescriptorRoots {
         val entries = TreeSet<String>()
         val problems = ArrayList<String>()
-        val bare = ArrayList<Path>()
+        val harness = ArrayList<Path>()
         var found = 0
         for (element in universe) {
-            var carries = false
-            var unreadable = false
+            var broken = false
+            var plugin = false
             for (name in DESCRIPTORS) {
                 val bytes = try {
                     load(element, name)
                 } catch (e: IOException) {
                     problems.add("$element cannot be read: ${e.javaClass.simpleName}")
-                    unreadable = true
+                    broken = true
                     break
                 } ?: continue
-                carries = true
                 if (++found > MAX_DESCRIPTORS) {
                     problems.add("more than $MAX_DESCRIPTORS descriptors on the smoke classpath")
                     return DescriptorRoots(entries, problems)
                 }
                 if (bytes.size > MAX_DESCRIPTOR_BYTES) {
                     problems.add("$element!$name is larger than $MAX_DESCRIPTOR_BYTES bytes")
+                    broken = true
                     continue
                 }
                 val text = decode(bytes)
                 if (text == null) {
                     problems.add("$element!$name is not UTF-8 text")
+                    broken = true
                     continue
                 }
-                entries.addAll(entriesOf(text))
+                val named = entriesOf(text)
+                if (named.isNotEmpty()) plugin = true
+                entries.addAll(named)
             }
-            if (!carries && !unreadable && Files.isDirectory(element)) bare.add(element)
+            if (!broken && (!plugin || Files.isDirectory(element))) harness.add(element)
         }
-        return DescriptorRoots(entries, problems, if (found == 0) emptyList() else bare)
+        return DescriptorRoots(entries, problems, harness)
     }
 
     /** The class names a descriptor text names under a top-level `main`, `bootstrapper` or `loader` key. */
@@ -82,7 +89,9 @@ internal object SmokeRoots {
 
     /**
      * Resolves the roots against the classes of the classpath. [resources] are the resources of the classpath; a
-     * descriptor-like file naming a class makes it a root. With no descriptor entry and no pattern every class is one.
+     * descriptor-like file naming a class makes it a root. [harness] are the classes of the harness elements:
+     * something other than a server at a known class loads them, so each one is a root. With no descriptor entry
+     * at all nothing tells a plugin from the harness and every class is a root, whatever the patterns match.
      */
     fun resolve(
         classes: Collection<String>,
@@ -90,6 +99,7 @@ internal object SmokeRoots {
         descriptors: DescriptorRoots,
         patterns: Collection<String>,
         resources: List<ResourceFacts>,
+        harness: Collection<String> = emptyList(),
     ): ResolvedRoots {
         val problems = ArrayList(descriptors.problems)
         val known = classes.toHashSet()
@@ -100,13 +110,7 @@ internal object SmokeRoots {
             problems.add("invalid roots: ${e.message}")
             false
         }
-        if (descriptors.entries.isEmpty() && patterns.isEmpty() && problems.isEmpty()) {
-            return ResolvedRoots(topLevel.sorted(), true, emptyList())
-        }
         val names = TreeSet<String>()
-        for (entry in descriptors.entries) {
-            if (entry in known) names.add(entry) else problems.add("descriptor entry $entry is not a class of the smoke classpath")
-        }
         if (valid) {
             for (pattern in patterns.distinct().sorted()) {
                 val matched = SeedRules.of(emptyList(), listOf(pattern)).alwaysRun(topLevel)
@@ -114,9 +118,17 @@ internal object SmokeRoots {
                 names.addAll(matched)
             }
         }
+        if (descriptors.entries.isEmpty() && problems.isEmpty()) {
+            return ResolvedRoots(topLevel.sorted(), true, emptyList())
+        }
+        for (entry in descriptors.entries) {
+            if (entry in known) names.add(entry) else problems.add("descriptor entry $entry is not a class of the smoke classpath")
+        }
         for (resource in resources) {
             if (resource.descriptor) resource.tokens.filterTo(names) { it in known }
         }
+        val top = topLevel.toHashSet()
+        harness.filterTo(names) { it in top }
         if (names.isEmpty()) problems.add("no smoke root is a class of the smoke classpath")
         return ResolvedRoots(names.toList(), false, problems)
     }

@@ -32,7 +32,7 @@ internal object SmokeReach {
     private const val SHOWN = 5
     private const val TASK = ":smoke"
     private val BUILD_INPUT = setOf(FullRunRule.DEPENDENCY_CHANGE, FullRunRule.TOOLCHAIN_CHANGE, FullRunRule.BUILD_LOGIC)
-    private val NOT_MAIN = setOf("test", "testFixtures", "jmh")
+    private val NOT_MAIN = setOf("test", "jmh")
 
     fun decide(request: SmokeRequest): SmokeDecision {
         if (request.universe.isEmpty()) return run(SmokeReason.NOT_CONFIGURED, "no smoke classpath is configured")
@@ -53,12 +53,21 @@ internal object SmokeReach {
 
         val seedResult by lazy { request.seedScan(request.universe) }
         val descriptors = request.descriptors(request.universe)
-        val plain = descriptors.entries.isEmpty() && descriptors.problems.isEmpty() && request.patterns.isEmpty()
+        val plain = descriptors.entries.isEmpty() && descriptors.problems.isEmpty()
         val inputs: SeedInputs? = if (plain) null else when (val result = seedResult) {
             is SeedResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))
             is SeedResult.Known -> result.inputs
         }
-        val roots = SmokeRoots.resolve(classes, topLevel, descriptors, request.patterns, inputs?.resources.orEmpty())
+        // The test framework and the harness load every element that is no plugin jar, so every class of them is a root.
+        // Without any descriptor entry every class of the classpath already is one.
+        val harness = if (descriptors.entries.isEmpty() || descriptors.harness.isEmpty()) null else {
+            when (val result = request.scan(descriptors.harness)) {
+                is ClassGraphResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))
+                is ClassGraphResult.Known -> result
+            }
+        }
+        val harnessClasses = harness?.let { known -> known.graph.classes + known.unreadable.map { it.name } }.orEmpty()
+        val roots = SmokeRoots.resolve(classes, topLevel, descriptors, request.patterns, inputs?.resources.orEmpty(), harnessClasses)
 
         val input = TestTaskInput(TASK, emptyList(), request.universe, TestFrameworkKind.JUNIT4)
         val emptyGraph = ClassGraphResult.Known(DependencyGraph.of(emptyList()))
@@ -82,21 +91,39 @@ internal object SmokeReach {
         val sources = graph.classes.mapNotNullTo(HashSet()) { graph.sourceOf(it) }
         val seeds = seedSet.seeds
         val inGraph = seeds.filter { related(it, graph, sources) }
-        seeds.firstOrNull { mainLike(it.origin) && it !in inGraph }?.let {
+        seeds.firstOrNull { mainLike(it.origin) && !startsWalk(it, graph, sources) }?.let {
             return run(SmokeReason.OUTSIDE_GRAPH, "${it.origin} declares no class of the smoke classpath")
+        }
+        // The walk starts at classes that were read, so a changed class it cannot start from must not pass as unreached.
+        seeds.firstNotNullOfOrNull { seed -> seed.classes.firstOrNull { it in unreadable }?.let { seed.origin to it } }?.let { (origin, name) ->
+            return run(SmokeReason.OUTSIDE_GRAPH, "$origin declares $name, a class file of the smoke classpath that cannot be read")
+        }
+        val held = classes.toHashSet()
+        if (seeds.any { it.classes.isNotEmpty() }) {
+            val named = when (val result = seedResult) {
+                is SeedResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))
+                is SeedResult.Known -> result.inputs
+            }
+            AbsentClasses.named(seeds, graph, held, named)?.let { return run(SmokeReason.OUTSIDE_GRAPH, it) }
+        }
+        // The classpath is built from the changed tree, so it cannot show what used a class that is gone.
+        gone(detection.files, held)?.let { return run(SmokeReason.OUTSIDE_GRAPH, it) }
+        // One class of a source on the classpath does not vouch for the others: an output may be split over two jars.
+        seeds.firstNotNullOfOrNull { seed -> split(seed, held)?.let { seed.origin to it } }?.let { (origin, name) ->
+            return run(
+                SmokeReason.OUTSIDE_GRAPH,
+                "$origin declares $name, which the smoke classpath does not hold beside the other classes of the file",
+            )
         }
         seeds.firstOrNull { !mainLike(it.origin) && (it in inGraph || smokeSet(it.origin)) }?.let {
             return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
         }
-        // The test framework loads the harness, not the server, so no root reaches it whatever its source set is called.
-        val harness = if (descriptors.harness.isEmpty() || inGraph.isEmpty()) emptySet() else {
-            when (val result = request.scan(descriptors.harness)) {
-                is ClassGraphResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))
-                is ClassGraphResult.Known -> harnessSeeds(inGraph, result)
-            }
-        }
-        seeds.firstOrNull { it in harness }?.let {
-            return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness: its classes sit in a class directory without a plugin descriptor")
+        // A change of the harness is its own reason: the smoke run is the only check of it, whatever its source set is called.
+        harness?.let { known -> harnessSeeds(seeds, known).firstOrNull() }?.let {
+            return run(
+                SmokeReason.HARNESS_CHANGED,
+                "${it.origin} is code of the smoke harness: its classes sit in an element of the smoke classpath that is no plugin jar",
+            )
         }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
@@ -111,6 +138,11 @@ internal object SmokeReach {
                 "${selection.tests.size} smoke roots reached, first ${first.className} from ${first.path.origin}",
                 selection.tests.take(SmokeDecision.MAX_REACHED).map { it.path },
             )
+        }
+        if (roots.everything) {
+            inGraph.firstOrNull()?.let {
+                return run(SmokeReason.REACHED, "${it.origin} declares a class of the smoke classpath, where every class is a root")
+            }
         }
         return SmokeDecision(SmokeReason.UNREACHED, "no changed class reaches a smoke root")
     }
@@ -152,15 +184,45 @@ internal object SmokeReach {
         return seed.sourceKeys.any { key -> key in sources || sources.any { it.endsWith("/$key") } }
     }
 
-    /** The changed sources that declare a class of the harness directories [scanned], readable or not. */
-    private fun harnessSeeds(seeds: List<Seed>, scanned: ClassGraphResult.Known): Set<Seed> {
+    /** Whether the walk has a class to start from: a class of the seed that was read, or one compiled from its source file. */
+    private fun startsWalk(seed: Seed, graph: DependencyGraph, sources: Set<String>): Boolean =
+        seed.classes.any { graph.facts(it) != null } || seed.sourceKeys.any { it in sources }
+
+    /**
+     * A class that a changed source declared before the change and no longer does, when the classpath does not hold it
+     * either, as a sentence; also a source whose earlier classes cannot be told. Null when no class is gone.
+     */
+    private fun gone(files: List<ChangedFile>, held: Set<String>): String? {
+        for (file in files.sortedBy { it.path }) {
+            val before = file.before?.takeIf { it.kind == FileKind.SOURCE } ?: continue
+            if (!before.classesResolved) {
+                return "the classes ${before.path} declared before the change cannot be told, so one of them may be gone"
+            }
+            val kept = file.after?.takeIf { it.kind == FileKind.SOURCE }?.classes.orEmpty()
+            val name = before.classes.firstOrNull { it !in kept && it !in held } ?: continue
+            return "${file.path} no longer declares $name, and the smoke classpath cannot show what used a class that is gone"
+        }
+        return null
+    }
+
+    /** A class of a main-like source that the classpath does not hold while it holds another class of the same source. */
+    private fun split(seed: Seed, held: Set<String>): String? {
+        if (!mainLike(seed.origin) || seed.classes.none { it in held }) return null
+        return seed.classes.firstOrNull { it !in held }
+    }
+
+    /** The changed sources that declare a class of the harness elements [scanned], readable or not. */
+    private fun harnessSeeds(seeds: List<Seed>, scanned: ClassGraphResult.Known): List<Seed> {
         val graph = scanned.graph
         val unreadable = scanned.unreadable.mapTo(HashSet()) { it.name }
         val sources = graph.classes.mapNotNullTo(HashSet()) { graph.sourceOf(it) }
-        return seeds.filterTo(HashSet()) { seed -> related(seed, graph, sources) || seed.classes.any { it in unreadable } }
+        return seeds.filter { seed -> related(seed, graph, sources) || seed.classes.any { it in unreadable } }
     }
 
-    /** A source of the production code: below `src/<set>` where the set is not a test, fixture or benchmark set. */
+    /**
+     * A source whose classes a smoke run may load without the test framework: below `src/<set>` where the set is not a
+     * test or benchmark set. Test fixtures count, since they exist for other projects to load.
+     */
     private fun mainLike(path: String): Boolean {
         val set = sourceSet(path) ?: return true
         return set !in NOT_MAIN && !set.endsWith("Test") && !set.endsWith("Tests")

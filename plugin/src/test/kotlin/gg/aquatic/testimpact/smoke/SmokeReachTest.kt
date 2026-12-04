@@ -22,6 +22,7 @@ import kotlin.io.path.createDirectories
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SmokeReachTest {
@@ -31,8 +32,14 @@ class SmokeReachTest {
 
     private val appMain = name("app.Main")
 
-    private fun universe(main: String? = appMain, files: Map<String, String> = emptyMap()) =
-        SmokeFixtures.universe(directory, main, files)
+    /** The fixture classes as a jar, since only a jar is a plugin; [prepare] changes its content before it is packed. */
+    private fun universe(main: String? = appMain, files: Map<String, String> = emptyMap(), prepare: (Path) -> Unit = {}): List<Path> {
+        val content = SmokeFixtures.universe(directory.resolve("content"), main, files).single()
+        prepare(content)
+        return listOf(jar(content, directory.resolve("fixture.jar")))
+    }
+
+    private fun classFile(root: Path, className: String): Path = root.resolve(className.replace('.', '/') + ".class")
 
     private fun decide(
         universe: List<Path>,
@@ -100,7 +107,7 @@ class SmokeReachTest {
         for (set in listOf("smoke/src/main/java", "harness/src/smoke/java")) {
             val decision = decide(universe, SmokeFixtures.source(set, name("app.Orphan")))
             assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason, "$set: ${decision.detail}")
-            assertContains(decision.detail, "without a plugin descriptor")
+            assertContains(decision.detail, "no plugin jar")
         }
     }
 
@@ -113,11 +120,133 @@ class SmokeReachTest {
     }
 
     @Test
-    fun `a library jar without a descriptor is not harness code`() {
+    fun `a jar without a descriptor is harness code like a directory`() {
         val (plugin, harness) = pluginJarAndHarness(name("app.Orphan"))
         val library = jar(harness, directory.resolve("library.jar"))
         val decision = decide(listOf(plugin, library), main(name("app.Orphan")))
-        assertEquals(SmokeReason.UNREACHED, decision.reason, decision.detail)
+        assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason, decision.detail)
+        assertContains(decision.detail, "no plugin jar")
+    }
+
+    @Test
+    fun `a class of the descriptor jar that only the harness calls is reached`() {
+        val alone = universe()
+        assertTrue(name("lib.Deep") !in SmokeFixtures.forward(SmokeFixtures.graph(alone), appMain), "the fixture needs a class the root does not reach")
+        assertEquals(SmokeReason.UNREACHED, decide(alone, main(name("lib.Deep"))).reason)
+        val (plugin, harness) = pluginJarAndHarness(name("app.Orphan"))
+        for (element in listOf(harness, jar(harness, directory.resolve("library.jar")))) {
+            val decision = decide(listOf(plugin, element), main(name("lib.Deep")))
+            assertEquals(SmokeReason.REACHED, decision.reason, "$element: ${decision.detail}")
+            assertEquals(name("app.Orphan"), decision.reached.single().edges.last().from)
+        }
+    }
+
+    @Test
+    fun `an element whose descriptor names no entry point is harness code`() {
+        val (plugin, harness) = pluginJarAndHarness(name("app.Orphan"))
+        Files.writeString(harness.resolve("plugin.yml"), "name: NoMain\n")
+        val decision = decide(listOf(plugin, harness), main(name("app.Orphan")))
+        assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason, decision.detail)
+    }
+
+    @Test
+    fun `a class directory is harness code even with a descriptor entry, since a server starts a plugin from a jar`() {
+        val (plugin, harness) = pluginJarAndHarness(name("app.Orphan"))
+        Files.writeString(harness.resolve("plugin.yml"), "main: ${name("app.Orphan")}\n")
+        val decision = decide(listOf(plugin, harness), main(name("app.Orphan")))
+        assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason, decision.detail)
+        val merged = SmokeFixtures.universe(directory.resolve("merged"), appMain)
+        for (changed in listOf(name("dyn.Island"), name("lib.Deep"))) {
+            assertEquals(SmokeReason.HARNESS_CHANGED, decide(merged, main(changed)).reason, changed)
+        }
+    }
+
+    @Test
+    fun `a changed class the classpath uses but does not hold is a run`() {
+        val universe = universe { Files.delete(classFile(it, name("lib.Deep"))) }
+        for (set in listOf("test", "integrationTest", "jmh")) {
+            val decision = decide(universe, SmokeFixtures.source("storage/src/$set/java", name("lib.Deep")))
+            assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, "$set: ${decision.detail}")
+            assertContains(decision.detail, name("app.Orphan"))
+        }
+        val nested = decide(universe, SmokeFixtures.source("storage/src/test/java", name("lib")))
+        assertEquals(SmokeReason.UNREACHED, nested.reason, "a package is no class: ${nested.detail}")
+    }
+
+    @Test
+    fun `a changed class a literal names but the classpath does not hold is a run`() {
+        val universe = universe { Files.delete(classFile(it, name("dyn.ConstTarget"))) }
+        val decision = decide(universe, SmokeFixtures.source("storage/src/test/java", name("dyn.ConstTarget")))
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+        assertContains(decision.detail, name("dyn.ConstMain"))
+    }
+
+    @Test
+    fun `a deleted class a service file still names is a run`() {
+        val universe = universe(files = mapOf("META-INF/services/java.lang.Runnable" to "smoke.harness.Gone\n"))
+        val gone = SmokeFixtures.source("testing/smoke/src/test/java", "smoke.harness.Gone")
+        val deleted = ChangedFile(ChangeStatus.DELETED, gone.before, null)
+        val decision = decide(universe, deleted)
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+        assertContains(decision.detail, "META-INF/services/java.lang.Runnable")
+    }
+
+    @Test
+    fun `a class nested in a changed class that a service file names but the classpath does not hold is a run`() {
+        val gone = name("app.Orphan") + "\$Gone"
+        val universe = universe(files = mapOf("META-INF/services/java.lang.Runnable" to "$gone\n"))
+        val decision = decide(universe, main(name("app.Orphan")))
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+        assertContains(decision.detail, gone)
+    }
+
+    @Test
+    fun `a class that is gone is a run, since the classpath cannot show what used it`() {
+        val universe = universe()
+        for (directory in listOf("testing/smoke/src/test/java", "storage/src/test/java", "plugin/src/main/java")) {
+            val unnamed = SmokeFixtures.source(directory, "smoke.harness.Unnamed")
+            val deleted = decide(universe, ChangedFile(ChangeStatus.DELETED, unnamed.before, null))
+            assertEquals(SmokeReason.OUTSIDE_GRAPH, deleted.reason, "$directory: ${deleted.detail}")
+        }
+        val kept = SmokeFixtures.source("plugin/src/main/java", name("app.Orphan"))
+        val before = assertNotNull(kept.before)
+        val renamed = ChangedFile(ChangeStatus.MODIFIED, before.copy(classes = listOf(name("app.Orphan"), "app.Former")), kept.after)
+        val decision = decide(universe, renamed)
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+        assertContains(decision.detail, "app.Former")
+        val moved = SmokeFixtures.source("storage/src/test/java", "other.Unrelated")
+        val elsewhere = ChangedFile(ChangeStatus.RENAMED, moved.before?.copy(path = "storage/src/test/java/old/Unrelated.java"), moved.after)
+        assertEquals(SmokeReason.UNREACHED, decide(universe, elsewhere).reason, "a moved file keeps its classes")
+    }
+
+    @Test
+    fun `a production source with one class on the classpath and one off it is a run`() {
+        val source = SmokeFixtures.source("plugin/src/main/java", name("app.Orphan"))
+        val both = listOf(name("app.Orphan"), "app.Elsewhere")
+        val split = ChangedFile(ChangeStatus.MODIFIED, source.before?.copy(classes = both), source.after?.copy(classes = both))
+        val universe = universe()
+        val decision = decide(universe, split)
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+        assertContains(decision.detail, "app.Elsewhere")
+        assertEquals(SmokeReason.UNREACHED, decide(universe, main(name("app.Orphan"))).reason)
+    }
+
+    @Test
+    fun `a source whose earlier classes cannot be told is a run`() {
+        val test = SmokeFixtures.source("storage/src/test/java", "other.Unrelated")
+        val unknown = ChangedFile(ChangeStatus.MODIFIED, test.before?.copy(classes = emptyList(), classesResolved = false), test.after)
+        val decision = decide(universe(), unknown)
+        assertTrue(!decision.skip, decision.detail)
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+    }
+
+    @Test
+    fun `a changed source whose class file cannot be read is a run`() {
+        val universe = universe { Files.write(classFile(it, name("app.Orphan")), byteArrayOf(0, 1, 2, 3)) }
+        for (set in listOf("main", "test")) {
+            val decision = decide(universe, SmokeFixtures.source("plugin/src/$set/java", name("app.Orphan")))
+            assertTrue(!decision.skip, "$set: ${decision.detail}")
+        }
     }
 
     /** A plugin jar with a descriptor naming the app main and every fixture class but [moved], and a class directory holding [moved]. */
@@ -144,9 +273,7 @@ class SmokeReachTest {
 
     @Test
     fun `an unreadable class file a root reaches is a run`() {
-        val universe = universe()
-        val broken = directory.resolve(name("lib.Helper").replace('.', '/') + ".class")
-        Files.write(broken, byteArrayOf(0, 1, 2, 3))
+        val universe = universe { Files.write(classFile(it, name("lib.Helper")), byteArrayOf(0, 1, 2, 3)) }
         val decision = decide(universe, main(appMain))
         assertTrue(!decision.skip, decision.detail)
         assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
@@ -162,12 +289,20 @@ class SmokeReachTest {
     }
 
     @Test
-    fun `a pattern makes the matching classes the roots`() {
-        val universe = universe(main = null)
-        val orphan = decide(universe, main(name("app.Orphan")), patterns = listOf("Main"))
-        val deep = decide(universe, main(name("lib.Deep")), patterns = listOf("Orphan"))
-        assertEquals(SmokeReason.UNREACHED, orphan.reason)
-        assertEquals(SmokeReason.REACHED, deep.reason)
+    fun `a pattern adds the matching classes to the descriptor roots`() {
+        val universe = universe()
+        assertEquals(SmokeReason.UNREACHED, decide(universe, main(name("lib.Deep"))).reason)
+        assertEquals(SmokeReason.REACHED, decide(universe, main(name("lib.Deep")), patterns = listOf("Orphan")).reason)
+        assertEquals(SmokeReason.UNREACHED, decide(universe, main(name("dyn.Island")), patterns = listOf("Orphan")).reason)
+    }
+
+    @Test
+    fun `without a descriptor entry a pattern narrows nothing`() {
+        val bare = universe(main = null)
+        assertEquals(SmokeReason.REACHED, decide(bare, main(name("app.Orphan")), patterns = listOf("Main")).reason)
+        val harness = directory.resolve("other").createDirectories()
+        val beside = decide(bare + harness, main(name("dyn.Island")), patterns = listOf("Main"))
+        assertEquals(SmokeReason.REACHED, beside.reason, beside.detail)
     }
 
     @Test
@@ -261,10 +396,16 @@ class SmokeReachTest {
         assertEquals(SmokeReason.OUTSIDE_GRAPH, decide(universe, foreign).reason)
         val deleted = ChangedFile(ChangeStatus.DELETED, foreign.before, null)
         assertEquals(SmokeReason.OUTSIDE_GRAPH, decide(universe, deleted).reason)
-        for (set in listOf("test", "testFixtures", "jmh", "functionalTest")) {
+        for (set in listOf("test", "jmh", "functionalTest")) {
             val outside = SmokeFixtures.source("plugin/src/$set/java", "other.Foreign")
             assertEquals(SmokeReason.UNREACHED, decide(universe, outside).reason, set)
         }
+    }
+
+    @Test
+    fun `test fixtures are loaded by other projects, so they count as production code`() {
+        val fixture = SmokeFixtures.source("storage/src/testFixtures/java", "other.Fixture")
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decide(universe(), fixture).reason)
     }
 
     @Test
