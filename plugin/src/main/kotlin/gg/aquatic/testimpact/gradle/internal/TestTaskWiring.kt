@@ -23,7 +23,6 @@ import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
 import java.io.IOException
 
@@ -136,7 +135,7 @@ internal object TestTaskWiring {
                 task.resultCacheTrust.set(trust)
                 val providers = project.providers
                 val projectDir = project.projectDir.toPath()
-                task.jvmArgs.set(providers.provider { testTask.get().allJvmArgs })
+                task.jvmArgs.set(providers.provider { jvmArguments(testTask.get()) })
                 task.environment.set(providers.provider { addedEnvironment(testTask.get()) })
                 task.workingDir.set(
                     providers.provider { KeyInputs.relativeWorkingDir(projectDir, testTask.get().workingDir.toPath()) },
@@ -150,53 +149,56 @@ internal object TestTaskWiring {
         testTask.configure { test ->
             test.usesService(selectionInputs)
             test.dependsOn(select)
-            test.inputs.file(selection.filter { it.asFile.isFile })
-                .withPropertyName("testImpactSelection")
-                .withPathSensitivity(PathSensitivity.NONE)
-                .optional()
+            // The selection as a property and not as an input file built on the select task's output: such a file makes
+            // test.inputs.files unreadable before the select task ran, which the data file naming of the selection needs.
+            // A file input checked for existence would instead drop the configuration cache entry at the next build,
+            // since the check is recorded at store time. The provider is tied to the select task, so it is read after it.
+            test.inputs.property(
+                "testImpactSelection",
+                selection.map { file -> file.asFile.takeIf { it.isFile }?.readText().orEmpty() },
+            )
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
-            val path = test.path
-            val buildTreeTaskPath = project.buildTreePath.trimEnd(':') + ":" + test.name
-            test.inputs.property("testImpactSelectionRan", selectionInputs.map { it.hasSelected(path) })
+            val taskKey = TaskKey.of(project.buildTreePath, test.name)
+            test.inputs.property("testImpactSelectionRan", selectionInputs.map { it.hasSelected(taskKey) })
             val baseline = test.filter.includePatterns.toSet()
-            val notEmpty = SelectionNotEmpty(selection, selectionInputs, baseline)
-            val apply = ApplySelection(selection, selectionInputs, baseline)
+            val notEmpty = SelectionNotEmpty(selection, selectionInputs, baseline, taskKey)
+            val apply = ApplySelection(selection, selectionInputs, baseline, taskKey)
             test.onlyIf("TestImpact selected no test class", escalation?.spec(notEmpty, baseline) ?: notEmpty)
             test.doFirst(escalation?.action(apply, baseline) ?: apply)
             escalation?.configure(test, baseline)
             val capture = FallbackCapture.of(project, test)
-            test.doLast(RecordHistory(selection, selectionInputs, baseline, capture))
+            test.doLast(RecordHistory(selection, selectionInputs, baseline, taskKey, capture))
             test.usesService(cachedRun)
             test.onlyIf(
                 "TestImpact records a cached full run",
-                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline), cachedRun, capture, buildTreeTaskPath),
+                RecordCachedRun(FullRunCheck(selection, selectionInputs, baseline, taskKey), cachedRun, capture, taskKey),
             )
             val durations = durationsFile(project, name)
-            test.doFirst(RecordDurations(durations, selectionInputs, path))
+            test.doFirst(RecordDurations(durations, selectionInputs, taskKey))
             if (ordererJar != null) {
                 val orderFile = project.layout.buildDirectory.file("testimpact/order/${FallbackCapture.fileName(name)}.txt")
                 // Gradle fingerprints the classpath once and does not read it again, so the jar is on it from the start;
                 // the provider carries the task that writes it, which therefore runs before the fingerprint.
                 test.classpath += project.files(ordererJar)
-                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs, order, autoForks))
+                test.doFirst(OrderClasses(durations, orderFile, ordererJar, selectionInputs, taskKey, order, autoForks))
             }
             if (autoForks) {
                 // Added after them, so it runs before them: the listener and the orderer read the fork count it sets.
                 val owed = if (escalation != null) EscalationWiring.stateFile(project, name) else null
-                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline, owed))
+                test.doFirst(ApplyForks(durations, selection, selectionInputs, baseline, taskKey, owed))
             }
             if (incremental) {
                 val snapshotFile = SelectionRun.snapshotFile(project, name)
                 // doFirst actions run last added first: this one asks the gate before the selection narrows the task.
-                test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline))
+                test.doFirst(AttachGreenRun(selectionInputs, snapshotFile, baseline, taskKey))
                 test.doLast(
                     RecordSnapshot(
                         selection,
                         selectionInputs,
                         snapshotFile,
                         EscalationWiring.stateFile(project, name).get().asFile,
-                        FullRunCheck(selection, selectionInputs, baseline),
+                        FullRunCheck(selection, selectionInputs, baseline, taskKey),
                         SelectionRun.baselineDirectory(project.gradle.gradleUserHomeDir),
                         project.layout.settingsDirectory.asFile,
                         project.buildTreePath,
@@ -205,8 +207,8 @@ internal object TestTaskWiring {
             }
             if (resultCache) {
                 val home = project.gradle.gradleUserHomeDir
-                test.doFirst(AttachResultWatch(selectionInputs, home, project.projectDir, baseline))
-                test.doLast(RecordResults(selectionInputs, EscalationWiring.stateFile(project, name).get().asFile))
+                test.doFirst(AttachResultWatch(selectionInputs, home, project.projectDir, baseline, taskKey))
+                test.doLast(RecordResults(selectionInputs, EscalationWiring.stateFile(project, name).get().asFile, taskKey))
             }
         }
     }
@@ -332,7 +334,7 @@ internal object TestTaskWiring {
         // report task; a transform that captured the task could not be stored.
         return providers.provider {
             ResultCacheRequest(
-                test.allJvmArgs.toList(),
+                jvmArguments(test),
                 addedEnvironment(test),
                 KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
                 trust,
@@ -348,6 +350,18 @@ internal object TestTaskWiring {
      */
     private fun addedEnvironment(test: Test): Map<String, String> =
         KeyInputs.addedEnvironment(test.environment.mapValues { it.value.toString() }, ProcessBuilder().environment())
+
+    /**
+     * The JVM arguments of [test] for a result-cache key. An argument provider that throws (or depends on the execution)
+     * must not fail the build while the key is resolved, so its arguments become a marker that leaves the task without keys:
+     * no stored result is reused and none is recorded.
+     */
+    internal fun jvmArguments(test: Test): List<String> = try {
+        test.allJvmArgs.toList()
+    } catch (e: Exception) {
+        test.logger.info("testImpact: the JVM arguments of '{}' cannot be read, the task is not keyed ({})", test.path, e.javaClass.name)
+        listOf(ResultCacheRequest.UNREADABLE_ARGUMENTS)
+    }
 
     /** The file the durations of the Test task [name] are recorded in. */
     internal fun durationsFile(project: Project, name: String): Provider<RegularFile> =

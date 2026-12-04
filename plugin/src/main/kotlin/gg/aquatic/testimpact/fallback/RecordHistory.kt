@@ -18,9 +18,10 @@ internal class RecordHistory(
     selection: Provider<RegularFile>,
     inputs: Provider<SelectionInputsService>,
     baseline: Set<String>,
+    taskKey: String,
     private val capture: FallbackCapture,
 ) : Action<Task> {
-    private val check = FullRunCheck(selection, inputs, baseline)
+    private val check = FullRunCheck(selection, inputs, baseline, taskKey)
 
     override fun execute(task: Task) {
         val test = task as? Test ?: return

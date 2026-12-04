@@ -46,6 +46,7 @@ class ApplyForksTest {
             selection = file("selection", "testimpact-selection 1\nselected\napp.ATest\n"),
             service = inputs,
             baseline = emptySet(),
+            taskKey = test.path,
             escalation = project.state(state),
         )
         action.execute(test)

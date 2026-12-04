@@ -9,21 +9,21 @@ import org.gradle.api.tasks.testing.AbstractTestTask
 
 /**
  * Attaches a [DurationListener] to a Test task just before it runs. The listener is created at execution time, so the
- * task action holds only values the configuration cache can store: the duration file, the service and the test path.
+ * task action holds only values the configuration cache can store: the duration file, the service and the task key.
  * A damaged earlier file is warned about once per build, however many listeners meet it.
  */
 internal class RecordDurations(
     private val file: Provider<RegularFile>,
     private val service: Provider<SelectionInputsService>,
-    private val testPath: String,
+    private val taskKey: String,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val testTask = task as? AbstractTestTask ?: return
         val logger = task.logger
         val inputs = service.get()
         testTask.addTestListener(
-            DurationListener(file.get().asFile.toPath(), testPath) { message ->
-                if (inputs.warnOnce("durations:$testPath")) logger.warn(message)
+            DurationListener(file.get().asFile.toPath(), task.path) { message ->
+                if (inputs.warnOnce("durations:$taskKey")) logger.warn(message)
             },
         )
     }
