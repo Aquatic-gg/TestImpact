@@ -53,6 +53,14 @@ The setting follows the usual order: `-PtestImpact.resultCacheTrust=clock,com.ex
 
 The [report](Report-and-JSON-schema.md#report) (`report.txt` and `report.json` from `testImpactReport`; the console shows only the reused count) names the classes that keep the most test classes from having a key (`tainted by: com.example.Stamp (clock: java.lang.System.currentTimeMillis) 14`), at most 5 per task, so you see what to vouch for.
 
+## Why a class that has a key still runs
+
+The [report](Report-and-JSON-schema.md#report) names one reason per keyed class that runs (`resultCache.missed` in `report.json`; per reason, the first 20 names in `report.txt`):
+
+- `red`: the class failed lately and carries a red mark. It runs until it passes again.
+- `no-entry`: no build has passed the class under its current key. Either the class was never run with the cache on, or an input of its key changed since: its closure, a resource, a library or a JVM argument. The store keeps one entry per key and no list of the keys a class had before, so the report cannot say which part changed. Run the build again; the class runs and is recorded.
+- `few-runs`: builds passed the key, but fewer than 3 (the report carries the count). Each green build that runs the class adds one.
+
 ## What a run that reused classes does
 
 The classes that are left out do not run; the others run as the selection decided. When every class is left out the task runs no test, like an empty selection. A full run that leaves classes out lists the remaining top-level test classes.

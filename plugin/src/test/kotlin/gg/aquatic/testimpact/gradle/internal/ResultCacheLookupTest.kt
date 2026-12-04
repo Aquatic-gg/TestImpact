@@ -84,7 +84,7 @@ class ResultCacheLookupTest {
         assertEquals(listOf("a.BTest"), result.decision.selected.map { it.className })
         assertEquals(listOf("a.ATest"), result.decision.cached.map { it.className })
         assertEquals(3, result.decision.cached.single().runs)
-        assertEquals(ResultCacheOutcome(1, misses = 1), result.outcome)
+        assertEquals(ResultCacheOutcome(1, misses = 1, missed = listOf(ClassMiss("a.BTest", MissReason.NO_ENTRY))), result.outcome)
         assertEquals(mapOf("a.BTest" to key("a.BTest")), result.keys, "only the class that still runs is offered for recording")
         assertEquals(TaskOutcome.SELECTED, result.decision.outcome)
     }
@@ -97,7 +97,35 @@ class ResultCacheLookupTest {
         val result = apply(decision, keys(listOf("a.ATest")))
 
         assertSame(decision, result.decision)
-        assertEquals(ResultCacheOutcome(0, misses = 1), result.outcome)
+        assertEquals(
+            ResultCacheOutcome(0, misses = 1, missed = listOf(ClassMiss("a.ATest", MissReason.FEW_RUNS, 2))),
+            result.outcome,
+        )
+    }
+
+    @Test
+    fun `every reason is named once, sorted, and reused or unkeyed classes are named in none`() {
+        passed("a.FewTest", builds = 1)
+        passed("a.OneMoreTest", builds = 2)
+        passed("a.RedTest", "a.ReusedTest", builds = 3)
+        store("red").markRed("a.RedTest", ":test")
+        val names = listOf("a.FewTest", "a.NewTest", "a.OneMoreTest", "a.RedTest", "a.ReusedTest", "a.UnkeyedTest")
+
+        val result = apply(
+            selected(*names.toTypedArray()),
+            keys(names, refused = mapOf("a.UnkeyedTest" to KeyRefusal.NONDETERMINISTIC)),
+        )
+
+        assertEquals(
+            listOf(
+                ClassMiss("a.FewTest", MissReason.FEW_RUNS, 1),
+                ClassMiss("a.NewTest", MissReason.NO_ENTRY),
+                ClassMiss("a.OneMoreTest", MissReason.FEW_RUNS, 2),
+                ClassMiss("a.RedTest", MissReason.RED),
+            ),
+            result.outcome.missed,
+        )
+        assertEquals(result.outcome.blocked + result.outcome.misses, result.outcome.missed.size)
     }
 
     @Test
@@ -118,7 +146,7 @@ class ResultCacheLookupTest {
 
         val result = apply(selected("a.ATest"), keys(listOf("a.ATest")))
 
-        assertEquals(ResultCacheOutcome(0, blocked = 1), result.outcome)
+        assertEquals(ResultCacheOutcome(0, blocked = 1, missed = listOf(ClassMiss("a.ATest", MissReason.RED))), result.outcome)
         assertEquals(listOf("a.ATest"), result.decision.selected.map { it.className })
     }
 

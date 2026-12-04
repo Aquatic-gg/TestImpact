@@ -133,6 +133,11 @@ internal object ReportJson {
                 "classes" to it.classes,
             )
         },
+        "missed" to cache.missed.map {
+            linkedMapOf<String, Any?>("class" to it.className, "reason" to it.reason).apply {
+                if (it.runs != null) put("runs", it.runs)
+            }
+        },
     )
 
     private fun incremental(incremental: ImpactReport.Incremental) = linkedMapOf(
