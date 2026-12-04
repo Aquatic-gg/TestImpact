@@ -121,20 +121,46 @@ class SelectionDecisionTest {
         assertTrue(result.consoleLine().startsWith("changed ?, "))
     }
 
+    private val twoModules = ChangeDetection.Known(
+        baseRef = "main",
+        baseCommit = "a",
+        mergeBase = "b",
+        files = listOf(
+            ChangedFile(ChangeStatus.MODIFIED, null, FileSnapshot("a/src/main/A.kt", FileKind.SOURCE, listOf("A"))),
+            ChangedFile(ChangeStatus.MODIFIED, null, FileSnapshot("b/src/main/B.kt", FileKind.SOURCE, listOf("B"))),
+        ),
+    )
+
     @Test
     fun `wide change boundary with 12 candidates and 60 percent`() {
-        assertEquals(TaskOutcome.SELECTED, decide(known(7, 12)).outcome)
+        assertEquals(TaskOutcome.SELECTED, decide(known(7, 12), twoModules).outcome)
 
-        val wide = decide(known(8, 12))
+        val wide = decide(known(8, 12), twoModules)
 
         assertEquals(TaskOutcome.FULL, wide.outcome)
         assertEquals("wide-change", wide.fullRule)
         assertEquals(8, wide.selected.size)
+        assertTrue(wide.fullDetail.orEmpty().contains("changes in 2 modules"), wide.fullDetail)
+    }
+
+    @Test
+    fun `a change inside one module is never wide`() {
+        assertEquals(TaskOutcome.SELECTED, decide(known(8, 12)).outcome)
+        assertEquals(TaskOutcome.SELECTED, decide(known(12, 12)).outcome)
+    }
+
+    @Test
+    fun `the broad wide-change setting restores the module blind rule`() {
+        val broad = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("wide-change"))
+        val result = SelectionDecision.decide(known(8, 12), known, broad, TestImpactMode.AUTO, false, 7)
+
+        assertEquals("wide-change", result.fullRule)
+        assertTrue(!result.fullDetail.orEmpty().contains("modules"), result.fullDetail)
     }
 
     @Test
     fun `fewer candidates than the minimum never trip the wide change rule`() {
-        assertEquals(TaskOutcome.SELECTED, decide(known(11, 11)).outcome)
+        assertEquals(TaskOutcome.SELECTED, decide(known(11, 11), twoModules).outcome)
     }
 
     @Test
@@ -237,7 +263,7 @@ class SelectionDecisionTest {
         assertEquals("changed 2, selected 0 of 20 test classes", decide(known(0, 20)).consoleLine())
         assertEquals(
             "changed 2, selected 12 of 12 test classes, full: wide-change: 8 of 12 test classes are affected, above 60%",
-            decide(known(8, 12)).consoleLine(),
+            decide(known(8, 12), twoModules).consoleLine().replace(", changes in 2 modules", ""),
         )
         assertEquals(
             "changed 2, selected all test classes, full: mode-full: mode is full",

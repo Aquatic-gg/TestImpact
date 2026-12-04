@@ -101,6 +101,9 @@ internal abstract class TestImpactReportTask : DefaultTask() {
     @get:Input
     abstract val wideChangeMinClasses: Property<Int>
 
+    @get:Input
+    abstract val broadRules: SetProperty<String>
+
     /** Name of the resolved [TestImpactMode] of the build. */
     @get:Input
     abstract val mode: Property<String>
@@ -153,6 +156,7 @@ internal abstract class TestImpactReportTask : DefaultTask() {
             dynamicPackages.get(),
             alwaysRun.get(),
             incremental.getOrElse(false),
+            broadRules.get(),
             resultCache.getOrElse(false),
         )
         val chosenMode = TestImpactMode.valueOf(mode.get())

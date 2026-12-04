@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.select
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
+import gg.aquatic.testimpact.change.DataFiles
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 
@@ -24,6 +25,7 @@ internal object Seeds {
     private fun fromFiles(files: List<ChangedFile>): SeedSet {
         val seeds = mutableListOf<Seed>()
         val others = mutableListOf<OtherChange>()
+        val data = mutableListOf<OtherChange>()
         var forced: Forced? = null
         for (file in files.sortedBy { it.path }) {
             val kinds = listOfNotNull(file.before?.kind, file.after?.kind)
@@ -56,7 +58,9 @@ internal object Seeds {
                     val paths = listOfNotNull(file.before, file.after).map { it.path.replace('\\', '/') }
                     val after = file.after?.path?.replace('\\', '/')
                     val gone = listOfNotNull(file.before?.path?.replace('\\', '/')?.takeIf { it != after })
-                    others.add(OtherChange(file.path, paths.distinct().sorted(), gone))
+                    val change = OtherChange(file.path, paths.distinct().sorted(), gone)
+                    others.add(change)
+                    if (listOfNotNull(file.before, file.after).any { DataFiles.isNarrowed(it) }) data.add(change)
                     null
                 }
 
@@ -76,7 +80,7 @@ internal object Seeds {
                 ),
             )
             .distinct()
-        return SeedSet(ordered, forced, others.distinct().sortedBy { it.origin })
+        return SeedSet(ordered, forced, others.distinct().sortedBy { it.origin }, data.distinct().sortedBy { it.origin })
     }
 
     /**

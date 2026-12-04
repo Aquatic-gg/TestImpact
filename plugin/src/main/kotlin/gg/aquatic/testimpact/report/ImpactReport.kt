@@ -96,6 +96,7 @@ internal data class ImpactReport(
      * @property blocked classes that run because they failed lately.
      * @property misses classes with a key that has not passed often enough.
      * @property tainting the classes that keep the most classes from having a key, largest count first, at most 5.
+     * @property missed every keyed class that runs, sorted by name, with the reason it was not reused.
      */
     data class ResultCache(
         val state: String,
@@ -105,7 +106,14 @@ internal data class ImpactReport(
         val blocked: Int,
         val misses: Int,
         val tainting: List<Tainting> = emptyList(),
+        val missed: List<Missed> = emptyList(),
     )
+
+    /**
+     * @property reason `red`, `no-entry` or `few-runs`.
+     * @property runs builds that passed the current key; set only for `few-runs`.
+     */
+    data class Missed(val className: String, val reason: String, val runs: Int?)
 
     /**
      * @property className the class that carries the reason itself.

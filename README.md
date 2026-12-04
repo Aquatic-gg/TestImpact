@@ -35,7 +35,7 @@ TestImpact :app:test: changed 3, selected 5 of 120 test classes
 TestImpact :app:integrationTest: changed ?, selected all test classes, full: no-base: <detail>
 ```
 
-Anything uncertain runs the whole task, and the line says why after `full:`. `./gradlew testImpactReport` shows what would be selected and why, and runs no test.
+Anything uncertain runs the whole task, and the line says why after `full:`; a changed build script always does. `./gradlew testImpactReport` shows what would be selected and why, and runs no test.
 
 Every `Test` task also records how long each test class took in `build/testimpact/durations/<task>.txt`; `testImpactReport` lists the slowest classes, and `order = true` (or `-PtestImpact.order=true`) starts the red classes first, then the fastest. `clean` deletes the file with the rest of `build/`. See [Run order and durations](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#run-order-and-durations). With `autoForks = true` the task also derives its `maxParallelForks` from those durations, see [Fork count from durations](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#fork-count-from-durations).
 

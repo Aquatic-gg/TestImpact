@@ -123,6 +123,7 @@ internal object TestTaskWiring {
             task.alwaysRun.set(extension.alwaysRun)
             task.wideChangePercent.set(extension.wideChangePercent)
             task.wideChangeMinClasses.set(extension.wideChangeMinClasses)
+            task.broadRules.set(extension.broadRules)
             task.mode.set(mode.name)
             task.userTests.set(userTests)
             if (incremental) task.incremental.set(true)

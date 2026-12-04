@@ -12,6 +12,7 @@ import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.gradle.CachedEntry
 import gg.aquatic.testimpact.gradle.TaskOutcome
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome
+import gg.aquatic.testimpact.gradle.internal.MissReason
 import gg.aquatic.testimpact.gradle.internal.ResultCacheOutcome
 import gg.aquatic.testimpact.seed.internal.NondeterministicApis
 import gg.aquatic.testimpact.gradle.internal.SelectionOutcome
@@ -242,6 +243,9 @@ internal object ReportBuilder {
                     apis = found.taint.calls.map { it.api },
                     classes = found.classes,
                 )
+            },
+            missed = outcome.missed.map {
+                ImpactReport.Missed(it.className, it.reason.id, if (it.reason == MissReason.FEW_RUNS) it.runs else null)
             },
         )
 

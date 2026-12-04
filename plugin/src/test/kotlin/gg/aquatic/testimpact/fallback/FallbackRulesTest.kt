@@ -242,6 +242,139 @@ class FallbackRulesTest {
         assertNull(FallbackRules.forHistory(FallbackFacts(RunRecord("17"), "")))
     }
 
+    private val narrowing = TaskReach(true)
+
+    private fun verdictOf(reach: TaskReach, vararg files: ChangedFile) = FallbackRules.forChanges(known(*files), reach)
+
+    @Test
+    fun `a module build script keeps the project wide full run while data files are narrowed`() {
+        for (path in listOf("app/build.gradle.kts", "core/build.gradle", "modules/a/gradle.properties", "build.gradle.kts")) {
+            val verdict = verdictOf(narrowing, file(path, FileKind.BUILD_LOGIC))
+            assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule, path)
+            assertTrue(verdict!!.changeWide, path)
+        }
+        val mixed = verdictOf(narrowing, file("app/build.gradle.kts", FileKind.BUILD_LOGIC), file("m/src/test/data/x.json", FileKind.OTHER))
+        assertEquals(FullRunRule.BUILD_LOGIC, mixed?.rule)
+    }
+
+    @Test
+    fun `a data file in a source tree is left to the selection and any other unknown file is not`() {
+        val reach = narrowing
+        for (path in listOf("m/src/test/data/x.json", "m/src/main/docs/n.md", "m/src/main/docs/n.adoc", "m/src/x/y.rst", "m/src/x/y.txt", "m/src/test/y.csv", "m/src/x/y.md")) {
+            assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
+        }
+        for (path in listOf("m/src/main/proto/a.proto", "m/src/main/groovy/X.groovy", "m/src/main/docs/n.pdf", "scripts/Tool.java")) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+    }
+
+    @Test
+    fun `a data file stored beside the test code keeps the full run`() {
+        for (path in listOf(
+            "m/src/test/java/p/FooTest.bar.approved.txt", "m/src/test/java/p/FooTest.bar.approved.json",
+            "m/src/test/kotlin/p/x.md", "m/src/test/groovy/p/x.csv", "m/src/test/scala/p/x.json", "m/src/main/java/p/n.txt",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, file(path, FileKind.OTHER))?.rule, path)
+        }
+        for (path in listOf("m/src/test/data/FooTest.bar.approved.txt", "m/src/test/data/FooTest.bar.approved.json")) {
+            assertNull(verdictOf(narrowing, file(path, FileKind.OTHER)), path)
+        }
+    }
+
+    private fun inSourceRoot(path: String): ChangedFile {
+        val side = FileSnapshot(path, FileKind.OTHER, inSourceRoot = true)
+        return ChangedFile(ChangeStatus.MODIFIED, side, side)
+    }
+
+    @Test
+    fun `a data file under a configured source folder keeps the full run whatever its path says`() {
+        for (path in listOf(
+            "m/src/com/acme/FooTest.bar.approved.txt", "m/src/test/approvals/FooTest.bar.approved.txt",
+            "m/src/test/java/com/src/a/FooTest.x.approved.txt", "m/src/test/data/x.json", "m/src/jmh/budgets.json",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, inSourceRoot(path))?.rule, path)
+        }
+        val renamed = ChangedFile(
+            ChangeStatus.RENAMED,
+            FileSnapshot("m/src/test/approvals/x.txt", FileKind.OTHER, inSourceRoot = true),
+            FileSnapshot("m/src/test/data/x.txt", FileKind.OTHER),
+        )
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, renamed)?.rule)
+    }
+
+    @Test
+    fun `a code folder after any src of a path outside the configured folders keeps the full run`() {
+        for (path in listOf(
+            "m/src/test/java/com/src/a/FooTest.x.approved.txt", "m/src/test/kotlin/src/test/x.json",
+            "src/test/java/src/data/x.md",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(narrowing, file(path, FileKind.OTHER))?.rule, path)
+        }
+        for (path in listOf("m/src/jmh/budgets.json", "src/jmh/budgets.json", "m/src/test/data/x.json")) {
+            assertNull(verdictOf(narrowing, file(path, FileKind.OTHER)), path)
+        }
+        assertNull(verdictOf(narrowing, file("README.md", FileKind.OTHER)))
+    }
+
+    @Test
+    fun `a data file a build script names keeps the full run for this task only`() {
+        val reach = TaskReach(true) { path -> path.startsWith("m/src/test/schema/") }
+        val verdict = verdictOf(reach, file("m/src/test/schema/x.json", FileKind.OTHER))
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdict?.rule)
+        assertEquals(false, verdict?.changeWide)
+        assertNull(verdictOf(reach, file("m/src/test/data/x.json", FileKind.OTHER)))
+        assertNull(verdictOf(narrowing, file("m/src/test/schema/x.json", FileKind.OTHER)))
+    }
+
+    @Test
+    fun `json and csv in the main source set may feed a code generator and stay unknown`() {
+        val reach = narrowing
+        for (path in listOf("m/src/main/openapi/schema.json", "m/src/main/graphql/data.csv", "m/src/main/x/Y.JSON")) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+    }
+
+    @Test
+    fun `json and csv are narrowed only in known test source sets`() {
+        val reach = narrowing
+        for (path in listOf(
+            "m/src/test/resources/x.json", "m/src/integrationTest/resources/x.json", "m/src/functionalTest/x.csv",
+            "m/src/jmh/data/x.json", "m/src/fooTest/resources/x.json",
+        )) {
+            assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
+        }
+        for (path in listOf("m/src/debug/resources/x.json", "m/src/free/x.csv", "m/src/custom/x.json", "m/src/testFixtures/x.json")) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+        assertNull(verdictOf(reach, file("m/src/debug/docs/n.md", FileKind.OTHER)))
+    }
+
+    @Test
+    fun `json in a module nested under src or in a multiplatform main set stays unknown`() {
+        val reach = narrowing
+        for (path in listOf(
+            "src/gen/src/main/api.json", "m/src/gen/src/main/data/x.csv", "m/src/commonMain/graphql/schema.json",
+            "m/src/jvmMain/data/x.json", "m/src/main/x/src/test/y.json",
+        )) {
+            assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(reach, file(path, FileKind.OTHER))?.rule, path)
+        }
+        for (path in listOf("src/gen/src/test/api.json", "m/src/commonTest/data/x.json")) {
+            assertNull(verdictOf(reach, file(path, FileKind.OTHER)), path)
+        }
+    }
+
+    @Test
+    fun `without data narrowing a data file in a source tree is unknown`() {
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(TaskReach.NONE, file("m/src/test/data/x.json", FileKind.OTHER))?.rule)
+    }
+
+    @Test
+    fun `a data file the narrowed rule lets pass still fires unknown-file-type for the result cache`() {
+        val data = file("m/src/test/data/x.json", FileKind.OTHER)
+        assertNull(verdictOf(narrowing, data))
+        assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(data)))
+    }
+
     @Test
     fun `changes are judged before history`() {
         val facts = FallbackFacts(null, null)

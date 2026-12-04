@@ -4,13 +4,18 @@ import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.DetectionInput
+import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RedStateFile
+import gg.aquatic.testimpact.fallback.BuildReach
 import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
+import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.fallback.RunRecord
+import gg.aquatic.testimpact.fallback.ScriptNaming
+import gg.aquatic.testimpact.fallback.TaskReach
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.TaskSelection
@@ -43,6 +48,7 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import org.gradle.util.GradleVersion
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.Callable
@@ -67,6 +73,8 @@ internal class SelectionRun private constructor(
     private val sourceRoots: FileCollection,
     /** Class directories to source roots per source set; the ones the task runs against are picked at execution. */
     private val ownSourceSets: Provider<List<Pair<Set<File>, Set<File>>>>,
+    /** The build files of the task's project and of every project above it, the root included. */
+    private val scriptFiles: List<File>,
     private val resourceRoots: FileCollection,
     private val fallback: FallbackCapture,
     /** The snapshot of the last green run of the task; read only when `incremental` is on. */
@@ -82,6 +90,9 @@ internal class SelectionRun private constructor(
 
     /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
     val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
+
+    /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
+    private class ScriptText(val content: String?, val exists: Boolean)
 
     /**
      * Never throws an [Exception]: a failure becomes an `analysis-error` decision that carries it in
@@ -156,7 +167,8 @@ internal class SelectionRun private constructor(
         val red = RedStateFile.read(stateFile.toPath())
         val local = candidate?.let { SnapshotFile.readWithId(snapshotFile.toPath()) }
         val lookup = candidate?.let { baselineLookup(it, detection.files, fallback.facts(), local, red, inputs) }
-        FallbackRules.beforeSelection(detection, lookup?.facts ?: fallback.facts())?.let { verdict ->
+        val reach = reachOf(settings, inputs)
+        FallbackRules.beforeSelection(detection, lookup?.facts ?: fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return reuse(
                 SelectionOutcome(
@@ -334,6 +346,48 @@ internal class SelectionRun private constructor(
         return snapshot?.let { SnapshotCandidate(it, top) }
     }
 
+    /**
+     * What the change rules may narrow for this task: the documentation and data files of a source tree, unless the
+     * setting keeps `unknown-file-type` broad. A changed build script is never narrowed. Build scripts are read from
+     * the worktree, each once.
+     */
+    private fun reachOf(settings: SelectionSettings, inputs: SelectionInputsService): TaskReach {
+        if (settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)) return TaskReach.NONE
+        val top = inputs.topLevel(projectDir.toPath())
+        val paths = RepoPaths(top)
+        val texts = HashMap<String, ScriptText>()
+        val ownScripts = scriptFiles.map { paths.relativize(it.toPath()) }
+        val textOf = { script: String ->
+            texts.getOrPut(script) {
+                if (Files.isRegularFile(top.resolve(script))) {
+                    ScriptText(inputs.scriptContent(top, script), exists = true)
+                } else {
+                    ScriptText(null, exists = false)
+                }
+            }
+        }
+        // Whether one of the scripts holds what [test] looks for; a script outside the repository, or one that exists
+        // but cannot be read, holds everything.
+        val anyScript = { scripts: List<String?>, test: (script: String, text: String) -> Boolean ->
+            scripts.any { script ->
+                if (script == null) return@any true
+                val text = textOf(script)
+                text.exists && (text.content == null || test(script, text.content))
+            }
+        }
+        val rootDir = paths.relativize(settingsDir.toPath())
+        // A data file is named by a script above it or of the task's project, by a script one of those applies, or by
+        // the build logic, which may run for any project; build logic that cannot be read names everything.
+        val dataNamed = { path: String ->
+            anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
+                val scriptDir = script.substringBeforeLast('/', "")
+                ScriptNaming.names(path, scriptDir, text) ||
+                    (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
+            } || rootDir == null || inputs.namedByLogic(top, rootDir, path)
+        }
+        return TaskReach(true, dataNamed)
+    }
+
     private fun millisSince(started: Long): Long = (System.nanoTime() - started) / NANOS_PER_MILLI
 
     companion object {
@@ -354,10 +408,12 @@ internal class SelectionRun private constructor(
             dynamicPackages: Collection<String>,
             alwaysRun: Collection<String>,
             incremental: Boolean = false,
+            broadRules: Collection<String> = emptyList(),
             resultCache: Boolean = false,
         ): SelectionSettings = try {
             SelectionSettings.of(
-                baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun, incremental, resultCache,
+                baseRef, wideChangePercent, wideChangeMinClasses, dynamicPackages, alwaysRun, incremental, broadRules,
+                resultCache,
             )
         } catch (e: IllegalArgumentException) {
             throw InvalidUserDataException("testImpact: ${e.message}", e)
@@ -376,6 +432,7 @@ internal class SelectionRun private constructor(
                 project.layout.settingsDirectory.asFile,
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::sources).orEmpty() }),
                 own,
+                generateSequence(project) { it.parent }.map { it.buildFile }.toList(),
                 objects.fileCollection().from(Callable { sourceSets?.flatMap(::resources).orEmpty() }),
                 FallbackCapture.of(project, test),
                 snapshotFile(project, test.name),

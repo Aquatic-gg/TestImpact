@@ -89,11 +89,20 @@ internal object SelectionDecision {
             analysisMillis = millis,
         )
         val judged = tests.filter { it.reason != SelectReason.UNREADABLE }
-        val wide = WideChange.exceeds(tests.size, candidates, settings.wideChangePercent, settings.wideChangeMinClasses)
+        // The modules come from the whole diff, also in an incremental run, so a narrowed delta never hides a wide change.
+        val modules = if (settings.isBroad(FullRunRule.WIDE_CHANGE)) {
+            Int.MAX_VALUE
+        } else {
+            (detection as? ChangeDetection.Known)?.let { WideChange.modules(it.files) } ?: Int.MAX_VALUE
+        }
+        val wide = WideChange.exceeds(
+            tests.size, candidates, settings.wideChangePercent, settings.wideChangeMinClasses, modules,
+        )
         return when {
             wide -> base.asFull(
                 FullRunRule.WIDE_CHANGE.id,
-                "${tests.size} of $candidates test classes are affected, above ${settings.wideChangePercent}%",
+                "${tests.size} of $candidates test classes are affected, above ${settings.wideChangePercent}%" +
+                    if (modules == Int.MAX_VALUE) "" else ", changes in $modules modules",
             )
             judged.isNotEmpty() && judged.none { it.recognised } -> base.asFull(
                 FullRunRule.NOT_RECOGNISED.id,
