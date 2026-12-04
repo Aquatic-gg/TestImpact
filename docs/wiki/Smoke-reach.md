@@ -52,7 +52,7 @@ The first rung that applies wins. Every rung but the last answers `run`.
 | `change-not-mapped` | a changed source cannot be mapped to classes |
 | `resource-not-mapped` | a changed resource cannot be mapped to classes |
 | `outside-graph` | the classpath does not show what a changed source feeds: a main-like source (see below) declares no class of the classpath, or declares one class of it and another that it does not hold; a changed source declares a class the classpath does not hold (or a class nested in one it holds) while a class of the classpath uses it, or a literal or a resource (a service file) holds its name; a source no longer declares a class it declared at the base (deleted, renamed or moved to another package), in any source set, since the classpath is built from the changed tree and cannot show what used that class; or the class file of a changed class cannot be read |
-| `harness-changed` | a changed source of a test-like set (`test`, `jmh`, `*Test`, `*Tests`) declares a class of the classpath, a changed source sits in a source set whose name contains `smoke` (`smokeTest`), or a changed source of any set declares a class of an element of the classpath that is no plugin jar, a class directory or a jar without a descriptor entry (a harness in `src/main`, a helper library): the smoke run is the only check of that code |
+| `harness-changed` | a changed source of a test-like set (`test`, `jmh`, `*Test`, `*Tests`) declares a class of the classpath, a changed source sits in a source set of any kind whose name contains `smoke` (`smokeTest`, `smokeHarness`), even when no class of it is on the classpath, or a changed source of any set declares a class of an element of the classpath that is no plugin jar, a class directory or a jar without a descriptor entry (a harness in `src/main`, a helper library): the smoke run is the only check of that code |
 | `root-missing` | a descriptor entry or a pattern names no class of the classpath, or a descriptor cannot be read |
 | `dynamic-loading` | a class a root reaches loads classes by name (see Known gaps), or is a class file that cannot be read, which may load anything |
 | `reached` | a changed class reaches a root; the report holds the paths |
@@ -77,7 +77,7 @@ An unconfigured project still writes the file, with `decision` `run`.
 
 ## What forces `run`
 
-A source set is test-like when it is named `test` or `jmh`, or its name ends in `Test` or `Tests`; every other set (`main`, `testFixtures`, `bootstrap`, any custom set) is main-like. A change under a test-like set that the classpath does not hold answers `unreached` (the smoke run is skipped): a test or a benchmark (`src/jmh`) never loads in the smoke JVM, so only a main-like source forces `outside-graph` there.
+A source set is test-like when it is named `test` or `jmh`, or its name ends in `Test` or `Tests`; every other set (`main`, `testFixtures`, `bootstrap`, any custom set) is main-like. Unless a rule below forces `run` (a set named for smoke, a class that a class, literal or resource of the classpath names, a deleted class), a change under a test-like set that the classpath does not hold answers `unreached` (the smoke run is skipped): a test or a benchmark (`src/jmh`) never loads in the smoke JVM, so only a main-like source forces `outside-graph` there.
 
 - no smoke classpath, no base, an analysis problem, a red or owed run;
 - any build script, dependency or toolchain change, and any changed resource;

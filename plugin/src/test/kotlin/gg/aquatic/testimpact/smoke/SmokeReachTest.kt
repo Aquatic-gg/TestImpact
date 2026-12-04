@@ -102,6 +102,13 @@ class SmokeReachTest {
     }
 
     @Test
+    fun `a main-like set named for smoke runs even when its class sits in a plugin jar`() {
+        val decision = decide(universe(), SmokeFixtures.source("harness/src/smokeHarness/kotlin", name("app.Orphan")))
+        assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason, decision.detail)
+        assertTrue(!decision.skip)
+    }
+
+    @Test
     fun `harness code of a main-like set on the classpath runs whatever the descriptor roots are`() {
         val universe = pluginJarAndHarness(name("app.Orphan"))
         for (set in listOf("smoke/src/main/java", "harness/src/smoke/java")) {

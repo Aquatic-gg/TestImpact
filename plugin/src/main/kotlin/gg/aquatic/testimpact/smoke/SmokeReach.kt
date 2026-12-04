@@ -115,7 +115,7 @@ internal object SmokeReach {
                 "$origin declares $name, which the smoke classpath does not hold beside the other classes of the file",
             )
         }
-        seeds.firstOrNull { !mainLike(it.origin) && (it in inGraph || smokeSet(it.origin)) }?.let {
+        seeds.firstOrNull { !mainLike(it.origin) && it in inGraph }?.let {
             return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
         }
         // A change of the harness is its own reason: the smoke run is the only check of it, whatever its source set is called.
@@ -124,6 +124,9 @@ internal object SmokeReach {
                 SmokeReason.HARNESS_CHANGED,
                 "${it.origin} is code of the smoke harness: its classes sit in an element of the smoke classpath that is no plugin jar",
             )
+        }
+        seeds.firstOrNull { smokeSet(it.origin) }?.let {
+            return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
         }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
@@ -229,7 +232,10 @@ internal object SmokeReach {
         return set !in NOT_MAIN && !set.endsWith("Test") && !set.endsWith("Tests")
     }
 
-    /** A source below a set named for the smoke run (`smokeTest`, `smoke`): the harness, whether or not its classes are on the classpath. */
+    /**
+     * A source below a set whose name contains `smoke` (`smokeTest`, `smoke`, `smokeHarness`): the harness, whatever the
+     * kind of the set and whether or not its classes are on the classpath.
+     */
     private fun smokeSet(path: String): Boolean = sourceSet(path)?.contains("smoke", ignoreCase = true) == true
 
     private fun sourceSet(path: String): String? {
