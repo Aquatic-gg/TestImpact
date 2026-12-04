@@ -46,6 +46,9 @@ internal object ResultCacheKeys {
         gradleVersion: String,
     ): ResultCacheLookup.Keys {
         if (toolchain.isEmpty()) return ResultCacheLookup.Keys.Unavailable("the Java toolchain of the task is unknown")
+        if (ResultCacheRequest.UNREADABLE_ARGUMENTS in request.jvmArgs) {
+            return ResultCacheLookup.Keys.Unavailable("the JVM arguments cannot be read")
+        }
         val tests = graph(input.testRoots)
         val others = graph(input.otherRoots)
         if (tests !is ClassGraphResult.Known || others !is ClassGraphResult.Known) {

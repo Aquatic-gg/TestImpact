@@ -35,7 +35,7 @@ class RecordHistoryTest {
     private fun record(task: Test, selection: Path, ran: Boolean = true, baseline: Set<String> = emptySet()) {
         if (ran) inputs.get().markSelected(task.path)
         val capture = FallbackCapture(marker.toFile(), project.provider { "17|vendor|17.0.9" })
-        RecordHistory(project.provider { project.layout.projectDirectory.file(selection.toString()) }, inputs, baseline, capture).execute(task)
+        RecordHistory(project.provider { project.layout.projectDirectory.file(selection.toString()) }, inputs, baseline, task.path, capture).execute(task)
     }
 
     @kotlin.test.Test
@@ -82,7 +82,7 @@ class RecordHistoryTest {
         inputs.get().markSelected(task.path)
         val capture = FallbackCapture(blocker.resolve("sub").resolve("test.properties").toFile(), project.provider { "17" })
         val selection = selectionFile("testimpact-selection 1\nfull\n")
-        RecordHistory(project.provider { project.layout.projectDirectory.file(selection.toString()) }, inputs, emptySet(), capture).execute(task)
+        RecordHistory(project.provider { project.layout.projectDirectory.file(selection.toString()) }, inputs, emptySet(), task.path, capture).execute(task)
         assertTrue(Files.isRegularFile(blocker))
     }
 }

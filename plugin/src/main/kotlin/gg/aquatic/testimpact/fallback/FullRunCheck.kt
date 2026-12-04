@@ -15,9 +15,10 @@ internal open class FullRunCheck(
     private val selection: Provider<RegularFile>,
     private val inputs: Provider<SelectionInputsService>,
     private val baseline: Set<String>,
+    private val taskKey: String,
 ) {
     /** @throws Exception when the selection cannot be read */
     open fun isFull(test: Test): Boolean =
-        SelectionGate.verdict(test, inputs.get(), baseline) == SelectionGate.Verdict.APPLIES &&
+        SelectionGate.verdict(test, taskKey, inputs.get(), baseline) == SelectionGate.Verdict.APPLIES &&
             SelectionFile.read(selection.get().asFile.toPath()) == null
 }

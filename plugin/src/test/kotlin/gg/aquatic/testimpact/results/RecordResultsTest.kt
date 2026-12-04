@@ -40,7 +40,7 @@ class RecordResultsTest {
 
     private fun testTask(): Test = project.tasks.findByName("test") as? Test ?: project.tasks.register("test", Test::class.java).get()
 
-    private fun action() = RecordResults(inputs, statePath.toFile())
+    private fun action() = RecordResults(inputs, statePath.toFile(), ":test")
 
     private fun watch(
         applied: Boolean = true,
@@ -57,6 +57,13 @@ class RecordResultsTest {
     }
 
     private fun record(): Int = action().record(testTask(), inputs.get())
+
+    @kotlin.test.Test
+    fun `a run watched under another build key is not read`() {
+        watch()
+
+        assertEquals(0, RecordResults(inputs, statePath.toFile(), ":incl:test").record(testTask(), inputs.get()))
+    }
 
     @kotlin.test.Test
     fun `a green run records the passed class once`() {
