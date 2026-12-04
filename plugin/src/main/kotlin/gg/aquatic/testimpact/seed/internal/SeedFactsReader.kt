@@ -28,10 +28,12 @@ internal object SeedFactsReader {
 
         val provides = if (access and ACC_MODULE != 0) readModule(cursor, bytes, pool) else emptyList()
         val calls = callFlags(pool)
+        val dynamic = calls.flags and SeedApis.DYNAMIC != 0
         return SeedFacts(
             name = name,
             literals = literals(pool),
-            dynamic = calls.flags and SeedApis.DYNAMIC != 0,
+            dynamic = dynamic,
+            cacheDynamic = calls.flags and SeedApis.DEFINES != 0 || dynamic && !confined(calls, cursor, bytes, pool, access),
             loadsResources = calls.flags and SeedApis.LOADER != 0,
             provides = provides,
             words = words(pool),
@@ -172,11 +174,53 @@ internal object SeedFactsReader {
         return name
     }
 
-    /** The reflection and resource flags of the calls, and what they read outside the class's inputs. */
-    private class Calls(val flags: Int, val groups: Int, val first: List<NondeterministicCall>)
+    /**
+     * The reflection and resource flags of the calls, and what they read outside the class's inputs. [sites] are the
+     * pool entries (to their descriptor) of class-by-name lookups; [memberDynamic] is set by any other dynamic call.
+     */
+    private class Calls(
+        val flags: Int,
+        val groups: Int,
+        val first: List<NondeterministicCall>,
+        val sites: Map<Int, String>,
+        val memberDynamic: Boolean,
+    )
+
+    /**
+     * True when every dynamic call of the class is a class-by-name lookup with a constant name that the class records
+     * as a literal (proven per call site), and none is passed on as a method handle. A class whose code cannot be
+     * walked is not confined; it stays readable and dynamic.
+     */
+    private fun confined(calls: Calls, cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, access: Int): Boolean {
+        if (calls.memberDynamic) return false
+        if (calls.sites.isEmpty() || access and ACC_MODULE != 0) return calls.sites.isEmpty()
+        var passed = false
+        pool.forEachOfTag(ConstantPool.METHOD_HANDLE) { index ->
+            if (pool.methodHandleReferenceIndex(index) in calls.sites) passed = true
+        }
+        if (passed) return false
+        return try {
+            ConstantLookupWalker.allConfined(cursor, bytes, pool, calls.sites, ::isRecordedName)
+        } catch (_: MalformedClassException) {
+            false
+        }
+    }
+
+    /** True when [text] is a name [literals] records, so that the seed graph links the class it names. */
+    private fun isRecordedName(text: String): Boolean {
+        val name = when {
+            '.' !in text -> return false
+            text.none { it in FORBIDDEN_IN_LITERAL } -> text
+            text.none { it in FORBIDDEN_IN_ARRAY_LITERAL } -> arrayElementName(text) ?: return false
+            else -> return false
+        }
+        return name.length in MIN_LITERAL..MAX_LITERAL
+    }
 
     private fun callFlags(pool: ConstantPool): Calls {
         var flags = 0
+        var memberDynamic = false
+        val sites = HashMap<Int, String>()
         var groups = 0
         var seeded = false
         val first = TreeMap<Int, String>()
@@ -185,13 +229,29 @@ internal object SeedFactsReader {
             if (owner != null) {
                 val nameAndType = pool.memberNameAndTypeIndex(index)
                 val name = pool.nameAndTypeName(nameAndType)
-                flags = flags or SeedApis.classify(owner, name)
+                val classified = SeedApis.classify(owner, name, pool.nameAndTypeDescriptor(nameAndType))
+                flags = flags or classified
+                if (classified and SeedApis.BY_NAME != 0) {
+                    sites[index] = pool.nameAndTypeDescriptor(nameAndType)
+                } else if (classified and SeedApis.DYNAMIC != 0) {
+                    memberDynamic = true
+                }
                 val bits = NondeterministicApis.classify(owner, name, pool.nameAndTypeDescriptor(nameAndType))
                 if (bits and NondeterministicApis.SEEDED != 0) seeded = true
                 val found = bits and NondeterministicApis.GROUPS
                 if (found != 0) {
                     groups = groups or found
                     for (group in GROUP_BITS) if (found and group != 0) first.putIfAbsent(group, "$owner.$name")
+                }
+            }
+        }
+        pool.forEachOfTag(ConstantPool.FIELD_REF) { index ->
+            val owner = pool.className(pool.memberClassIndex(index))
+            if (owner != null) {
+                val name = pool.nameAndTypeName(pool.memberNameAndTypeIndex(index))
+                if (NondeterministicApis.classifyField(owner, name) != 0) {
+                    groups = groups or NondeterministicApis.RANDOM
+                    first.putIfAbsent(NondeterministicApis.RANDOM, "$owner.$name")
                 }
             }
         }
@@ -202,7 +262,7 @@ internal object SeedFactsReader {
             groups = groups or NondeterministicApis.RANDOM
             first[NondeterministicApis.RANDOM] = "seeded random source built from the time"
         }
-        return Calls(flags, groups, first.map { NondeterministicCall(it.key, it.value) })
+        return Calls(flags, groups, first.map { NondeterministicCall(it.key, it.value) }, sites, memberDynamic)
     }
 
     private fun readModule(cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool): List<ServiceProvision> {
