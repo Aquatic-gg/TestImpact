@@ -16,6 +16,7 @@ import gg.aquatic.testimpact.seed.lookupfixture.ConstantLoadClass
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantLoaderForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantLookupFindClass
 import gg.aquatic.testimpact.seed.lookupfixture.DefiningClassLoader
+import gg.aquatic.testimpact.seed.lookupfixture.PlainDefiningLoader
 import gg.aquatic.testimpact.seed.lookupfixture.DefiningLookup
 import gg.aquatic.testimpact.seed.lookupfixture.LoopedForName
 import gg.aquatic.testimpact.seed.lookupfixture.MemberReflection
@@ -497,6 +498,10 @@ class SeedFactsReaderTest {
         val loader = compiled(DefiningClassLoader::class.java)
         assertFalse(loader.dynamic, "ClassLoader.defineClass was never a selection signal")
         assertTrue(loader.cacheDynamic)
+
+        val plain = compiled(PlainDefiningLoader::class.java)
+        assertFalse(plain.dynamic)
+        assertTrue(plain.cacheDynamic, "the owner of an unqualified defineClass is the loader's own class, whatever its name")
 
         val lookup = compiled(DefiningLookup::class.java)
         assertTrue(lookup.dynamic, "every Lookup member is dynamic for selection")

@@ -16,6 +16,7 @@ internal object SeedApis {
     private const val SERVICE_LOADER = "java.util.ServiceLoader"
     private const val LOOKUP = "java.lang.invoke.MethodHandles\$Lookup"
     private const val DEFINE_CLASS = "defineClass"
+    private const val RETURNS_CLASS = ")Ljava/lang/Class;"
     private val byNameMethods = setOf("forName", "loadClass", "findClass")
 
     private val classReflection = setOf(
@@ -37,14 +38,21 @@ internal object SeedApis {
     private const val KOTLIN_REFLECT = "kotlin.reflect."
     private const val RESOURCE_BUNDLE = "java.util.ResourceBundle"
 
-    fun classify(owner: String, name: String): Int {
+    /**
+     * [descriptor] is the call's method descriptor. `defineClass` is protected and final, so a loader calls it unqualified
+     * and javac names the loader's own class as owner, whatever that class is called; the name and a returned `Class`
+     * identify it for any owner.
+     */
+    fun classify(owner: String, name: String, descriptor: String = ""): Int {
         var flags = 0
         if (isDynamic(owner, name)) {
             flags = flags or DYNAMIC
             flags = flags or confinement(owner, name)
         }
         if (isLoader(owner, name)) flags = flags or LOADER
-        if (name == DEFINE_CLASS && (isClassLoading(owner) || owner == LOOKUP)) flags = flags or DEFINES
+        if (name == DEFINE_CLASS && (isClassLoading(owner) || owner == LOOKUP || descriptor.endsWith(RETURNS_CLASS))) {
+            flags = flags or DEFINES
+        }
         return flags
     }
 

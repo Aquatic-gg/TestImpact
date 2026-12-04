@@ -229,7 +229,7 @@ internal object SeedFactsReader {
             if (owner != null) {
                 val nameAndType = pool.memberNameAndTypeIndex(index)
                 val name = pool.nameAndTypeName(nameAndType)
-                val classified = SeedApis.classify(owner, name)
+                val classified = SeedApis.classify(owner, name, pool.nameAndTypeDescriptor(nameAndType))
                 flags = flags or classified
                 if (classified and SeedApis.BY_NAME != 0) {
                     sites[index] = pool.nameAndTypeDescriptor(nameAndType)

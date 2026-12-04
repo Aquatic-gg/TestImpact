@@ -25,7 +25,9 @@ class SeedApisTest {
         assertEquals(SeedApis.DEFINES, SeedApis.classify("java.security.SecureClassLoader", "defineClass"))
         assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.PluginClassLoader", "defineClass"))
         assertEquals(SeedApis.DYNAMIC or SeedApis.DEFINES, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineClass"))
-        assertEquals(0, SeedApis.classify("com.acme.Service", "defineClass"))
+        val defines = "(Ljava/lang/String;[BII)Ljava/lang/Class;"
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.ChildFirstLoader", "defineClass", defines))
+        assertEquals(0, SeedApis.classify("com.acme.Service", "defineClass", "(I)V"))
     }
 
     @Test
