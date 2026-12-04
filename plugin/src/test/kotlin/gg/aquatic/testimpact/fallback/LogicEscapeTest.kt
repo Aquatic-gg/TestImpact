@@ -1,10 +1,12 @@
 package gg.aquatic.testimpact.fallback
 
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 
 class LogicEscapeTest {
 
@@ -236,6 +238,29 @@ class LogicEscapeTest {
         val text = "$clean\nharmless()\n"
 
         assertNull(escapes(text, text, logic(helper)))
+    }
+
+    @Test
+    fun `a very long line of untrusted text escapes in time and never throws`() {
+        val lines = listOf("@A ", "static ", "<a>").map { piece -> piece.repeat(100_000 / piece.length + 1) + " m(\n" }
+        for (line in lines) {
+            val helper = "build-logic/src/main/kotlin/gg/Helper.kt" to "package gg\n\n$line"
+            val inLogic = logic(helper)
+            assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+                assertNotNull(escapes(clean, clean, inLogic), "helper")
+                assertNotNull(escapes(line, clean, logic()), "script")
+                assertNotNull(LogicScript.of(path, clean, clean, inLogic).unresolved, "through the script")
+            }
+        }
+    }
+
+    @Test
+    fun `a scan that overflows the stack leaves the script unresolved`() {
+        val script = LogicScript.of(path, clean, clean, logic()) { _, _, _, _ -> throw StackOverflowError() }
+        assertNotNull(script.unresolved)
+        assertContains(script.unresolved.orEmpty(), "StackOverflowError")
+        val failing = LogicScript.of(path, clean, clean, logic()) { _, _, _, _ -> error("boom") }
+        assertNotNull(failing.unresolved)
     }
 
     @Test

@@ -39,9 +39,9 @@ internal object LogicEscape {
     private val TYPE = Regex("""\b(?:class|object|interface|typealias|trait|enum|record)\b[ \t]+`?(?!(?:class|interface)\b)([A-Za-z_]\w*)""")
     private val TYPE_OR_DEF = Regex("""\b(?:class|object|interface|typealias|trait|enum|record|def)\b[ \t]+`?(?!(?:class|interface)\b)([A-Za-z_]\w*)""")
     private val TYPED_METHOD = Regex(
-        """(?m)^[ \t]*(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)[ \t]+""" +
-            """|@[\w.]+(?:\([^)\n]*\))?[ \t]+|<[^\n(]*>[ \t]*)*""" +
-            """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.]+(?:<[^\n(]*>)?(?:\[\])*[ \t]+([A-Za-z_]\w*)[ \t]*\(""",
+        """(?m)^[ \t]*+(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)[ \t]++""" +
+            """|@[\w.]++(?:\([^)\n]*+\))?+[ \t]++|<(?:[^\n(<>]|<[^\n(<>]*+>)*+>[ \t]*+)*""" +
+            """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.]++(?:<(?:[^\n(<>]|<[^\n(<>]*+>)*+>)?+(?:\[\])*+[ \t]++([A-Za-z_]\w*)[ \t]*+\(""",
     )
     private val REGISTRATION = Regex("""\b(?:extensions|getExtensions\s*\(\s*\))\s*\.\s*(?:create|add|register)\b(?:\s*<[^\n(]*?>)?""")
     private val NAME_LITERAL = Regex("""["']([A-Za-z_]\w*)["']""")
@@ -52,6 +52,15 @@ internal object LogicEscape {
     private val SOURCE_EXTENSIONS = setOf("kt", "java", "groovy")
     private val SCRIPT_EXTENSIONS = setOf("kts", "gradle")
     private const val MAX_SOURCES = 2000
+    private const val MAX_LINE = 2000
+
+    private fun hasLongLine(text: String): Boolean {
+        var run = 0
+        for (char in text) {
+            if (char == '\n') run = 0 else if (++run > MAX_LINE) return true
+        }
+        return false
+    }
 
     /**
      * @param changedPath repo-relative path of the changed script.
@@ -63,6 +72,7 @@ internal object LogicEscape {
         val texts = logic.texts ?: return "the logic sources could not be read"
         if (before == null || after == null) return "the script could not be read on one side"
         val sides = listOf(before, after)
+        if (sides.any(::hasLongLine)) return "the script has a line longer than $MAX_LINE characters"
         for (side in sides) token(side)?.let { return "the script uses `$it`" }
         val calls = sides.map(::applyCalls)
         if (calls.any { list -> list.any { it.computed } }) return "the script applies a plugin by a value it computes"
@@ -89,6 +99,9 @@ internal object LogicEscape {
             path != changedPath && path.substringAfterLast('.').let { it in SOURCE_EXTENSIONS || it in SCRIPT_EXTENSIONS }
         }
         if (sources.size > MAX_SOURCES) return "the build logic has more than $MAX_SOURCES sources to follow"
+        sources.entries.firstOrNull { hasLongLine(it.value) }?.let {
+            return "${it.key} has a line longer than $MAX_LINE characters"
+        }
         val codes = sources.mapValues { code(it.value) }
         val words = sources.mapValues { identifiers(it.value) }
         val types = codes.values.flatMapTo(HashSet()) { code -> TYPE.findAll(code).map { it.groupValues[1] } }
