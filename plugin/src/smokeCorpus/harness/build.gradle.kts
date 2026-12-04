@@ -1,0 +1,50 @@
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    id("gg.aquatic.testimpact")
+}
+
+// -Psmoke.variant=dyn boots the plugin that loads a class by a computed name instead of the one that names its modules.
+val variant: String = providers.gradleProperty("smoke.variant").getOrElse("plain")
+require(variant == "plain" || variant == "dyn") { "smoke.variant must be plain or dyn, got '$variant'" }
+
+val smokePlugins: Configuration = configurations.create("smokePlugins") {
+    isTransitive = false
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+dependencies {
+    smokePlugins(project(path = if (variant == "dyn") ":dyn" else ":server", configuration = "runtimeElements"))
+}
+
+testing {
+    suites {
+        register<JvmTestSuite>("smokeTest") {
+            useJUnitJupiter("@JUNIT_VERSION@")
+            dependencies {
+                implementation(project(":testonly"))
+                implementation("org.jetbrains.kotlin:kotlin-stdlib:@KOTLIN_VERSION@")
+                implementation("org.jetbrains.kotlin:kotlin-test-junit5:@KOTLIN_VERSION@")
+            }
+        }
+    }
+}
+
+testImpact {
+    mode.set("off")
+    smoke {
+        classpath.from(smokePlugins, sourceSets["smokeTest"].runtimeClasspath)
+    }
+}
+
+val smokeLoaded: Provider<RegularFile> = layout.buildDirectory.file("smoke-loaded.txt")
+
+tasks.named<Test>("smokeTest") {
+    dependsOn(smokePlugins)
+    inputs.files(smokePlugins).withPropertyName("smokePlugins")
+    outputs.file(smokeLoaded)
+    outputs.upToDateWhen { false }
+    systemProperty("smoke.variant", variant)
+    systemProperty("smoke.out", smokeLoaded.get().asFile.absolutePath)
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dsmoke.jar=${smokePlugins.singleFile.absolutePath}") })
+}
