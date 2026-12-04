@@ -225,6 +225,19 @@ internal object DependencyDiff {
      */
     private val PROJECT_CALL = Regex("\\bproject\\s*\\((?!\\s*\\))")
 
+    /**
+     * A line that opens with `project(path)` (or Groovy's `project 'path'`) reads as a declaration whose configuration
+     * is `project`, but no configuration has that name: it is a call whose result a next `.tasks...` line configures,
+     * or the operand line of a declaration split over lines, which cannot be told apart line by line.
+     */
+    private val LEADING_PROJECT_CALL = Regex("^\\s*project\\s*(?:\\((?!\\s*\\))|['\"])")
+
+    private fun isProjectCall(line: String): Boolean = when {
+        LEADING_PROJECT_CALL.containsMatchIn(line) -> true
+        !PROJECT_CALL.containsMatchIn(line) -> false
+        else -> !isDeclaration(KOTLIN_DEPENDENCY, line) && !isDeclaration(GROOVY_DEPENDENCY, line)
+    }
+
     private val VETOES: List<Pair<String, (String) -> Boolean>> = listOf(
         literal("System.setProperty"),
         literal("sharedServices"),
@@ -246,6 +259,6 @@ internal object DependencyDiff {
         pattern("configure(", "\\bconfigure\\s*\\("),
         literal("getByPath"),
         literal("findByPath"),
-        "project(" to { line -> PROJECT_CALL.containsMatchIn(line) && !isDeclaration(KOTLIN_DEPENDENCY, line) && !isDeclaration(GROOVY_DEPENDENCY, line) },
+        "project(" to ::isProjectCall,
     )
 }

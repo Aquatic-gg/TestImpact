@@ -67,6 +67,20 @@ class DependencyDiffVetoTest {
     }
 
     @Test
+    fun `a line that is only a project call is a veto although it reads like a declaration`() {
+        assertNotNull(DependencyDiff.veto("project(\":x\")\n    .tasks.named<Test>(\"test\") { maxHeapSize = \"1g\" }\n"))
+        assertNotNull(DependencyDiff.veto("project ':x'\n    .tasks.named('test') { maxHeapSize = '1g' }\n"))
+    }
+
+    @Test
+    fun `a declaration split over lines has its project operand on a line of its own and is a veto`() {
+        val split = "dependencies {\n    implementation(\n        project(\":x\")\n    )\n}\n"
+        assertNotNull(DependencyDiff.veto(split))
+        val widened = "dependencies {\n    implementation(\n        project(\":x\")\n    )\n    implementation(\"c:d:1\")\n}\n"
+        assertEquals(Verdict.OTHER, DependencyDiff.judge(split.toByteArray(), widened.toByteArray(), listOf(Hunk(4, 0, 5, 1)), false).verdict)
+    }
+
+    @Test
     fun `the argument-less project of a test suite dependency names the project itself and is not a veto`() {
         assertNull(DependencyDiff.veto("testing {\n    suites {\n        register<JvmTestSuite>(\"it\") {\n            dependencies { implementation(project()) }\n        }\n    }\n}\n"))
         assertNotNull(DependencyDiff.veto("dependencies { implementation(project()) }\nproject(\":x\").tasks"))
