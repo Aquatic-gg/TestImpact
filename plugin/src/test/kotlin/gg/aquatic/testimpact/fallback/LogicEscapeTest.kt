@@ -210,6 +210,10 @@ class LogicEscapeTest {
             "    def pick(c) {\n",
             "    static def <T> T pick(Closure<T> c) {\n",
             "    public static def pick(c) {\n",
+            "    def T[] pick(c) {\n",
+            "    def <T> T[] pick(c) {\n",
+            "    def String[] pick(c) {\n",
+            "    public static def String[] pick(c) {\n",
         )
         for (body in bodies) {
             val groovy = "build-logic/src/main/groovy/gg/Tools.groovy" to "package gg\n\nclass Tools {\n$body        c.allprojects { }\n    }\n}\n"
