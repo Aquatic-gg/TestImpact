@@ -38,8 +38,10 @@ internal object HarnessModes {
      * in plan order, that [ClassProperty] can edit, that have a planned mutant above the inserted line and whose class is no
      * service provider of its module and is not spelled as a string literal in a Kotlin or Java source of [project], for
      * [KeyInputEdit.DURATION] and [KeyInputEdit.TRUSTED]. A test reaches a provider only through the service loader and a
-     * class named in a string only through reflection by name (`Class.forName("a.B")`); the cache refuses both and no trust
-     * lifts that, so the mutants of such a class could never show a reused class. An edit without a file is left out.
+     * class named in a string only through reflection by name (`Class.forName("a.B")`). The cache refuses a service loader
+     * and a lookup the class does not prove constant, and no trust lifts that; the filter cannot tell a constant lookup from
+     * those, so it keeps every spelled-out class out and the mutants of a class that could never show a reused class are
+     * not planned. An edit without a file is left out.
      */
     fun keyInputs(project: Path, planned: List<Mutant>): Map<KeyInputEdit, String> {
         val constant = constantFile(project, planned)

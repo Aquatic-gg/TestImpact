@@ -54,6 +54,17 @@ class NondeterministicApisTest {
     }
 
     @Test
+    fun `a java util random generator fetched without a seed is the random group`() {
+        val generator = "Ljava/util/random/RandomGenerator;"
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.random.RandomGenerator", "getDefault", "()$generator"))
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.random.RandomGenerator", "of", "(Ljava/lang/String;)$generator"))
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.random.RandomGeneratorFactory", "create", "()$generator"))
+        assertEquals(NondeterministicApis.SEEDED, group("java.util.random.RandomGeneratorFactory", "create", "(J)$generator"))
+        assertEquals(NondeterministicApis.SEEDED, group("java.util.random.RandomGeneratorFactory", "create", "([B)$generator"))
+        assertEquals(0, group("java.util.random.RandomGenerator", "nextInt", "()I"))
+    }
+
+    @Test
     fun `a seeded random source is marked seeded and not flagged`() {
         assertEquals(NondeterministicApis.SEEDED, group("java.util.Random", "<init>", "(J)V"))
         assertEquals(NondeterministicApis.SEEDED, group("java.util.SplittableRandom", "<init>", "(J)V"))
@@ -62,6 +73,26 @@ class NondeterministicApisTest {
         assertEquals(0, group("java.util.Random", "nextInt", "()I"))
         assertEquals(0, group("kotlin.random.Random", "nextInt", "()I"))
         assertEquals(0, group("kotlin.random.RandomKt", "nextLong", "()J"))
+    }
+
+    @Test
+    fun `random helpers without a Random argument are the random group`() {
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.Collections", "shuffle", "(Ljava/util/List;)V"))
+        assertEquals(0, group("java.util.Collections", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.collections.CollectionsKt", "random", "(Ljava/util/Collection;)Ljava/lang/Object;"))
+        assertEquals(0, group("kotlin.collections.CollectionsKt", "random", "(Ljava/util/Collection;Lkotlin/random/Random;)Ljava/lang/Object;"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.collections.CollectionsKt", "shuffled", "(Ljava/lang/Iterable;)Ljava/util/List;"))
+        assertEquals(0, group("kotlin.collections.CollectionsKt", "shuffled", "(Ljava/lang/Iterable;Ljava/util/Random;)Ljava/util/List;"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.ranges.RangesKt", "random", "(Lkotlin/ranges/IntRange;)I"))
+        assertEquals(NondeterministicApis.RANDOM, group("kotlin.text.StringsKt", "random", "(Ljava/lang/CharSequence;)C"))
+        assertEquals(0, group("kotlin.collections.CollectionsKt", "first", "(Ljava/util/List;)Ljava/lang/Object;"))
+    }
+
+    @Test
+    fun `a read of Random Default is the random group and no other field is`() {
+        assertEquals(NondeterministicApis.RANDOM, NondeterministicApis.classifyField("kotlin.random.Random", "Default"))
+        assertEquals(0, NondeterministicApis.classifyField("kotlin.random.Random", "Companion"))
+        assertEquals(0, NondeterministicApis.classifyField("java.lang.System", "out"))
     }
 
     @Test
