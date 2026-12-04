@@ -230,7 +230,8 @@ internal class BaselineRunner(
 
     private companion object {
         const val CHECKOUT_MINUTES = 10L
-        const val REMOVE_ATTEMPTS = 30
+        // Gradle force-stops a cancelled build's daemon 10 s after the cancel: git's retries and the hand deletion must be done well before.
+        const val REMOVE_ATTEMPTS = 5
         const val MAX_DETAIL = 500
         const val SCRATCH_SUFFIX = ".testimpact-baseline"
         const val OUTSIDE =

@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.incremental
 
 import org.junit.jupiter.api.io.TempDir
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -33,6 +34,29 @@ class ScratchTreeTest {
         ScratchTree.delete(root)
 
         assertFalse(Files.exists(root))
+    }
+
+    @Test
+    fun `an interrupted delete does not throw and keeps the interrupt flag`() {
+        val root = temp.resolve("tree")
+        Files.createDirectories(root)
+        val locked = root.resolve("locked.txt")
+        Files.writeString(locked, "x")
+        val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
+        if (!windows) root.toFile().setWritable(false)
+        try {
+            val held = if (windows) RandomAccessFile(locked.toFile(), "r") else null
+            try {
+                Thread.currentThread().interrupt()
+                ScratchTree.delete(root)
+                assertTrue(Thread.currentThread().isInterrupted)
+            } finally {
+                Thread.interrupted()
+                held?.close()
+            }
+        } finally {
+            if (!windows) root.toFile().setWritable(true)
+        }
     }
 
     @Test

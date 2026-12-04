@@ -73,7 +73,14 @@ internal object ScratchTree {
                 return
             } catch (_: IOException) {
                 if (attempt == ATTEMPTS || Files.isDirectory(path) && !isEmpty(path)) return
-                Thread.sleep(RETRY_MILLIS)
+                // An interrupted cleanup stops retrying; what stays is reclaimed by the next run.
+                if (Thread.currentThread().isInterrupted) return
+                try {
+                    Thread.sleep(RETRY_MILLIS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
             }
         }
     }
