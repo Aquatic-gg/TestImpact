@@ -9,11 +9,11 @@ internal class IncrementalMode(val scenario: IncrementalScenario) : HarnessMode 
     override val incremental: Boolean = true
 
     /**
-     * A build-script mutant is left out: a change rule runs the tasks it reaches in full, so no snapshot state is promised
+     * A build-script or convention-plugin mutant is left out: a change rule runs the tasks it reaches in full, so no snapshot state is promised
      * and it is measured by the git-diff mode, where it is decided like any other full run.
      */
     override fun sample(planned: List<Mutant>): List<Mutant> {
-        val measurable = planned.filter { it.kind != MutantKind.CHANGE_BUILD_SCRIPT }
+        val measurable = planned.filter { it.kind != MutantKind.CHANGE_BUILD_SCRIPT && it.kind != MutantKind.CHANGE_CONVENTION_PLUGIN }
         val prior = HarnessModes.priorFile(measurable) ?: return measurable.take(SAMPLE)
         val head = measurable.take(SAMPLE)
         return head + measurable.drop(SAMPLE).filter { it.path == prior }.take(IN_PRIOR)

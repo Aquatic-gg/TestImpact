@@ -75,12 +75,19 @@ class SelectionSettingsTest {
 
     @Test
     fun `an unknown broad rule is rejected and the valid ids are named`() {
-        for (id in listOf("resource-change", "build-logic")) {
+        for (id in listOf("resource-change", "toolchain-change")) {
             val message = problem { SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf(id)) }
             assertTrue(message.contains("broadRules"), message)
             assertTrue(message.contains("'$id'"), message)
-            assertTrue(message.endsWith("expected unknown-file-type, wide-change"), message)
+            assertTrue(message.endsWith("expected unknown-file-type, wide-change, build-logic"), message)
         }
+    }
+
+    @Test
+    fun `build-logic is a valid broad rule`() {
+        val value = SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf("build-logic"))
+        assertTrue(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.BUILD_LOGIC))
+        assertFalse(value.isBroad(gg.aquatic.testimpact.fallback.FullRunRule.UNKNOWN_FILE_TYPE))
     }
 
     @Test

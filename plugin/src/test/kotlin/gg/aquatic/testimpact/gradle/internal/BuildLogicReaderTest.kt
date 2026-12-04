@@ -97,6 +97,17 @@ class BuildLogicReaderTest {
     }
 
     @Test
+    fun `the roots are the existing logic builds and the included builds, not the gradle directory`() {
+        file("settings.gradle.kts", "includeBuild(\"tools/conventions\")\n")
+        file("buildSrc/src/main/kotlin/a.gradle.kts", "")
+        file("build-logic/src/main/groovy/b.gradle", "")
+        file("tools/conventions/src/main/kotlin/c.gradle.kts", "")
+        file("gradle/shared.gradle", "")
+
+        assertEquals(listOf("buildSrc", "build-logic", "tools/conventions"), BuildLogicReader.read(top, "").roots)
+    }
+
+    @Test
     fun `a build without logic directories has no texts to judge`() {
         file("settings.gradle.kts", "include(\"a\")\n")
 

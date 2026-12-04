@@ -1,6 +1,7 @@
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("gg.aquatic.testimpact")
+    id("corpus.base")
 }
 
 dependencies {

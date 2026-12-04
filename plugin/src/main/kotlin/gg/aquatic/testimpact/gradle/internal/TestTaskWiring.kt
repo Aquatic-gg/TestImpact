@@ -21,6 +21,7 @@ import gg.aquatic.testimpact.results.KeyInputs
 import gg.aquatic.testimpact.results.RecordResults
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
+import org.gradle.api.configuration.BuildFeatures
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
@@ -52,6 +53,7 @@ internal object TestTaskWiring {
         classGraph: Provider<ClassGraphService>,
         selectionInputs: Provider<SelectionInputsService>,
         cachedRun: Provider<CachedRunRecorder>,
+        features: BuildFeatures? = null,
     ) {
         val mode = mode(project, extension)
         if (mode == TestImpactMode.OFF) return
@@ -66,7 +68,7 @@ internal object TestTaskWiring {
             try {
                 wireTask(
                     project, extension, classGraph, selectionInputs, cachedRun, name, mode, userTests, incremental,
-                    resultCache, trust, order, autoForks, ordererJar,
+                    resultCache, trust, order, autoForks, ordererJar, features,
                 )
             } catch (e: Exception) {
                 project.logger.warn(
@@ -100,6 +102,7 @@ internal object TestTaskWiring {
         order: Boolean,
         autoForks: Boolean,
         ordererJar: Provider<RegularFile>?,
+        features: BuildFeatures?,
     ) {
         val testTask = project.tasks.named(name, Test::class.java)
         val select = project.tasks.register(
@@ -108,7 +111,7 @@ internal object TestTaskWiring {
         ) { task ->
             task.group = "verification"
             task.description = "Selects the classes of '$name' that the changes since the base can reach."
-            val run = SelectionRun.of(project, testTask.get())
+            val run = SelectionRun.of(project, testTask.get(), features)
             task.selectionRun.set(run)
             // Not the compile-only views: their projects are built by the compile tasks of the classes on the path, and
             // asking a view for its build dependencies resolves the classpath while the task graph is built.

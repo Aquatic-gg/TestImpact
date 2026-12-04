@@ -63,6 +63,9 @@ internal object SourceMutator {
         if (file.language == Language.GRADLE) {
             return if (kind == MutantKind.CHANGE_BUILD_SCRIPT) changeBuildScript(file, index) else null
         }
+        if (file.language == Language.CONVENTION_SCRIPT) {
+            return if (kind == MutantKind.CHANGE_CONVENTION_PLUGIN) changeBuildScript(file, index) else null
+        }
         if (!file.language.isCode) {
             val own = if (file.isDataFile) MutantKind.CHANGE_DATA_FILE else MutantKind.CHANGE_RESOURCE
             return if (kind == own) changeResource(file, index) else null
@@ -74,7 +77,8 @@ internal object SourceMutator {
                 if (isOverride(file, index)) negateCondition(file, index) ?: returnDefault(file, index) else null
             MutantKind.REMOVE_CALL -> removeCall(file, index)
             MutantKind.CHANGE_CONSTANT -> changeConstant(file, index)
-            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE -> null
+            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE,
+            MutantKind.CHANGE_CONVENTION_PLUGIN -> null
         }
     }
 

@@ -9,6 +9,7 @@ import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import org.gradle.api.Project
+import org.gradle.api.configuration.BuildFeatures
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
 
@@ -25,6 +26,7 @@ internal object ReportTasks {
         extension: TestImpactExtension,
         classGraph: Provider<ClassGraphService>,
         selectionInputs: Provider<SelectionInputsService>,
+        features: BuildFeatures? = null,
     ) {
         val report = project.tasks.register(TASK_NAME, TestImpactReportTask::class.java) { task ->
             task.group = "verification"
@@ -57,7 +59,7 @@ internal object ReportTasks {
                 if (incremental) task.incremental.set(true)
                 for (test in project.tasks.withType(Test::class.java).toList()) {
                     if (EscalationWiring.isQuick(test)) continue
-                    val run = SelectionRun.of(project, test)
+                    val run = SelectionRun.of(project, test, features)
                     task.runs.add(run)
                     task.ownForks.put(run.taskPath, test.maxParallelForks)
                     if (incremental || resultCache) {

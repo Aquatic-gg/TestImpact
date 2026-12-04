@@ -171,7 +171,7 @@ internal class RecallHarness(
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val relative = project.relativize(file).toString().replace('\\', '/')
-                if ("/$relative".contains("/src/") || SourceText.isResourceName(relative) || relative.endsWith(".gradle.kts")) {
+                if ("/$relative".contains("/src/") || SourceText.isResourceName(relative) || relative.endsWith(".gradle.kts") || relative.endsWith(".gradle")) {
                     found.addAll(SourceMutator.enumerate(relative, String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)))
                 }
                 return FileVisitResult.CONTINUE
@@ -241,6 +241,8 @@ internal class RecallHarness(
             fallbackRules = fallbacks.map { it.fullRule ?: "none" }.sorted(),
             fallbackNotes = fallbacks.map { "${it.fullRule ?: "none"}: ${it.fullDetail.orEmpty()}" },
             wideChange = wideChange,
+            fullTasks = selected.records.filterValues { it.isFull }.mapValues { it.value.fullRule ?: "none" },
+            executedByTask = selected.results.mapValues { it.value.executed },
             detail = if (missed.isEmpty()) "" else holders.joinToString("; ") { task ->
                 "task $task: ${selected.records[task]?.describe() ?: "no selection record"}"
             } + reusedNote(missed, selected),

@@ -5,9 +5,11 @@ import gg.aquatic.testimpact.change.ChangeDetector
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.change.internal.GitRead
 import gg.aquatic.testimpact.fallback.BuildReach
+import gg.aquatic.testimpact.fallback.LogicScript
 import gg.aquatic.testimpact.fallback.LogicSources
 import gg.aquatic.testimpact.gradle.internal.BuildLogicReader
 import gg.aquatic.testimpact.gradle.internal.GitCommonDir
+import gg.aquatic.testimpact.gradle.internal.PluginDescriptors
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.incremental.GreenRunListener
 import gg.aquatic.testimpact.incremental.SnapshotCandidate
@@ -89,6 +91,14 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val logic = OncePerKey<Pair<Path, String>, LogicSources> { (top, rootDir) -> BuildLogicReader.read(top, rootDir) }
 
+    private val descriptors = OncePerKey<Pair<List<String>, List<String>>, Map<String, Set<String>>> { (locations, roots) ->
+        PluginDescriptors.read(locations.map(Path::of), roots.map(Path::of))
+    }
+
+    private val scripts = OncePerKey<Triple<Pair<Path, String>, String?, String>, LogicScript> { (where, baseRef, path) ->
+        LogicScript.of(path, baseScript(where.first, baseRef, path), logic.get(where).texts?.get(path), logic.get(where))
+    }
+
     private val logicNamed = OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
         BuildReach.namedByLogic(logic.get(top to rootDir), path)
     }
@@ -161,13 +171,32 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
      * The text of a build script in the worktree, null when it is missing, over [MAX_SCRIPT_BYTES], not valid text or
      * cannot be read; a caller that gets null must assume the worst.
      */
-    fun scriptContent(top: Path, path: String): String? {
-        val bytes = worktreeBytes(top, path) ?: return null
-        return try {
-            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (_: CharacterCodingException) {
-            null
-        }
+    fun scriptContent(top: Path, path: String): String? = worktreeBytes(top, path)?.let(::decode)
+
+    /**
+     * The text of a build script at the merge base against [baseRef], read with the git state the change detection
+     * shares; null when the file was not there, was not read, is over [MAX_SCRIPT_BYTES] or is not valid text.
+     */
+    fun baseScript(top: Path, baseRef: String?, path: String): String? {
+        val read = gitReads.get(top to baseRef) as? GitRead.Ok ?: return null
+        return read.before[path]?.takeIf { it.size <= MAX_SCRIPT_BYTES }?.let(::decode)
+    }
+
+    /**
+     * What the changed build-logic file [path] is, judged once per build for every Test task that asks: the plugin ids
+     * it can have and whether its text lets it reach beyond the applying projects, see [LogicScript].
+     */
+    fun logicScript(top: Path, rootDir: String, baseRef: String?, path: String): LogicScript =
+        scripts.get(Triple(normal(top) to rootDir, baseRef, path))
+
+    /** The implementation class to plugin ids map of the plugin descriptors, read once per build, see [PluginDescriptors]. */
+    fun pluginDescriptors(locations: List<Path>, logicRoots: List<Path>): Map<String, Set<String>> =
+        descriptors.get(keys(locations) to keys(logicRoots))
+
+    private fun decode(bytes: ByteArray): String? = try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: CharacterCodingException) {
+        null
     }
 
     /**
@@ -258,6 +287,8 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         contents.clear()
         hashers.clear()
         logicNamed.clear()
+        scripts.clear()
+        descriptors.clear()
         logic.clear()
         candidates.clear()
         watches.clear()

@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.gradle
 
 import gg.aquatic.testimpact.fallback.CachedRunRecorder
+import gg.aquatic.testimpact.gradle.internal.AppliedPlugins
 import gg.aquatic.testimpact.gradle.internal.BaselineRunnerService
 import gg.aquatic.testimpact.gradle.internal.BaselineTasks
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
@@ -8,6 +9,7 @@ import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import gg.aquatic.testimpact.report.gradle.ReportTasks
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.configuration.BuildFeatures
 import org.gradle.build.event.BuildEventsListenerRegistry
 import javax.inject.Inject
 
@@ -17,8 +19,10 @@ import javax.inject.Inject
  */
 public class TestImpactPlugin @Inject constructor(
     private val buildEvents: BuildEventsListenerRegistry,
+    private val buildFeatures: BuildFeatures,
 ) : Plugin<Project> {
     override fun apply(target: Project) {
+        AppliedPlugins.record(target, buildFeatures)
         val extension = target.extensions.create("testImpact", TestImpactExtension::class.java)
         extension.mode.convention("auto")
         extension.incremental.convention(false)
@@ -41,8 +45,8 @@ public class TestImpactPlugin @Inject constructor(
         val selectionInputs = sharedServices.registerIfAbsent(ServiceNames.selectionInputs, SelectionInputsService::class.java) {}
         val cachedRun = sharedServices.registerIfAbsent(ServiceNames.cachedRun, CachedRunRecorder::class.java) {}
         buildEvents.onTaskCompletion(cachedRun)
-        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun) }
-        ReportTasks.register(target, extension, classGraph, selectionInputs)
+        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun, buildFeatures) }
+        ReportTasks.register(target, extension, classGraph, selectionInputs, buildFeatures)
         val baselineRunner = sharedServices.registerIfAbsent(ServiceNames.baselineRunner, BaselineRunnerService::class.java) {
             it.maxParallelUsages.set(1)
         }

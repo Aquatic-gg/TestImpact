@@ -375,6 +375,42 @@ class FallbackRulesTest {
         assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(data)))
     }
 
+    private fun logicReach(verdict: LogicVerdict) = TaskReach(true, buildLogic = { verdict })
+
+    private val plugin = "build-logic/src/main/groovy/conv.x.gradle"
+
+    @Test
+    fun `a build logic file that does not reach the task fires nothing`() {
+        assertNull(verdictOf(logicReach(LogicVerdict.NotApplied), file(plugin, FileKind.BUILD_LOGIC)))
+    }
+
+    @Test
+    fun `a build logic file the task applies is a per task build-logic run`() {
+        val verdict = verdictOf(logicReach(LogicVerdict.Applied), file(plugin, FileKind.BUILD_LOGIC))
+        assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)
+        assertFalse(verdict?.changeWide ?: true)
+    }
+
+    @Test
+    fun `an unresolved build logic file stays a change wide build-logic run`() {
+        val verdict = verdictOf(logicReach(LogicVerdict.Unresolved("why")), file(plugin, FileKind.BUILD_LOGIC))
+        assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)
+        assertTrue(verdict?.changeWide ?: false)
+        assertEquals(FullRunRule.BUILD_LOGIC, verdictOf(TaskReach(true), file(plugin, FileKind.BUILD_LOGIC))?.rule)
+    }
+
+    @Test
+    fun `dependency files keep their rule when the build logic is cleared`() {
+        val reach = logicReach(LogicVerdict.NotApplied)
+        assertEquals(FullRunRule.DEPENDENCY_CHANGE, verdictOf(reach, file("gradle/libs.versions.toml", FileKind.BUILD_LOGIC))?.rule)
+        assertEquals(FullRunRule.TOOLCHAIN_CHANGE, verdictOf(reach, file("gradlew", FileKind.BUILD_LOGIC))?.rule)
+    }
+
+    @Test
+    fun `the result cache still sees build-logic for a cleared file`() {
+        assertEquals(setOf(FullRunRule.BUILD_LOGIC), FallbackRules.firedBy(known(file(plugin, FileKind.BUILD_LOGIC))))
+    }
+
     @Test
     fun `changes are judged before history`() {
         val facts = FallbackFacts(null, null)

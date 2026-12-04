@@ -182,6 +182,7 @@ internal class BuildDriver(
         val arguments = buildList {
             addAll(listOf("test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain"))
             if (incremental) add("--info")
+            System.getenv("TESTIMPACT_RECALL_BROAD_RULES")?.takeIf { it.isNotBlank() }?.let { add("-Pcorpus.broadRules=$it") }
             add("-PtestImpact=$mode")
             if (incremental) add("-PtestImpact.incremental=true")
             if (resultCache) add("-PtestImpact.resultCache=true")

@@ -165,7 +165,7 @@ class HarnessModeRegistryTest {
     }
 
     private fun mutants(): List<Mutant> {
-        val kinds = MutantKind.entries - MutantKind.CHANGE_BUILD_SCRIPT
+        val kinds = MutantKind.entries - MutantKind.CHANGE_BUILD_SCRIPT - MutantKind.CHANGE_CONVENTION_PLUGIN
         return (1..30).map { Mutant(kinds[it % kinds.size], if (it % 3 == 1) "a/src/main/kotlin/P.kt" else "b/src/main/kotlin/Q$it.kt", it) }
     }
 
@@ -186,9 +186,11 @@ class HarnessModeRegistryTest {
     @Test
     fun `a build script mutant is measured by the git diff mode only`() {
         val script = Mutant(MutantKind.CHANGE_BUILD_SCRIPT, "core/build.gradle.kts", 3)
-        val planned = listOf(script) + mutants()
+        val convention = Mutant(MutantKind.CHANGE_CONVENTION_PLUGIN, "build-logic/src/main/groovy/corpus.flagged.gradle", 2)
+        val planned = listOf(script, convention) + mutants()
         for (scenario in IncrementalScenario.entries) {
-            assertTrue(IncrementalMode(scenario).sample(planned).none { it.kind == MutantKind.CHANGE_BUILD_SCRIPT }, scenario.id)
+            val sampled = IncrementalMode(scenario).sample(planned)
+            assertTrue(sampled.none { it.kind == MutantKind.CHANGE_BUILD_SCRIPT || it.kind == MutantKind.CHANGE_CONVENTION_PLUGIN }, scenario.id)
         }
         assertEquals(planned, GitDiffMode.sample(planned))
         assertEquals(IncrementalMode(IncrementalScenario.FRESH).sample(mutants()), IncrementalMode(IncrementalScenario.FRESH).sample(planned))

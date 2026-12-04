@@ -57,6 +57,21 @@ class InputNamingTest {
     }
 
     @Test
+    fun `resolved paths hold a relative value against the working directory, each entry of a list and archives`() {
+        val real = top.toRealPath()
+        val working = real.resolve("core").toString()
+        val list = listOf("../a/build/libs/a.jar", "libs/x.jar").joinToString(File.pathSeparator)
+
+        val paths = InputNaming.resolvedPaths(listOf(real.resolve("in.jar").toString()), listOf("a/build/x", list, "on"), working)
+
+        assertTrue(real.resolve("a/build/libs/a.jar").toString() in paths, paths.toString())
+        assertTrue(real.resolve("core/libs/x.jar").toString() in paths, paths.toString())
+        assertTrue(real.resolve("core/a/build/x").toString() in paths, paths.toString())
+        assertTrue(real.resolve("in.jar").toString() in paths, paths.toString())
+        assertTrue(InputNaming.resolvedPaths(emptyList(), listOf("a/build/x"), "").isEmpty())
+    }
+
+    @Test
     fun `an absolute value and a file uri are read as paths`() {
         assertTrue(naming(values = listOf("@core/src/test/tables")).names(csv))
         val uri = top.toRealPath().resolve("core/src/test/tables").toUri().toString()
