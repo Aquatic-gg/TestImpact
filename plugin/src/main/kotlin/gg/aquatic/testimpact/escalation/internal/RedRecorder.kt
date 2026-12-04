@@ -21,18 +21,21 @@ internal class RedRecorder(
     private val taskKey: String,
     private val phase: RunPhase?,
     private val baseline: Set<String>,
+    private val label: String? = null,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val testTask = task as? AbstractTestTask ?: return
         val logger = task.logger
+        testTask.addTestListener(listenerFor(testTask) { logger.warn(it) })
+    }
+
+    internal fun listenerFor(testTask: AbstractTestTask, warn: (String) -> Unit): RedListener {
         val phaseOf: () -> RunPhase = when {
             phase != null -> ({ phase })
             testTask is Test -> ({ RunShape.phaseOf(testTask, baseline) })
             else -> ({ RunPhase.PARTIAL })
         }
         val stops = (testTask as? Test)?.failFast == true
-        testTask.addTestListener(
-            RedListener(state.get().asFile.toPath(), phaseOf, task.path, service.get(), { logger.warn(it) }, stops, taskKey),
-        )
+        return RedListener(state.get().asFile.toPath(), phaseOf, label ?: testTask.path, service.get(), warn, stops, taskKey)
     }
 }

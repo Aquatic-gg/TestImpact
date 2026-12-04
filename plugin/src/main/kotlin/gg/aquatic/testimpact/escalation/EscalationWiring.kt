@@ -56,7 +56,7 @@ internal object EscalationWiring {
             task.onlyIf(QuickPhaseSpec.REASON, QuickPhaseSpec(state, selection, mode == TestImpactMode.AUTO, userTests || launched(project), baseline))
             task.outputs.upToDateWhen(NotEscalated.Never)
             task.outputs.cacheIf("TestImpact: the quick phase is no verdict", NotEscalated.Never)
-            task.doFirst(RedRecorder(state, service, userKey, RunPhase.QUICK, baseline))
+            task.doFirst(RedRecorder(state, service, userKey, RunPhase.QUICK, baseline, userPath))
             task.doFirst(QuickPhaseAction(state, selection))
             task.doLast(QuickPhaseAction.Done(service, userKey))
         }
