@@ -28,7 +28,7 @@ class InputNamingTest {
 
     /** A value that starts with `@` is a path below the repository, anything else stays as written. */
     private fun resolveValue(real: Path, value: String): String =
-        if (value.startsWith("@")) real.resolve(value.substring(1)).toString() else value
+        if (value.startsWith("@")) "$real${File.separator}${value.substring(1)}" else value
 
     @Test
     fun `an input file names itself and a folder names the files below it`() {
@@ -102,6 +102,22 @@ class InputNamingTest {
         val sep = File.pathSeparator
         assertTrue(naming(values = listOf("x${sep}src/test/tables")).names(csv))
         assertTrue(naming(values = listOf("x,src/test/tables")).names(csv))
+    }
+
+    @Test
+    fun `a glob names the files it matches and leaves the other values alone`() {
+        assertTrue(naming(values = listOf("@core/src/test/tables/*.csv")).names(csv))
+        assertTrue(naming(values = listOf("@core/src/test/tables/q?.csv")).names(csv))
+        assertTrue(naming(values = listOf("@core/src/main/o*.csv", "src/test/tables")).names(csv))
+        assertTrue(naming(values = listOf("@core/src/main/o*.csv,src/test/tables")).names(csv))
+        assertFalse(naming(values = listOf("@core/src/main/o*.csv")).names(csv))
+        assertFalse(naming(values = listOf("*.csv", "a*b")).names(csv))
+    }
+
+    @Test
+    fun `a class file or an archive names nothing`() {
+        assertFalse(naming(inputs = listOf("core/src/test/tables/Lib.jar", "core/src/test/tables/A.class")).names(csv))
+        assertTrue(naming(inputs = listOf("core/src/test/tables/Lib.jar", "core/src/test/tables/b.csv")).names(csv))
     }
 
     @Test

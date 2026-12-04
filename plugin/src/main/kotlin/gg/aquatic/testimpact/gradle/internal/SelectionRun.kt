@@ -42,6 +42,7 @@ import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
+import org.gradle.api.logging.Logging
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSet
@@ -348,8 +349,9 @@ internal class SelectionRun private constructor(
 
     /**
      * What the change rules may narrow for this task: the documentation and data files of a source tree, unless the
-     * setting keeps `unknown-file-type` broad. A changed build script is never narrowed. Build scripts are read from
-     * the worktree, each once.
+     * setting keeps `unknown-file-type` broad. A data file stays a full run when the Test inputs, a system property
+     * value, an argument provider or an added environment variable of the task names it, or a build script does. A
+     * changed build script is never narrowed. Build scripts are read from the worktree, each once.
      */
     private fun reachOf(settings: SelectionSettings, inputs: SelectionInputsService): TaskReach {
         if (settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)) return TaskReach.NONE
@@ -376,10 +378,17 @@ internal class SelectionRun private constructor(
             }
         }
         val rootDir = paths.relativize(settingsDir.toPath())
-        // A data file is named by a script above it or of the task's project, by a script one of those applies, or by
-        // the build logic, which may run for any project; build logic that cannot be read names everything.
-        val given = testInputs.read()
-        val inputNaming = InputNaming(top, given.inputFiles, given.propertyValues, given.workingDir, given.unreadable != null)
+        // A data file is named by an input of the Test task or the value of a property it sets, by a script above it or
+        // of the task's project, by a script one of those applies, or by the build logic, which may run for any
+        // project; build logic that cannot be read names everything. The inputs are read when the first data file asks.
+        val inputNaming by lazy {
+            val given = testInputs.read()
+            given.unreadable?.let {
+                Logging.getLogger(SelectionRun::class.java)
+                    .info("TestImpact {}: the Test inputs could not be read ({}), every data file counts as named", taskPath, it)
+            }
+            InputNaming(top, given.inputFiles, given.propertyValues, given.workingDir, given.unreadable != null)
+        }
         val dataNamed = { path: String ->
             inputNaming.names(path) || anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
                 val scriptDir = script.substringBeforeLast('/', "")

@@ -211,6 +211,34 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
+    fun `a data file that only a jvm argument provider hands to the test runs everything`() {
+        project(
+            extra = "tasks.test { val dir = providers.gradleProperty(\"tablesDir\").get(); " +
+                "jvmArgumentProviders.add(CommandLineArgumentProvider { listOf(\"-Dtables.dir=\" + dir) }) }",
+            files = tablesFiles,
+        )
+        changeTable()
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that a test input hands to the test runs everything on a reused configuration cache entry`() {
+        project(
+            extra = "tasks.test { inputs.dir(providers.gradleProperty(\"tablesDir\").map { file(it) }).withPropertyName(\"tables\") }",
+            files = tablesFiles,
+        )
+        changeTable()
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+        ImpactFixture.file(projectDir, "src/test/tables/quota.csv", "name,limit\nbasic,30\n")
+
+        val second = build("test")
+
+        assertContains(second.output, "Reusing configuration cache")
+        FallbackFixture.assertFull(projectDir, second, "unknown-file-type", both)
+    }
+
+    @Test
     fun `a data file that no input or property hands to the test runs nothing`() {
         project(extra = "val unusedTables = providers.gradleProperty(\"tablesDir\").get()", files = tablesFiles)
         changeTable()

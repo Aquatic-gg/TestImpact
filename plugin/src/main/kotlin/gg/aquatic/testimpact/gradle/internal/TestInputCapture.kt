@@ -1,30 +1,37 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.results.KeyInputs
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
+import org.gradle.process.CommandLineArgumentProvider
 import java.util.concurrent.Callable
 
 /**
  * The declared input files and the system property values of a Test task, which a build script may point at a data
  * file the test reads. The input files stay a lazy collection until [read] runs at execution time, as the classpath of
  * [gg.aquatic.testimpact.select.gradle.TestTaskCapture] does: resolving them while the configuration cache entry is
- * stored would freeze a classpath that a task lists lazily. It holds no project or task field, so it is a
- * configuration cache value.
+ * stored would freeze a classpath that a task lists lazily. The argument providers are kept as objects and asked only
+ * in [read], so one that throws does not fail the build while the entry is stored. It holds no project or task field,
+ * so it is a configuration cache value.
  */
 internal class TestInputCapture private constructor(
     private val inputFiles: FileCollection,
+    private val systemProperties: Provider<Map<String, Any?>>,
     private val jvmArgs: Provider<List<String>>,
+    private val argumentProviders: Provider<List<CommandLineArgumentProvider>>,
+    private val environment: Provider<Map<String, String>>,
     private val workingDir: Provider<String>,
 ) {
 
     /**
      * @property inputFiles absolute paths of the declared input files and directories
-     * @property propertyValues the values of the `-Dkey=value` arguments, which cover system properties and argument providers
+     * @property propertyValues the values of the system properties, of the `-Dkey=value` arguments, of the argument
+     * providers and the environment variables the build script added
      * @property workingDir the working directory of the test JVM, where a relative value resolves
      * @property unreadable the class of the failure when the inputs cannot be resolved (an input another plugin maps
-     * from a task output that has not run), null otherwise
+     * from a task output that has not run, an argument provider that throws), null otherwise
      */
     data class Captured(
         val inputFiles: List<String>,
@@ -35,13 +42,17 @@ internal class TestInputCapture private constructor(
 
     /** Never throws: what cannot be read is reported as [Captured.unreadable]. Call at execution time only. */
     fun read(): Captured {
-        val directory = try {
-            workingDir.getOrElse("")
-        } catch (e: RuntimeException) {
-            return Captured(emptyList(), emptyList(), "", e.javaClass.name)
-        }
+        var directory = ""
         return try {
-            Captured(inputFiles.files.map { it.absolutePath }, jvmArgs.get().mapNotNull(::propertyValue), directory, null)
+            directory = workingDir.getOrElse("")
+            val values = ArrayList<String>()
+            for (value in systemProperties.getOrElse(emptyMap()).values) textOf(value)?.let(values::add)
+            for (arg in jvmArgs.getOrElse(emptyList())) propertyValue(arg)?.let(values::add)
+            for (provider in argumentProviders.getOrElse(emptyList())) {
+                for (arg in provider.asArguments()) propertyValue(arg.toString())?.let(values::add)
+            }
+            values.addAll(environment.getOrElse(emptyMap()).values)
+            Captured(inputFiles.files.map { it.absolutePath }, values, directory, null)
         } catch (e: RuntimeException) {
             Captured(emptyList(), emptyList(), directory, e.javaClass.name)
         }
@@ -52,7 +63,10 @@ internal class TestInputCapture private constructor(
             val providers = project.providers
             return TestInputCapture(
                 project.objects.fileCollection().from(Callable { test.inputs.files }),
-                providers.provider { test.allJvmArgs },
+                providers.provider { test.systemProperties.toMap() },
+                providers.provider { test.jvmArgs.orEmpty().toList() },
+                providers.provider { test.jvmArgumentProviders.toList() },
+                providers.provider { addedEnvironment(test) },
                 providers.provider { test.workingDir.absolutePath },
             )
         }
@@ -62,6 +76,17 @@ internal class TestInputCapture private constructor(
             if (!arg.startsWith("-D")) return null
             val equals = arg.indexOf('=')
             return if (equals < 0) null else arg.substring(equals + 1)
+        }
+
+        /** The entries the build script put on the environment of [test], as [TestTaskWiring] keys them. */
+        private fun addedEnvironment(test: Test): Map<String, String> =
+            KeyInputs.addedEnvironment(test.environment.mapValues { it.value.toString() }, ProcessBuilder().environment())
+
+        private fun textOf(value: Any?): String? = when (value) {
+            null -> null
+            is Provider<*> -> value.orNull?.toString()
+            is Callable<*> -> value.call()?.toString()
+            else -> value.toString()
         }
     }
 }

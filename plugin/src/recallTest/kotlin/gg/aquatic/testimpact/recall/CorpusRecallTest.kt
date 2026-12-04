@@ -148,10 +148,14 @@ class CorpusRecallTest {
         /** A data file `core.ExpectedDataTest` reads by its file name and the core build script declares as a test input. */
         const val READ_DATA = "core/src/test/data/expected.json"
 
-        /** A table that no string of the build or the tests names: the folder reaches the test as an input and a property. */
+        /**
+         * A table that no string of the build or the tests names: the folder reaches the test as an input and a property.
+         * Naming keeps the full run (`unknown-file-type`), which is why this mutant is not narrowed; the functional
+         * tests of the fallback rules show the file that nothing names being narrowed.
+         */
         const val INPUT_DATA = "api/src/test/tables/quota.csv"
 
-        val UNKNOWN_FILE_TYPE =FullRunRule.UNKNOWN_FILE_TYPE.id
+        val UNKNOWN_FILE_TYPE = FullRunRule.UNKNOWN_FILE_TYPE.id
 
         /** Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. */
         val FULL_BY_RULE = setOf(MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE)

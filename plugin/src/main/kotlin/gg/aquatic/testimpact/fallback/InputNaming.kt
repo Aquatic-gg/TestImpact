@@ -19,7 +19,8 @@ import java.nio.file.Paths
  * folder (a sibling, a deleted file, a file added after the configuration cache entry was stored). A candidate that
  * is the repository top or above it names everything; one outside the repository names nothing.
  *
- * Build values are untrusted: a value that is no path is dropped and nothing is executed.
+ * Build values are untrusted: a value that is no path is dropped on its own, a glob names the directory before its
+ * wildcard, and nothing is executed.
  *
  * @param top the top level of the repository
  * @param inputFiles absolute paths of the declared input files and directories
@@ -44,6 +45,7 @@ internal class InputNaming(
         var all = unreadable
         val found = LinkedHashSet<String>()
         val candidates = (inputFiles + propertyValues.flatMap { pieces(it) })
+            .filterNot(::isCompiledArtifact)
             .mapNotNull { text -> parse(text)?.let { resolveAgainst(base, it) } }
         for (candidate in candidates) {
             val relative = paths.relativize(candidate)
@@ -83,7 +85,25 @@ internal class InputNaming(
         return (listOf(value) + parts).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
-    private fun parse(text: String): Path? = try {
+    /** A class file or archive of the classpath: it holds no data file, and checking it would touch the filesystem. */
+    private fun isCompiledArtifact(text: String): Boolean =
+        text.endsWith(".class", ignoreCase = true) || text.endsWith(".jar", ignoreCase = true)
+
+    /**
+     * The path of [text]. A glob that the platform rejects as a path (`*` on Windows) names the directory before its
+     * first wildcard, so the other values stay and the files the glob matches are still named.
+     */
+    private fun parse(text: String): Path? = plain(text) ?: globDirectory(text)?.let(::plain)
+
+    private fun globDirectory(text: String): String? {
+        val wildcard = text.indexOfAny(GLOB_CHARACTERS)
+        if (wildcard < 0) return null
+        val prefix = text.substring(0, wildcard)
+        val cut = prefix.lastIndexOfAny(SEPARATORS)
+        return if (cut < 0) null else prefix.substring(0, cut)
+    }
+
+    private fun plain(text: String): Path? = try {
         if (text.startsWith(FILE_SCHEME)) Paths.get(URI(text)) else Paths.get(text)
     } catch (_: InvalidPathException) {
         null
@@ -103,5 +123,7 @@ internal class InputNaming(
 
     private companion object {
         const val FILE_SCHEME = "file:"
+        val GLOB_CHARACTERS = charArrayOf('*', '?', '<', '>', '|', '"')
+        val SEPARATORS = charArrayOf('/', '\\')
     }
 }
