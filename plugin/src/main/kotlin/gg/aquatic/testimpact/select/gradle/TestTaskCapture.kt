@@ -85,7 +85,7 @@ internal class TestTaskCapture private constructor(
         unreadable(e)
     }
 
-    /** @property classpath digest of the components and of the classpath files outside the repository. */
+    /** @property classpath digest of the components, the classpath entries in order and the declared input files. */
     internal class Fingerprints(val classpath: String, val config: String)
 
     private class Read(
@@ -101,10 +101,15 @@ internal class TestTaskCapture private constructor(
     }
 
     /**
-     * The classpath digest covers the components of the task's own source sets and every file of the classpath and the
-     * declared inputs outside the repository: a classpath or input that carries another project's configuration
-     * (`classpath += project(":b").configurations["runtimeClasspath"]`) lists the jars of that project, whose paths
-     * name the versions.
+     * The classpath digest covers the components of the task's own source sets, every entry of the classpath in its
+     * order (the first entry that holds a class wins) and every declared input file. Nothing is left out by where it
+     * lies: a classpath or input that carries another project's configuration
+     * (`classpath += project(":b").configurations["runtimeClasspath"]`) lists the jars of the projects and modules that
+     * configuration resolves, so a project dependency added to `:b` adds an entry inside the repository and a version
+     * bump changes an entry outside it. A path is named relative to the repository, the Gradle user home or the local
+     * Maven repository when it lies below one, so a checkout or home in another directory keeps the digest. File
+     * contents are not read: a file inside the repository changes with the diff, a module jar of the Gradle cache has
+     * its content hash in its path (a snapshot in the local Maven repository does not, a known gap).
      */
     private fun read(): Read? {
         val classpathFiles = classpath.files
@@ -113,11 +118,22 @@ internal class TestTaskCapture private constructor(
         val config = configFingerprint.orNull
         if (underTest.isEmpty() || config == null) return null
         val components = underTest.flatMapTo(TreeSet()) { it.runtimeComponents.get() }
-        val roots = inputRoots.files.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() }
-        val top = repositoryRoot.toPath().toAbsolutePath().normalize()
-        val foreign = (classpathFiles.map { it.toPath().toAbsolutePath().normalize() } + roots)
-            .filterNotTo(TreeSet()) { it.startsWith(top) }
-        val digest = ContentHash.sha256(components.joinToString("\n") + "\n--\n" + foreign.joinToString("\n"))
+        val inputFiles = inputRoots.files
+        val roots = inputFiles.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() }
+        val anchors = (listOf(repositoryRoot) + excludedRoots.get()).map(::anchorForms)
+        fun name(file: File): String {
+            val path = file.toPath().toAbsolutePath().normalize()
+            for ((index, forms) in anchors.withIndex()) {
+                val anchor = forms.firstOrNull { path.startsWith(it) } ?: continue
+                return "$index:" + anchor.relativize(path).joinToString("/")
+            }
+            return "-:$path"
+        }
+        val entries = classpathFiles.map(::name)
+        val inputs = inputFiles.mapTo(TreeSet(), ::name)
+        val digest = ContentHash.sha256(
+            components.joinToString("\n") + "\n--\n" + entries.joinToString("\n") + "\n--\n" + inputs.joinToString("\n"),
+        )
         return Read(components, roots, digest, config)
     }
 
@@ -232,6 +248,21 @@ internal class TestTaskCapture private constructor(
         } catch (e: RuntimeException) {
             Logging.getLogger(TestTaskCapture::class.java).info("TestImpact {}: the task graph could not be read ({})", test.path, e.toString())
             null
+        }
+
+        /**
+         * The lexical and the real form of a directory a classpath entry may lie below, so an entry matches whether it
+         * is named through a symbolic link on the way to the directory or through its real path. Entries are compared
+         * lexically: one that does not exist yet has no real path.
+         */
+        private fun anchorForms(root: File): List<Path> {
+            val lexical = root.toPath().toAbsolutePath().normalize()
+            val real = try {
+                lexical.toRealPath()
+            } catch (_: IOException) {
+                lexical
+            }
+            return listOf(lexical, real).distinct()
         }
 
         private fun componentName(id: ComponentIdentifier): String = when (id) {

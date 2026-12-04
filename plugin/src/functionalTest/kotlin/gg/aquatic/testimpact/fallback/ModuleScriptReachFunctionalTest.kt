@@ -129,6 +129,19 @@ class ModuleScriptReachFunctionalTest {
     }
 
     @Test
+    fun `a project dependency added to a module whose runtime classpath another task borrows runs that task in full`() {
+        fixture(classpathShape = true)
+        val script = projectDir.resolve("b/build.gradle.kts")
+        Files.writeString(script, Files.readString(script).replace(oldDeclaration, "$oldDeclaration\n    implementation(project(\":c\"))"))
+
+        val result = run("test", "--continue")
+
+        assertRunsInFull(result, ":b:test")
+        assertRunsInFull(result, ":a:test", "classpath")
+        assertLeftToSelection(result, ":c:test")
+    }
+
+    @Test
     fun `the configuration cache selects what the storing run selected`() {
         fixture()
         bumpDependency()

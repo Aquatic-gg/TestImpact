@@ -91,14 +91,60 @@ class TestTaskCaptureTest {
     }
 
     @kotlin.test.Test
-    fun `a classpath file outside the repository changes the classpath fingerprint and one inside does not`() {
+    fun `a project jar added inside the repository changes the classpath fingerprint`() {
         val project = project()
         val test = testTask(project)
         val capture = capture(project, test)
         val before = assertNotNull(capture.fingerprints())
-        val inside = Files.createDirectories(dir.resolve("project/extra-classes"))
-        test.classpath += project.files(inside.toFile())
-        assertEquals(before.classpath, assertNotNull(capture.fingerprints()).classpath)
+        test.classpath += project.files(dir.resolve("project/c/build/libs/c.jar").toFile())
+        val withJar = assertNotNull(capture.fingerprints())
+        assertNotEquals(before.classpath, withJar.classpath)
+        assertEquals(before.config, withJar.config)
+    }
+
+    @kotlin.test.Test
+    fun `a declared input inside the repository changes the classpath fingerprint`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val before = assertNotNull(capture.fingerprints())
+        test.inputs.files(project.files(dir.resolve("project/c/build/libs/c.jar").toFile()))
+        assertNotEquals(before.classpath, assertNotNull(capture.fingerprints()).classpath)
+    }
+
+    @kotlin.test.Test
+    fun `the order of the classpath entries changes the classpath fingerprint`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val first = project.files(dir.resolve("project/c/build/libs/c.jar").toFile())
+        val second = project.files(dir.resolve("lib-1.0.jar").toFile())
+        val original = test.classpath
+        test.classpath = original + first + second
+        val forward = assertNotNull(capture.fingerprints())
+        test.classpath = original + second + first
+        assertNotEquals(forward.classpath, assertNotNull(capture.fingerprints()).classpath)
+    }
+
+    @kotlin.test.Test
+    fun `a checkout in another directory keeps the classpath fingerprint`() {
+        fun fingerprint(checkout: String): String {
+            val project = ProjectBuilder.builder().withProjectDir(dir.resolve("$checkout/project").toFile().also { it.mkdirs() }).build()
+            project.pluginManager.apply("java")
+            val test = testTask(project)
+            test.classpath += project.files(project.file("c/build/libs/c.jar"), dir.resolve("gradle-home/caches/lib-1.0.jar").toFile())
+            test.inputs.files(project.file("src/test/data"))
+            return assertNotNull(capture(project, test).fingerprints()).classpath
+        }
+        assertEquals(fingerprint("one"), fingerprint("two"))
+    }
+
+    @kotlin.test.Test
+    fun `a classpath file outside the repository changes the classpath fingerprint`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val before = assertNotNull(capture.fingerprints())
 
         val foreign = Files.createFile(dir.resolve("b-lib-1.0.jar"))
         test.classpath += project.files(foreign.toFile())
