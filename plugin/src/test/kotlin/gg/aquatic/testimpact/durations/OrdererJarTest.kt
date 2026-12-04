@@ -45,6 +45,43 @@ class OrdererJarTest {
         assertTrue(Files.isRegularFile(jar))
     }
 
+    private fun seedNeighbours(directory: java.nio.file.Path): Set<String> {
+        Files.write(directory.resolve("testimpact-orderer-00000000.jar"), byteArrayOf(1))
+        val kept = listOf("notes.txt", "testimpact-orderer-0000000g.jar", "testimpact-orderer-123.jar", "other-testimpact-orderer-00000000.jar")
+        kept.forEach { Files.write(directory.resolve(it), byteArrayOf(2)) }
+        Files.createDirectory(directory.resolve("testimpact-orderer-11111111.jar"))
+        return kept.toSet() + "testimpact-orderer-11111111.jar"
+    }
+
+    private fun names(directory: java.nio.file.Path): Set<String> =
+        Files.list(directory).use { stream -> stream.map { it.fileName.toString() }.toList().toSet() }
+
+    @Test
+    fun `an other-hash jar is pruned and everything else stays`() {
+        val directory = Files.createTempDirectory("orderer")
+        val untouched = seedNeighbours(directory)
+
+        val jar = OrdererJar.extract(directory)
+
+        assertEquals(untouched + jar.fileName.toString(), names(directory))
+    }
+
+    @Test
+    fun `the unchanged path prunes too and a second run changes nothing`() {
+        val directory = Files.createTempDirectory("orderer")
+        val jar = OrdererJar.extract(directory)
+        val stamp = Files.getLastModifiedTime(jar)
+        val untouched = seedNeighbours(directory)
+
+        OrdererJar.extract(directory)
+        val afterFirst = names(directory)
+        OrdererJar.extract(directory)
+
+        assertEquals(untouched + jar.fileName.toString(), afterFirst)
+        assertEquals(afterFirst, names(directory))
+        assertEquals(stamp, Files.getLastModifiedTime(jar))
+    }
+
     @Test
     fun `a damaged copy is replaced`() {
         val directory = Files.createTempDirectory("orderer")
