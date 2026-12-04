@@ -143,6 +143,13 @@ internal class GitRepository(private val runner: GitRunner) {
         }
     }
 
+    /** The base ref and commit a selection run would use, or null when [requested] is unusable or nothing resolves. */
+    fun baseCommit(top: Path, requested: String?): Pair<String, String>? = try {
+        resolveBase(top, requested)
+    } catch (_: GitFailure) {
+        null
+    }
+
     private fun resolveBase(topLevel: Path, requested: String?): Pair<String, String> {
         if (requested != null) {
             if (requested.isEmpty() || requested.startsWith("-") || requested.any { it.isISOControl() }) {

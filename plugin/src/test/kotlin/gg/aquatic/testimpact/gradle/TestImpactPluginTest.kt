@@ -20,13 +20,13 @@ class TestImpactPluginTest {
     }
 
     @Test
-    fun `applying the plugin adds only the report and the smoke reach task`() {
+    fun `applying the plugin adds only the report, the baseline and the smoke reach task`() {
         val project = ProjectBuilder.builder().build()
         val before = project.tasks.names.toSet()
 
         project.pluginManager.apply("gg.aquatic.testimpact")
 
-        assertEquals(before + setOf("testImpactReport", "testImpactSmokeReach"), project.tasks.names.toSet())
+        assertEquals(before + setOf("testImpactReport", "testImpactBaseline", "testImpactSmokeReach"), project.tasks.names.toSet())
     }
 
     private fun evaluated(mode: String?): Project {
@@ -69,7 +69,7 @@ class TestImpactPluginTest {
         val test = project.tasks.getByName("test") as org.gradle.api.tasks.testing.Test
         val stock = control.tasks.getByName("test") as org.gradle.api.tasks.testing.Test
 
-        assertEquals(control.tasks.names.toSet() + setOf("testImpactReport", "testImpactSmokeReach"), project.tasks.names.toSet())
+        assertEquals(control.tasks.names.toSet() + setOf("testImpactReport", "testImpactBaseline", "testImpactSmokeReach"), project.tasks.names.toSet())
         assertEquals(stock.taskDependencies.getDependencies(stock).map { it.name }, test.taskDependencies.getDependencies(test).map { it.name })
         assertEquals(stock.actions.size, test.actions.size)
     }

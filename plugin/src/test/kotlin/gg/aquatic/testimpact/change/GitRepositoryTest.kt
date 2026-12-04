@@ -80,6 +80,44 @@ class GitRepositoryTest {
         TempGitRepo.create(init = false).use { repo -> assertNull(cleanHead(repo)) }
     }
 
+    private fun baseCommit(repo: TempGitRepo, requested: String?) =
+        GitRepository(GitRunner(envOverrides = repo.env)).baseCommit(repo.dir, requested)
+
+    @Test
+    fun baseCommitFollowsTheDefaultOrderOfASelection() = committedRepo { repo ->
+        val first = repo.git("rev-parse", "HEAD")
+        repo.git("branch", "master")
+        repo.write("a.txt", "two\n")
+        val second = repo.commitAll("two")
+        assertEquals("main" to second, baseCommit(repo, null))
+        repo.git("update-ref", "refs/remotes/origin/master", first)
+        assertEquals("origin/master" to first, baseCommit(repo, null))
+        repo.git("update-ref", "refs/remotes/origin/main", second)
+        assertEquals("origin/main" to second, baseCommit(repo, null))
+    }
+
+    @Test
+    fun baseCommitResolvesARequestedRef() = committedRepo { repo ->
+        val first = repo.git("rev-parse", "HEAD")
+        repo.git("branch", "feature")
+        repo.write("a.txt", "two\n")
+        repo.commitAll("two")
+        assertEquals("feature" to first, baseCommit(repo, "feature"))
+    }
+
+    @Test
+    fun baseCommitIsNullForAnUnusableOrUnknownRef() = committedRepo { repo ->
+        assertNull(baseCommit(repo, "-x"))
+        assertNull(baseCommit(repo, ""))
+        assertNull(baseCommit(repo, "no-such-ref"))
+        assertNull(baseCommit(repo, "a\nb"))
+    }
+
+    @Test
+    fun baseCommitIsNullWithoutACommit() {
+        withRepo { repo -> assertNull(baseCommit(repo, null)) }
+    }
+
     @Test
     fun notARepository() {
         TempGitRepo.create(init = false).use { repo ->

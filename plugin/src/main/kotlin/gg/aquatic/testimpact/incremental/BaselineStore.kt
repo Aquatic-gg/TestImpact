@@ -37,6 +37,22 @@ internal object BaselineStore {
         return dir.resolve(VERSION).resolve(repoId).resolve("${taskHash(build, task)}-$commit$SUFFIX")
     }
 
+    /** The baseline files of [commit] in the store of [repoId], whatever their build and task; empty for an invalid id or an unreadable store. */
+    fun published(dir: Path, repoId: String, commit: String): List<Path> {
+        if (!BaselineFile.isRepoId(repoId) || !BaselineFile.isCommit(commit)) return emptyList()
+        val repository = dir.resolve(VERSION).resolve(repoId)
+        return try {
+            Files.newDirectoryStream(repository, "*-$commit$SUFFIX").use { files ->
+                files.filter { Files.isRegularFile(it) }.sortedBy { it.fileName.toString() }
+            }
+        } catch (_: NoSuchFileException) {
+            emptyList()
+        } catch (e: IOException) {
+            logger.info("TestImpact: the baselines of {} could not be listed ({})", commit, e.message)
+            emptyList()
+        }
+    }
+
     fun read(dir: Path, repoId: String, build: String, task: String, commit: String): BaselineRead = try {
         val file = path(dir, repoId, build, task, commit)
         val bytes = Files.newInputStream(file).use { it.readNBytes(BaselineFile.MAX_BYTES + 1) }
