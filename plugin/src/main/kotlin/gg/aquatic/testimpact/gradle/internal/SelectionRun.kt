@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.cache.CacheStamp
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.DetectionInput
+import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedState
@@ -183,7 +184,8 @@ internal class SelectionRun private constructor(
                 ),
             )
         }
-        val seeds = Seeds.from(detection)
+        val seeded = withoutUnreachedScripts(detection, reach)
+        val seeds = Seeds.from(seeded)
         val select = { from: SeedSet ->
             TestSelector.select(
                 input,
@@ -209,7 +211,7 @@ internal class SelectionRun private constructor(
             lookup?.snapshot ?: local,
             red,
             { delta ->
-                val narrowSeeds = Seeds.from(detection.copy(files = delta))
+                val narrowSeeds = Seeds.from(withoutUnreachedScripts(detection.copy(files = delta), reach))
                 narrowSeeds to select(narrowSeeds)
             },
             decide,
@@ -226,6 +228,19 @@ internal class SelectionRun private constructor(
                 candidate = candidate,
             ),
         )
+    }
+
+    /**
+     * [detection] without the build scripts that [reach] judged unreached by this task: the change rules let them pass, so
+     * the seed mapping must not force the task for them again.
+     */
+    private fun withoutUnreachedScripts(detection: ChangeDetection, reach: TaskReach): ChangeDetection {
+        if (detection !is ChangeDetection.Known) return detection
+        val kept = detection.files.filterNot { file ->
+            val sides = listOfNotNull(file.before, file.after)
+            sides.isNotEmpty() && sides.all { it.kind == FileKind.BUILD_LOGIC && reach.scripts(it.path) == ScriptReach.Unreached }
+        }
+        return if (kept.size == detection.files.size) detection else detection.copy(files = kept)
     }
 
     /**
