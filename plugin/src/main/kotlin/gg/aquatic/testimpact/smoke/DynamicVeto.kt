@@ -12,7 +12,8 @@ import gg.aquatic.testimpact.seed.internal.PackageNames
  * API, not with what argument, so any such class vetoes; the cost is precision, never recall.
  *
  * The walk goes forward from the roots: references and supertypes of the class graph, and the classes and packages a
- * class names in a string constant.
+ * class names in a string constant. A class file that cannot be read has no facts, so a root that reaches it (by a
+ * reference of a readable class, or as a root itself) vetoes: what it loads is unknown.
  */
 internal object DynamicVeto {
 
@@ -32,7 +33,7 @@ internal object DynamicVeto {
         val queue = ArrayDeque<String>()
 
         fun visit(name: String, from: String?) {
-            if (graph.facts(name) == null || name in parent) return
+            if ((graph.facts(name) == null && name !in unreadable) || name in parent) return
             parent[name] = from
             queue.add(name)
         }

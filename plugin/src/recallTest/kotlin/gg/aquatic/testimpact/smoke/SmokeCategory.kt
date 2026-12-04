@@ -13,6 +13,7 @@ internal enum class SmokeCategory(val id: String, val required: Boolean = true) 
     MULTI_MODULE("multi-module"),
     RESOURCE("resource"),
     BUILD_SCRIPT("build-script"),
+    HARNESS("harness"),
     TEST_ONLY("test-only", required = false),
     DEAD_CLASS("dead-class", required = false),
     DOCS("docs", required = false),

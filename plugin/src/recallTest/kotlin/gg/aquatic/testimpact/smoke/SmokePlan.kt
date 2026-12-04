@@ -53,6 +53,7 @@ internal object SmokePlan {
         Swap("server/build.gradle.kts", "description = \"smoke server\"", "description = \"smoke server2\"", emptySet()),
         Swap("shared/build.gradle.kts", "description = \"smoke shared\"", "description = \"smoke shared2\"", emptySet()),
         Swap("testonly/src/main/java/testonly/Helper.java", "Collections.sort(copy);", "Collections.sort(copy, Collections.reverseOrder());", emptySet()),
+        Swap("harness/src/smokeTest/kotlin/harness/SmokeTest.kt", "|nested|annotated", "|nested2|annotated", emptySet()),
         Swap(DEAD, "\"dead\"", "\"dead2\"", emptySet()),
         Swap("docs/guide.md", "no build reads this file", "no build reads this file at all", emptySet()),
         Swap("dyn/src/main/java/dyn/Hidden.java", "\"hidden\"", "\"hidden2\"", emptySet(), variant = "dyn"),
@@ -67,6 +68,7 @@ internal object SmokePlan {
         if (path == DEAD) add(SmokeCategory.DEAD_CLASS)
         if (path.startsWith("docs/")) add(SmokeCategory.DOCS)
         if (path.startsWith("dyn/")) add(SmokeCategory.DYNAMIC)
+        if (path.startsWith("harness/")) add(SmokeCategory.HARNESS)
     }
 
     /** A file that is no class, so a change of it needs a run whatever the classes say: a build script, a build property or a classpath resource. */

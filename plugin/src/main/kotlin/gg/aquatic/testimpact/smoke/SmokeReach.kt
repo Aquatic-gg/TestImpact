@@ -26,7 +26,7 @@ import gg.aquatic.testimpact.select.internal.TestCandidates
  *
  * The first rung that applies wins; every rung but the last answers run, so anything unproven runs:
  * not configured, no base, analysis error, red memory, build input, resource, unknown file, graph unknown, change not
- * mapped, resource not mapped, outside graph, root missing, dynamic loading, reached, and only then unreached.
+ * mapped, resource not mapped, outside graph, harness changed, root missing, dynamic loading, reached, and only then unreached.
  */
 internal object SmokeReach {
     private const val SHOWN = 5
@@ -85,6 +85,9 @@ internal object SmokeReach {
         seeds.firstOrNull { mainLike(it.origin) && it !in inGraph }?.let {
             return run(SmokeReason.OUTSIDE_GRAPH, "${it.origin} declares no class of the smoke classpath")
         }
+        seeds.firstOrNull { !mainLike(it.origin) && (it in inGraph || smokeSet(it.origin)) }?.let {
+            return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
+        }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
             DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable)?.let {
@@ -141,11 +144,17 @@ internal object SmokeReach {
 
     /** A source of the production code: below `src/<set>` where the set is not a test, fixture or benchmark set. */
     private fun mainLike(path: String): Boolean {
+        val set = sourceSet(path) ?: return true
+        return set !in NOT_MAIN && !set.endsWith("Test") && !set.endsWith("Tests")
+    }
+
+    /** A source below a set named for the smoke run (`smokeTest`, `smoke`): the harness, whether or not its classes are on the classpath. */
+    private fun smokeSet(path: String): Boolean = sourceSet(path)?.contains("smoke", ignoreCase = true) == true
+
+    private fun sourceSet(path: String): String? {
         val parts = path.replace('\\', '/').split('/')
         val index = parts.indexOf("src")
-        if (index < 0 || index + 1 >= parts.size) return true
-        val set = parts[index + 1]
-        return set !in NOT_MAIN && !set.endsWith("Test") && !set.endsWith("Tests")
+        return if (index < 0 || index + 1 >= parts.size) null else parts[index + 1]
     }
 
     private fun unknownReason(reason: SelectionUnknownReason): SmokeReason = when (reason) {

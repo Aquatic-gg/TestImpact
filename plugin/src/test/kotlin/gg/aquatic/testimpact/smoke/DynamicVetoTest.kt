@@ -19,11 +19,8 @@ class DynamicVetoTest {
     private val graph by lazy { SmokeFixtures.graph(universe) }
     private val inputs by lazy { SmokeFixtures.inputs(universe) }
 
-    private fun find(
-        root: String,
-        rules: SeedRules = SeedRules.NONE,
-        unreadable: Set<String> = emptySet(),
-    ): DynamicHit? = DynamicVeto.find(graph, inputs, rules, listOf(name(root)), unreadable)
+    private fun find(root: String, rules: SeedRules = SeedRules.NONE): DynamicHit? =
+        DynamicVeto.find(graph, inputs, rules, listOf(name(root)), emptySet())
 
     @Test
     fun `every way of loading by name below a root is a veto`() {
@@ -68,8 +65,9 @@ class DynamicVetoTest {
 
     @Test
     fun `a class file that cannot be read is a veto when a root reaches it`() {
-        val hit = assertNotNull(find("app.Main", unreadable = setOf(name("lib.Helper"))))
-        assertEquals(name("lib.Helper"), hit.className)
-        assertNull(find("app.Main", unreadable = setOf(name("lib.Deep"))))
+        val missing = name("lib.Unreadable")
+        val hit = assertNotNull(DynamicVeto.find(graph, inputs, SeedRules.NONE, listOf(missing), setOf(missing)))
+        assertEquals(listOf(missing), hit.chain)
+        assertNull(DynamicVeto.find(graph, inputs, SeedRules.NONE, listOf(name("app.Main")), setOf(missing)))
     }
 }

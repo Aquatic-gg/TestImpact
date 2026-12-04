@@ -16,6 +16,7 @@ internal enum class SmokeReason(val id: String) {
     CHANGE_NOT_MAPPED("change-not-mapped"),
     RESOURCE_NOT_MAPPED("resource-not-mapped"),
     OUTSIDE_GRAPH("outside-graph"),
+    HARNESS_CHANGED("harness-changed"),
     ROOT_MISSING("root-missing"),
     DYNAMIC_LOADING("dynamic-loading"),
     REACHED("reached"),

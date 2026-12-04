@@ -14,8 +14,10 @@ import gg.aquatic.testimpact.smoke.SmokeFixtures.main
 import gg.aquatic.testimpact.smoke.SmokeFixtures.name
 import gg.aquatic.testimpact.smoke.SmokeFixtures.request
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -63,9 +65,41 @@ class SmokeReachTest {
     }
 
     @Test
-    fun `a change in a test source set that is in no root path is a skip`() {
-        val test = SmokeFixtures.source("plugin/src/test/java", name("app.Orphan"))
+    fun `a test source that declares no class of the classpath is a skip`() {
+        val test = SmokeFixtures.source("plugin/src/test/java", name("other.Unrelated"))
         assertEquals(SmokeReason.UNREACHED, decide(universe(), test).reason)
+    }
+
+    @Test
+    fun `a test source whose class is on the smoke classpath is harness code and runs`() {
+        val test = SmokeFixtures.source("plugin/src/test/java", name("app.Orphan"))
+        val decision = decide(universe(), test)
+        assertEquals(SmokeReason.HARNESS_CHANGED, decision.reason)
+        assertTrue(!decision.skip)
+    }
+
+    @Test
+    fun `a smoke source set runs whether or not its classes are on the classpath`() {
+        val universe = universe()
+        for (set in listOf("smokeTest", "integrationSmokeTest")) {
+            val harness = SmokeFixtures.source("harness/src/$set/kotlin", name("harness.Scenario"))
+            assertEquals(SmokeReason.HARNESS_CHANGED, decide(universe, harness).reason, set)
+        }
+        val plain = SmokeFixtures.source("harness/src/smoke/kotlin", name("harness.Scenario"))
+        assertEquals(SmokeReason.OUTSIDE_GRAPH, decide(universe, plain).reason)
+        val unrelated = SmokeFixtures.source("harness/src/integrationTest/kotlin", name("harness.Scenario"))
+        assertEquals(SmokeReason.UNREACHED, decide(universe, unrelated).reason)
+    }
+
+    @Test
+    fun `an unreadable class file a root reaches is a run`() {
+        val universe = universe()
+        val broken = directory.resolve(name("lib.Helper").replace('.', '/') + ".class")
+        Files.write(broken, byteArrayOf(0, 1, 2, 3))
+        val decision = decide(universe, main(appMain))
+        assertTrue(!decision.skip, decision.detail)
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+        assertContains(decision.detail, name("lib.Helper"))
     }
 
     @Test
