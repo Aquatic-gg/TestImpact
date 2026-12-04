@@ -21,6 +21,7 @@ import java.io.File
 internal class RecordResults(
     private val inputs: Provider<SelectionInputsService>,
     private val stateFile: File,
+    private val taskKey: String,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
@@ -35,7 +36,7 @@ internal class RecordResults(
 
     /** @return how many classes were recorded. */
     internal fun record(test: Test, service: SelectionInputsService): Int {
-        val listener = service.watchedResults(test.path) ?: return 0
+        val listener = service.watchedResults(taskKey) ?: return 0
         val offer = listener.offer ?: return 0
         if (!listener.selectionApplied || !listener.sawGreenRun) return 0
         val red = RedStateFile.read(stateFile.toPath())

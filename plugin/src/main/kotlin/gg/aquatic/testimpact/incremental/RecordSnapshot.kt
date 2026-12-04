@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.escalation.state.RunResult
 import gg.aquatic.testimpact.fallback.FullRunCheck
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.FilterFingerprint
+import gg.aquatic.testimpact.gradle.internal.TaskKey
 import org.gradle.api.Action
 import org.gradle.api.Task
 import org.gradle.api.file.RegularFile
@@ -96,7 +97,7 @@ internal class RecordSnapshot(
         val path = snapshotFile.toPath()
         val listener = service.watched(path) ?: return "the run was not watched"
         if (listener.task != test.path) return "the run watched under this snapshot file belongs to another task"
-        if (service.resultOffer(test.path)?.let { it.reused > 0 } == true) return "classes were reused from the result cache"
+        if (service.resultOffer(TaskKey.of(buildTreePath, test.name))?.let { it.reused > 0 } == true) return "classes were reused from the result cache"
         if (!listener.selectionApplied) return "the selection did not apply to the task"
         val candidate = service.candidate(path) ?: return "the selection measured no tree"
         if (candidate.snapshot.task != test.path) return "the tree under this snapshot file was measured for another task"

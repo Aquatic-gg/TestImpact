@@ -19,6 +19,7 @@ import gg.aquatic.testimpact.fallback.LogicEscape
 import gg.aquatic.testimpact.fallback.LogicPlugins
 import gg.aquatic.testimpact.fallback.LogicReach
 import gg.aquatic.testimpact.fallback.LogicVerdict
+import gg.aquatic.testimpact.fallback.InputNaming
 import gg.aquatic.testimpact.fallback.RunRecord
 import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.fallback.TaskReach
@@ -95,17 +96,16 @@ internal class SelectionRun private constructor(
     private val projectPath: String,
     /** The plugins each project of the build applied, see [AppliedPlugins]; absent when the model cannot be trusted. */
     private val applied: Provider<Map<String, Pair<String, List<String>>>>,
-    /**
-     * The class path, the test classes and the declared input files of the Test task, resolved at execution: a classpath
-     * listed by a value source must not be read earlier. The selection file the Test task declares is a plain path, so
-     * the selection task and the report can read the declared inputs before it is written.
-     */
-    private val testInputFiles: FileCollection,
-    /** The values of the system properties of the Test task; absent when they could not be read. */
-    private val systemPropertyValues: Provider<List<String>>,
+    /** The input files and system property values of the task, which name a data file the test reads. */
+    private val testInputs: TestInputCapture,
 ) {
 
     val taskPath: String get() = capture.taskPath
+
+    private val testInputsRead by lazy { testInputs.read() }
+
+    /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
+    val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
 
     /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
     private class ScriptText(val content: String?, val exists: Boolean)
@@ -364,8 +364,9 @@ internal class SelectionRun private constructor(
 
     /**
      * What the change rules may narrow for this task: the documentation and data files of a source tree, unless the
-     * setting keeps `unknown-file-type` broad. A changed build script is never narrowed. Build scripts are read from
-     * the worktree, each once.
+     * setting keeps `unknown-file-type` broad. A data file stays a full run when the Test inputs, a system property
+     * value, an argument provider or an added environment variable of the task names it, or a build script does. A
+     * changed build script is never narrowed. Build scripts are read from the worktree, each once.
      */
     private fun reachOf(settings: SelectionSettings, inputs: SelectionInputsService, resolved: TestTaskCapture.Resolved): TaskReach {
         val top = inputs.topLevel(projectDir.toPath())
@@ -393,10 +394,19 @@ internal class SelectionRun private constructor(
                 text.exists && (text.content == null || test(script, text.content))
             }
         }
-        // A data file is named by a script above it or of the task's project, by a script one of those applies, or by
-        // the build logic, which may run for any project; build logic that cannot be read names everything.
+        // A data file is named by an input of the Test task or the value of a property it sets, by a script above it or
+        // of the task's project, by a script one of those applies, or by the build logic, which may run for any
+        // project; build logic that cannot be read names everything. The inputs are read when the first data file asks.
+        val inputNaming by lazy {
+            val given = testInputsRead
+            given.unreadable?.let {
+                Logging.getLogger(SelectionRun::class.java)
+                    .info("TestImpact {}: the Test inputs could not be read ({}), every data file counts as named", taskPath, it)
+            }
+            InputNaming(top, given.inputFiles, given.propertyValues, given.workingDir, given.unreadable != null)
+        }
         val dataNamed = { path: String ->
-            anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
+            inputNaming.names(path) || anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
                 val scriptDir = script.substringBeforeLast('/', "")
                 ScriptNaming.names(path, scriptDir, text) ||
                     (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
@@ -446,9 +456,9 @@ internal class SelectionRun private constructor(
             ?: return LogicVerdict.Unresolved("$path is not a precompiled script plugin that could be read on both sides")
         LogicEscape.escapes(path, before, after, logic)?.let { return LogicVerdict.Unresolved(it) }
         val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
-        val properties = systemPropertyValues.orNull
-            ?: return LogicVerdict.Unresolved("the system properties of the Test task could not be read")
-        val inputPaths = testInputFiles.files.map { it.absolutePath } + properties
+        val given = testInputsRead
+        given.unreadable?.let { return LogicVerdict.Unresolved("the inputs of the Test task could not be read ($it)") }
+        val inputPaths = given.inputFiles + given.propertyValues
         val descriptors = inputs.pluginDescriptors(
             PluginDescriptors.locations(snapshot.values.flatMap { it.second }),
             logic.roots.map(top::resolve),
@@ -524,21 +534,8 @@ internal class SelectionRun private constructor(
                 project.gradle.gradleUserHomeDir,
                 project.path,
                 project.providers.provider { AppliedPlugins.snapshot(project.gradle, features) },
-                objects.fileCollection().from(test.classpath, test.testClassesDirs, test.inputs.files),
-                project.providers.provider { systemPropertyValues(test) },
+                TestInputCapture.of(project, test),
             )
-        }
-
-        private fun systemPropertyValues(test: Test): List<String>? = try {
-            test.systemProperties.values.mapNotNull { value ->
-                when (val plain = if (value is Provider<*>) value.orNull else value) {
-                    is File -> plain.absolutePath
-                    else -> plain?.toString()
-                }
-            }
-        } catch (e: RuntimeException) {
-            test.logger.info("TestImpact could not read the system properties of ${test.path}, a build-logic change runs it in full", e)
-            null
         }
 
         /** The directory of the baselines below the Gradle user home [home]. */

@@ -117,21 +117,24 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
 
     private val resultWatches = ConcurrentHashMap<String, ClassOutcomeListener>()
 
-    /** Keeps the keys the selection of the Test task [taskPath] offers to its run; null drops an earlier offer. */
-    fun offerResults(taskPath: String, offer: ResultOffer?) {
-        if (offer == null) resultOffers.remove(taskPath) else resultOffers[taskPath] = offer
+    /**
+     * Keeps the keys the selection of the Test task [taskKey] offers to its run; null drops an earlier offer.
+     * [taskKey] is the build-tree path of the task, such as `:incl:test`.
+     */
+    fun offerResults(taskKey: String, offer: ResultOffer?) {
+        if (offer == null) resultOffers.remove(taskKey) else resultOffers[taskKey] = offer
     }
 
-    /** The offer of this build for [taskPath], null when the selection made none. */
-    fun resultOffer(taskPath: String): ResultOffer? = resultOffers[taskPath]
+    /** The offer of this build for [taskKey], null when the selection made none. */
+    fun resultOffer(taskKey: String): ResultOffer? = resultOffers[taskKey]
 
-    /** Keeps the listener that watches the run of [taskPath]. */
-    fun watchResults(taskPath: String, listener: ClassOutcomeListener) {
-        resultWatches[taskPath] = listener
+    /** Keeps the listener that watches the run of [taskKey]. */
+    fun watchResults(taskKey: String, listener: ClassOutcomeListener) {
+        resultWatches[taskKey] = listener
     }
 
-    /** The listener of the run of [taskPath] in this build, null when none started. */
-    fun watchedResults(taskPath: String): ClassOutcomeListener? = resultWatches[taskPath]
+    /** The listener of the run of [taskKey] in this build, null when none started. */
+    fun watchedResults(taskKey: String): ClassOutcomeListener? = resultWatches[taskKey]
 
     /** Remembers library digests across the tasks of the build. */
     internal val libraryDigests = LibraryDigest()
@@ -221,13 +224,13 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
     /** The listener of the run of this build that may write [snapshotFile], null when none started. */
     fun watched(snapshotFile: Path): GreenRunListener? = watches[normal(snapshotFile)]
 
-    /** Records that the selection task of a Test task ran in this build. */
-    fun markSelected(taskPath: String) {
-        selected.add(taskPath)
+    /** Records that the selection task of the Test task [taskKey] (its build-tree path, `:incl:test`) ran in this build. */
+    fun markSelected(taskKey: String) {
+        selected.add(taskKey)
     }
 
-    /** False when the selection task of a Test task did not run in this build, for example under `-x`. */
-    fun hasSelected(taskPath: String): Boolean = taskPath in selected
+    /** False when the selection task of the Test task [taskKey] did not run in this build, for example under `-x`. */
+    fun hasSelected(taskKey: String): Boolean = taskKey in selected
 
     /** True the first time [key] is asked in this build, false after: a warning that must appear once per build. */
     fun warnOnce(key: String): Boolean = warned.add(key)

@@ -13,11 +13,12 @@ import org.gradle.api.tasks.testing.Test
 internal object SelectionGate {
     enum class Verdict { APPLIES, NOT_SELECTED, COMMAND_LINE, LATE_FILTER }
 
-    fun applies(test: Test, inputs: SelectionInputsService, baseline: Set<String>): Boolean =
-        verdict(test, inputs, baseline) == Verdict.APPLIES
+    fun applies(test: Test, taskKey: String, inputs: SelectionInputsService, baseline: Set<String>): Boolean =
+        verdict(test, taskKey, inputs, baseline) == Verdict.APPLIES
 
-    fun verdict(test: Test, inputs: SelectionInputsService, baseline: Set<String>): Verdict = when {
-        !inputs.hasSelected(test.path) -> Verdict.NOT_SELECTED
+    /** [taskKey] is the build-tree path of [test] ([TaskKey]), the key the selection task marked it under. */
+    fun verdict(test: Test, taskKey: String, inputs: SelectionInputsService, baseline: Set<String>): Verdict = when {
+        !inputs.hasSelected(taskKey) -> Verdict.NOT_SELECTED
         else -> requested(test, baseline) ?: Verdict.APPLIES
     }
 

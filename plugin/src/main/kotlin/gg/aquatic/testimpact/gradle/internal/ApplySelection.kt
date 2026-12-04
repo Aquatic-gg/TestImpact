@@ -21,12 +21,13 @@ internal class ApplySelection(
     private val selection: Provider<RegularFile>,
     private val inputs: Provider<SelectionInputsService>,
     private val baseline: Set<String>,
+    private val taskKey: String,
     private val lifecycle: (String) -> Unit = { Logging.getLogger(ApplySelection::class.java).lifecycle(it) },
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
         val service = inputs.get()
-        when (SelectionGate.verdict(test, service, baseline)) {
+        when (SelectionGate.verdict(test, taskKey, service, baseline)) {
             SelectionGate.Verdict.APPLIES -> Unit
             SelectionGate.Verdict.LATE_FILTER -> {
                 lifecycle(
