@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.cache.CacheStamp
+import gg.aquatic.testimpact.fallback.FullRunRule
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -38,7 +39,7 @@ class CorpusRecallTest {
             assertTrue(gate.isEmpty(), "the recall gate failed:\n${gate.joinToString("\n")}\n$text")
             assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree, or a harness fault was recorded:\n$text")
             assertTrue(!run.partial && run.measured == run.planned, "the corpus run stopped early:\n$text")
-            assertTrue(total.mutants in 35..60, "the corpus should offer 35 to 60 mutants, got ${total.mutants}:\n$text")
+            assertTrue(total.mutants in 35..70, "the corpus should offer 35 to 70 mutants, got ${total.mutants}:\n$text")
             assertEquals(0, total.escaped, "escaped mutants:\n$text")
             assertEquals(0, total.flaky, "flaky mutants:\n$text")
             assertEquals(1.0, total.recall, "recall below 100 %:\n$text")
@@ -51,9 +52,10 @@ class CorpusRecallTest {
             )
             val saving = total.saving ?: 0.0
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
+            assertNarrowedRules(run.score.results, text)
             assertReadmeFigures(total)
             for ((kind, metrics) in run.score.perKind) {
-                if (kind == MutantKind.CHANGE_RESOURCE) continue
+                if (kind in FULL_BY_RULE) continue
                 assertTrue(metrics.killed > metrics.fullFallback, "no killed mutant of $kind was decided by the selection itself:\n$text")
                 val narrowed = run.score.results.any {
                     it.observation.mutant.kind == kind && it.isKilled && it.observation.executed.size < it.observation.candidates
@@ -61,6 +63,42 @@ class CorpusRecallTest {
                 assertTrue(narrowed, "every killed mutant of $kind ran all of its candidates, so recall says nothing:\n$text")
             }
         }
+    }
+
+    /**
+     * The two narrowed rules, proved on the corpus: an unread documentation file runs nothing (no test reads it, so its
+     * mutant survives by design), a data file a test reads by name keeps the full run and is caught, and a constant of one
+     * module that reaches every class of it is selected instead of falling back to a full run.
+     */
+    private fun assertNarrowedRules(results: List<ClassifiedMutant>, text: String) {
+        fun of(kind: MutantKind) = results.filter { it.observation.mutant.kind == kind }
+
+        val data = of(MutantKind.CHANGE_DATA_FILE)
+        assertTrue(data.isNotEmpty(), "no data file mutant was planned:\n$text")
+        val unread = data.filter { it.observation.mutant.path == UNREAD_DATA }
+        assertTrue(unread.isNotEmpty(), "the unread documentation file was not mutated:\n$text")
+        for (notes in unread) {
+            assertTrue(!notes.isKilled, "a test failed on the documentation file no test reads:\n$text")
+            assertEquals(emptySet(), notes.observation.executed, "an unread documentation file ran tests:\n$text")
+        }
+        val read = data.filter { it.observation.mutant.path == READ_DATA }
+        assertTrue(read.isNotEmpty(), "the data file a test reads was not mutated:\n$text")
+        for (expected in read) {
+            assertTrue(expected.isKilled, "no test failed on the data file a test reads:\n$text")
+            assertTrue(expected.outcome == Outcome.CAUGHT, "the data file a test reads escaped:\n$text")
+            assertTrue(
+                expected.observation.fullFallback && UNKNOWN_FILE_TYPE in expected.observation.fallbackRules,
+                "the data file a test names did not keep the full run with $UNKNOWN_FILE_TYPE:\n$text",
+            )
+        }
+
+        val wide = of(MutantKind.CHANGE_CONSTANT).filter { it.observation.mutant.path.startsWith(WIDE_MODULE) }
+        assertEquals(1, wide.size, "the one-module wide constant was not planned exactly once:\n$text")
+        val constant = wide.single()
+        assertTrue(constant.isKilled, "the one-module wide constant was not killed:\n$text")
+        assertEquals(WIDE_CLASSES, constant.observation.executed.count { it.startsWith("wide.") }, "not every class of the module was selected:\n$text")
+        assertTrue(!constant.observation.fullFallback, "the one-module wide constant fell back to a full run:\n$text")
+        assertTrue(constant.outcome == Outcome.CAUGHT, "the one-module wide constant escaped:\n$text")
     }
 
     private fun assertReadmeFigures(total: KindMetrics) {
@@ -88,5 +126,22 @@ class CorpusRecallTest {
 
     private companion object {
         const val MIN_SAVING = 0.5
+
+        /** The directory of the corpus module `wide`, relative to the corpus root like every mutant path. */
+        const val WIDE_MODULE = "modules/wide/"
+
+        /** The test classes of the corpus module `wide`, all of which read its one constant. */
+        const val WIDE_CLASSES = 13
+
+        /** A documentation file in a main set that no test reads: narrowed, nothing runs. */
+        const val UNREAD_DATA = "api/src/main/docs/notes.md"
+
+        /** A data file `core.ExpectedDataTest` reads by its file name and the core build script declares as a test input. */
+        const val READ_DATA = "core/src/test/data/expected.json"
+
+        val UNKNOWN_FILE_TYPE = FullRunRule.UNKNOWN_FILE_TYPE.id
+
+        /** Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. */
+        val FULL_BY_RULE = setOf(MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE)
     }
 }

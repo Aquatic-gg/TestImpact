@@ -53,18 +53,117 @@ class FallbackRulesFunctionalTest {
         FallbackFixture.assertFull(projectDir, build("test"), "dependency-change", both)
     }
 
+    private val wideSettings = "testImpact {\n    wideChangePercent.set(40)\n    wideChangeMinClasses.set(2)\n}"
+
+    private val reachingBoth = mapOf(
+        "src/test/java/app/OtherTest.java" to ImpactFixture.test("OtherTest", "new Other().name(); new Calc().add(1, 1);"),
+    )
+
+    private fun extra(constant: Int) = "package app;\n\npublic class Extra {\n    public int v() { return $constant; }\n}\n"
+
     @Test
-    fun `a change that reaches both test classes is a wide change`() {
+    fun `a change in two modules that reaches both test classes is a wide change`() {
         project(
-            extra = "testImpact {\n    wideChangePercent.set(40)\n    wideChangeMinClasses.set(2)\n}",
-            files = mapOf("src/test/java/app/OtherTest.java" to ImpactFixture.test("OtherTest", "new Other().name(); new Calc().add(1, 1);")),
+            extra = "$wideSettings\nsourceSets.main { java.srcDir(\"extra/src/main/java\") }",
+            files = reachingBoth + ("extra/src/main/java/app/Extra.java" to extra(1)),
         )
         ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        ImpactFixture.file(projectDir, "extra/src/main/java/app/Extra.java", extra(2))
 
         val result = build("test")
 
         FallbackFixture.assertFull(projectDir, result, "wide-change", both)
-        assertContains(result.output, "2 of 2 test classes are affected, above 40%")
+        assertContains(result.output, "2 of 2 test classes are affected, above 40%, changes in 2 modules")
+    }
+
+    @Test
+    fun `a change in one module that reaches both test classes is selected`() {
+        project(extra = wideSettings, files = reachingBoth)
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+
+        val result = build("test")
+
+        assertFalse(result.output.contains("full:"), result.output)
+        assertContains(result.output, "selected 2 of 2 test classes")
+    }
+
+    @Test
+    fun `broadRules wide-change restores the wide change of a single module`() {
+        project(extra = "$wideSettings\ntestImpact { broadRules.add(\"wide-change\") }", files = reachingBoth)
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+
+        FallbackFixture.assertFull(projectDir, build("test"), "wide-change", both)
+    }
+
+    @Test
+    fun `a changed module script runs every task`() {
+        ImpactFixture.multiModule(projectDir)
+        GitFixture.init(projectDir)
+        listOf("a", "b", "c", "k", "e").forEach { FallbackFixture.primeHistory(projectDir, it) }
+        val script = projectDir.resolve("b/build.gradle.kts")
+        Files.writeString(script, Files.readString(script) + "\ntasks.test { systemProperty(\"edited\", \"1\") }\n")
+
+        val result = build("test", "--continue")
+
+        assertContains(result.output, "full: build-logic")
+        val every = listOf(
+            "a" to "a.CoreTest", "b" to "b.UtilTest", "c" to "c.CoreUserTest\$Inner", "k" to "k.CallerTest", "e" to "e.UtilUserTest",
+        )
+        for ((module, className) in every) {
+            assertTrue(FallbackFixture.ran(projectDir.resolve(module), className), result.output)
+        }
+    }
+
+    @Test
+    fun `a documentation file in a source tree runs nothing and a test that names it runs everything`() {
+        project(files = mapOf("src/main/docs/notes.md" to "one\n"))
+        ImpactFixture.file(projectDir, "src/main/docs/notes.md", "two\n")
+        val docs = build("test")
+        assertFalse(docs.output.contains("full:"), docs.output)
+        assertContains(docs.output, "selected 0 of 2 test classes")
+
+        GitFixture.commitAll(projectDir, "docs")
+        ImpactFixture.file(
+            projectDir, "src/test/java/app/OtherTest.java",
+            ImpactFixture.test("OtherTest", "new Other().name(); String doc = \"src/main/docs/notes.md\";"),
+        )
+        GitFixture.commitAll(projectDir, "reader")
+        FallbackFixture.primeHistory(projectDir)
+        ImpactFixture.file(projectDir, "src/main/docs/notes.md", "three\n")
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that the build script copies runs everything`() {
+        project(
+            extra = "tasks.processResources { from(\"src/main/templates\") }",
+            files = mapOf("src/main/templates/greeting.txt" to "one\n"),
+        )
+        ImpactFixture.file(projectDir, "src/main/templates/greeting.txt", "two\n")
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that an applied script copies runs everything`() {
+        project(
+            extra = "apply(from = \"gradle/templates.gradle.kts\")",
+            files = mapOf(
+                "gradle/templates.gradle.kts" to
+                    "tasks.named<Copy>(\"processResources\") { from(layout.projectDirectory.dir(\"src\").dir(\"main\").dir(\"templates\")) }\n",
+                "src/main/templates/greeting.txt" to "one\n",
+                "src/main/notes/plain.txt" to "one\n",
+            ),
+        )
+        ImpactFixture.file(projectDir, "src/main/notes/plain.txt", "two\n")
+        val unnamed = build("test")
+        assertFalse(unnamed.output.contains("full:"), unnamed.output)
+
+        GitFixture.commitAll(projectDir, "notes")
+        ImpactFixture.file(projectDir, "src/main/templates/greeting.txt", "two\n")
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
     }
 
     @Test

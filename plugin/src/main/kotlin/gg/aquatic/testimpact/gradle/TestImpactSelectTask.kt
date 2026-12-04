@@ -55,6 +55,9 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
     @get:Input
     abstract val wideChangeMinClasses: Property<Int>
 
+    @get:Input
+    abstract val broadRules: SetProperty<String>
+
     /** Name of a [TestImpactMode], never `OFF`: that mode adds no task. */
     @get:Input
     abstract val mode: Property<String>
@@ -117,6 +120,7 @@ internal abstract class TestImpactSelectTask : DefaultTask() {
             dynamicPackages.get(),
             alwaysRun.get(),
             isIncremental,
+            broadRules.get(),
             isResultCache,
         )
         val request = if (isResultCache) {

@@ -9,3 +9,9 @@ dependencies {
 }
 
 testing { suites { named<JvmTestSuite>("test") { useJUnitJupiter("@JUNIT_VERSION@") } } }
+
+tasks.test { systemProperty("corpus.greeting", "hello") } // recall-mutant: the greeting the tests read
+
+// ExpectedDataTest reads this file; without the input Gradle would reuse the test result after a change to it. The file,
+// not its folder: a string of the folder reads as a source layout root and would name every data file of the repository.
+tasks.test { inputs.file("src/test/data/expected.json").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("expectedData") }

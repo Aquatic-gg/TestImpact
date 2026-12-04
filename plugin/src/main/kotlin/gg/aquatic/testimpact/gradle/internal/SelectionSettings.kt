@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.gradle.internal
 
+import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.incremental.ContentHash
 import gg.aquatic.testimpact.seed.SeedRules
 
@@ -11,6 +12,7 @@ import gg.aquatic.testimpact.seed.SeedRules
  * @property wideChangeMinClasses fewest candidate classes for which [wideChangePercent] applies.
  * @property rules the validated `dynamicPackages` and `alwaysRun` entries.
  * @property incremental whether the run is measured against the last green run of the task instead of the git base.
+ * @property broadRules ids of the full-run rules kept in their broad form, see [BROAD_RULES].
  * @property resultCache whether classes that passed in earlier builds are left out of the run.
  */
 internal class SelectionSettings private constructor(
@@ -20,25 +22,34 @@ internal class SelectionSettings private constructor(
     val rules: SeedRules,
     val incremental: Boolean,
     private val alwaysRunEntries: List<String>,
+    val broadRules: Set<String>,
     val resultCache: Boolean,
 ) {
+    fun isBroad(rule: FullRunRule): Boolean = rule.id in broadRules
+
     /**
      * A digest of what decides which classes a selection holds: the rules and the wide-change limits, not the base
      * ref, not [incremental] and not [resultCache]. Equal settings give an equal digest whatever the order of the entries.
      */
-    fun settingsFingerprint(): String = ContentHash.sha256(
-        listOf(
+    fun settingsFingerprint(): String {
+        val lines = mutableListOf(
             "dynamicPackages=" + rules.dynamicPackages.sorted().joinToString("\u0000"),
             "alwaysRun=" + alwaysRunEntries.joinToString("\u0000"),
             "wideChangePercent=$wideChangePercent",
             "wideChangeMinClasses=$wideChangeMinClasses",
-        ).joinToString("\n"),
-    )
+        )
+        // Only a non-empty value is written, so the digest of a build that never sets it stays what it was.
+        if (broadRules.isNotEmpty()) lines.add("broadRules=" + broadRules.sorted().joinToString("\u0000"))
+        return ContentHash.sha256(lines.joinToString("\n"))
+    }
 
     companion object {
         const val MAX_REF_LENGTH: Int = 255
         const val MAX_MIN_CLASSES: Int = 1_000_000
         private const val SHOWN_LENGTH = 40
+
+        /** The full-run rules whose narrowed form a setting can turn back to the broad one. */
+        val BROAD_RULES: List<FullRunRule> = listOf(FullRunRule.UNKNOWN_FILE_TYPE, FullRunRule.WIDE_CHANGE)
 
         /** @throws IllegalArgumentException naming every invalid setting in one message */
         fun of(
@@ -48,6 +59,7 @@ internal class SelectionSettings private constructor(
             dynamicPackages: Collection<String>,
             alwaysRun: Collection<String>,
             incremental: Boolean = false,
+            broadRules: Collection<String> = emptyList(),
             resultCache: Boolean = false,
         ): SelectionSettings {
             val problems = ArrayList<String>()
@@ -65,9 +77,17 @@ internal class SelectionSettings private constructor(
                 problems.add(e.message ?: "invalid dynamicPackages or alwaysRun")
                 SeedRules.NONE
             }
+            val valid = BROAD_RULES.map { it.id }
+            val unknown = broadRules.filter { it !in valid }.distinct().sorted()
+            if (unknown.isNotEmpty()) {
+                problems.add(
+                    "broadRules has ${unknown.joinToString(", ") { "'${shown(it)}'" }}, expected ${valid.joinToString(", ")}",
+                )
+            }
             require(problems.isEmpty()) { problems.joinToString("; ") }
             return SelectionSettings(
                 ref, wideChangePercent, wideChangeMinClasses, rules, incremental, alwaysRun.toSortedSet().toList(),
+                broadRules.toSortedSet(),
                 resultCache,
             )
         }

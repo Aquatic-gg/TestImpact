@@ -28,6 +28,7 @@ public class TestImpactPlugin @Inject constructor(
         extension.autoForks.convention(false)
         extension.wideChangePercent.convention(60)
         extension.wideChangeMinClasses.convention(12)
+        extension.broadRules.convention(emptySet())
         extension.quickFailFast.convention(true)
         val sharedServices = target.gradle.sharedServices
         val classGraph = sharedServices.registerIfAbsent(ServiceNames.classGraph, ClassGraphService::class.java) { spec ->

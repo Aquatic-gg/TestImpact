@@ -7,6 +7,7 @@ internal object ReportText {
     const val MAX_LISTED_RED = 50
     const val MAX_LISTED_UNREADABLE = 20
     const val MAX_LISTED_REUSED = 20
+    const val MAX_LISTED_MISSED = 20
     const val MAX_LISTED_ORDER = 50
 
     fun render(report: ImpactReport): String {
@@ -47,6 +48,7 @@ internal object ReportText {
                 lines.add("  ${resultCacheLine(cache)}")
                 cache.reused.take(MAX_LISTED_REUSED).forEach { lines.add("    ${reusedLine(it)}") }
                 if (cache.reused.size > MAX_LISTED_REUSED) lines.add("    and ${cache.reused.size - MAX_LISTED_REUSED} more")
+                missedLines(cache).forEach { lines.add("    $it") }
                 taintingLine(cache)?.let { lines.add("    $it") }
             }
             durationLines(task.durations).forEach { lines.add("  $it") }
@@ -168,6 +170,19 @@ internal object ReportText {
         }
         return oneLine("result cache: ${parts.joinToString(", ")}")
     }
+
+    /**
+     * `runs, <reason> (<n>): <class> (<runs> builds), ... ... and <n> more`, one line per reason, at most
+     * [MAX_LISTED_MISSED] names each.
+     */
+    fun missedLines(cache: ImpactReport.ResultCache): List<String> =
+        cache.missed.groupBy { it.reason }.entries.sortedBy { it.key }.map { (reason, items) ->
+            val names = items.take(MAX_LISTED_MISSED).joinToString(", ") { item ->
+                if (item.runs != null) "${item.className} (${item.runs} builds)" else item.className
+            }
+            val more = items.size - MAX_LISTED_MISSED
+            oneLine("runs, $reason (${items.size}): $names" + if (more > 0) " ... and $more more" else "")
+        }
 
     /**
      * `tainted by: <class> (<group>: <api>) <n>, ...` plus the hint that names `resultCacheTrust`; null when no class

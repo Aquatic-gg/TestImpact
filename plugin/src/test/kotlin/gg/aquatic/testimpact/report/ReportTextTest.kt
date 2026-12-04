@@ -349,6 +349,25 @@ class ReportTextTest {
     }
 
     @Test
+    fun `missed classes are listed per reason with the run count and capped at twenty names`() {
+        val many = (1..23).map { ImpactReport.Missed("a.T%02d".format(it), "no-entry", null) }
+        val cache = ImpactReport.ResultCache(
+            "none", null, emptyList(), emptyMap(), 1, 24,
+            missed = many + ImpactReport.Missed("a.Few", "few-runs", 2) + ImpactReport.Missed("a.Red", "red", null),
+        )
+
+        val lines = ReportText.missedLines(cache)
+
+        assertEquals(3, lines.size)
+        assertEquals("runs, few-runs (1): a.Few (2 builds)", lines[0])
+        assertTrue(lines[1].startsWith("runs, no-entry (23): a.T01, a.T02"), lines[1])
+        assertTrue(lines[1].contains("a.T20") && !lines[1].contains("a.T21"), lines[1])
+        assertTrue(lines[1].endsWith(" ... and 3 more"), lines[1])
+        assertEquals("runs, red (1): a.Red", lines[2])
+        assertTrue(ReportText.missedLines(ImpactReport.ResultCache("none", null, emptyList(), emptyMap(), 0, 0)).isEmpty())
+    }
+
+    @Test
     fun `no taints no tainting line`() {
         assertNull(ReportText.taintingLine(ImpactReport.ResultCache("none", null, emptyList(), emptyMap(), 0, 0)))
     }

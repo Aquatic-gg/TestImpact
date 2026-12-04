@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.fallback
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
+import gg.aquatic.testimpact.change.DataFiles
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.change.UnknownReason
@@ -40,17 +41,20 @@ internal object FallbackRules {
     private val DOCUMENTATION_NAMES = setOf("LICENSE", "NOTICE", "CODEOWNERS", ".gitignore", ".gitattributes")
     private val DOCUMENTATION_DIRECTORIES = setOf("docs", ".github", ".idea")
 
-    fun beforeSelection(detection: ChangeDetection, facts: FallbackFacts): Verdict? =
-        forChanges(detection) ?: forHistory(facts)
+    fun beforeSelection(detection: ChangeDetection, facts: FallbackFacts, reach: TaskReach = TaskReach.NONE): Verdict? =
+        forChanges(detection, reach) ?: forHistory(facts)
 
-    /** The detection failure, then the changed files; null when every changed file is one the selection can map. */
-    fun forChanges(detection: ChangeDetection): Verdict? = when (detection) {
+    /**
+     * The detection failure, then the changed files; null when every changed file is one the selection can map.
+     * Every build script forces the full run; with the default [reach] so does every file of an unknown kind.
+     */
+    fun forChanges(detection: ChangeDetection, reach: TaskReach = TaskReach.NONE): Verdict? = when (detection) {
         is ChangeDetection.Unknown -> Verdict(
             if (detection.reason.failedAnalysis()) FullRunRule.ANALYSIS_ERROR else FullRunRule.NO_BASE,
             "${detection.reason}: ${detection.detail}",
             true,
         )
-        is ChangeDetection.Known -> forFiles(detection.files)
+        is ChangeDetection.Known -> forFiles(detection.files, reach)
     }
 
     /** The task has never had a green full run, or ran it with another Java launcher. */
@@ -81,35 +85,43 @@ internal object FallbackRules {
         -> false
     }
 
-    private fun forFiles(files: List<ChangedFile>): Verdict? {
-        val byRule = files.sortedBy { it.path }.mapNotNull { file -> ruleOf(file)?.let { it to file.path } }
-        val rule = CHANGE_RULES.firstOrNull { wanted -> byRule.any { it.first == wanted } } ?: return null
-        val paths = byRule.filter { it.first == rule }.map { it.second }
-        val more = if (paths.size > 1) " and ${paths.size - 1} more" else ""
-        return Verdict(rule, "${paths.first()}$more", true)
+    /** A rule a changed file fires; [perTask] when it holds for this task only, because a script of the task names the file. */
+    private data class Hit(val rule: FullRunRule, val perTask: Boolean = false)
+
+    private fun forFiles(files: List<ChangedFile>, reach: TaskReach): Verdict? {
+        val byRule = files.sortedBy { it.path }.mapNotNull { file -> ruleOf(file, reach)?.let { it to file.path } }
+        val rule = CHANGE_RULES.firstOrNull { wanted -> byRule.any { it.first.rule == wanted } } ?: return null
+        val fired = byRule.filter { it.first.rule == rule }
+        val more = if (fired.size > 1) " and ${fired.size - 1} more" else ""
+        return Verdict(rule, "${fired.first().second}$more", changeWide = !fired.all { it.first.perTask })
     }
 
-    private fun ruleOf(file: ChangedFile): FullRunRule? = rulesOf(file).minByOrNull { CHANGE_RULES.indexOf(it) }
+    private fun ruleOf(file: ChangedFile, reach: TaskReach): Hit? {
+        val hits = hitsOf(file, reach)
+        val rule = hits.minOfOrNull { CHANGE_RULES.indexOf(it.rule) }?.let(CHANGE_RULES::get) ?: return null
+        return Hit(rule, hits.filter { it.rule == rule }.all { it.perTask })
+    }
 
-    private fun rulesOf(file: ChangedFile): List<FullRunRule> {
+    private fun hitsOf(file: ChangedFile, reach: TaskReach): List<Hit> {
         val sides = listOfNotNull(file.before, file.after)
-        val rules = sides.mapNotNull(::ruleOf).toMutableList()
-        if (sides.any { it.kind == FileKind.SOURCE } && unmapped(file)) rules.add(FullRunRule.NO_INDEX)
+        val hits = sides.mapNotNull { ruleOf(it, reach) }.toMutableList()
+        if (sides.any { it.kind == FileKind.SOURCE } && unmapped(file)) hits.add(Hit(FullRunRule.NO_INDEX))
         if (sides.any { it.kind == FileKind.RESOURCE } && sides.any { it.kind != FileKind.RESOURCE }) {
-            rules.add(FullRunRule.RESOURCE_CHANGE)
+            hits.add(Hit(FullRunRule.RESOURCE_CHANGE))
         }
-        return rules
+        return hits
     }
 
     /**
      * Every rule the changed files trigger, not only the one that wins by precedence, plus [FullRunRule.UNKNOWN_FILE_TYPE]
      * for a file outside every source tree that may be test data (anything but documentation and repository metadata):
      * the selection ignores such a file, but a recorded green result cannot vouch for it. Empty when nothing fired.
+     * Judged without a task's reach: a data file no script of the task names still fires, a result cannot vouch for it.
      */
     fun firedBy(detection: ChangeDetection): Set<FullRunRule> = when (detection) {
         is ChangeDetection.Unknown -> setOfNotNull(forChanges(detection)?.rule)
         is ChangeDetection.Known -> detection.files.flatMapTo(LinkedHashSet()) { file ->
-            val rules = rulesOf(file)
+            val rules = hitsOf(file, TaskReach.NONE).map { it.rule }
             if (rules.isEmpty() && listOfNotNull(file.before, file.after).any { it.kind == FileKind.OTHER && mayBeData(it.path) }) {
                 listOf(FullRunRule.UNKNOWN_FILE_TYPE)
             } else {
@@ -125,27 +137,23 @@ internal object FallbackRules {
             name.substringAfterLast('.', "") !in DOCUMENTATION_EXTENSIONS
     }
 
-    private fun ruleOf(side: FileSnapshot): FullRunRule? {
+    private fun ruleOf(side: FileSnapshot, reach: TaskReach): Hit? {
         val path = side.path
         val name = path.substringAfterLast('/')
         return when {
             name.endsWith(".versions.toml") || name.endsWith(".lockfile") || name == "verification-metadata.xml" ->
-                FullRunRule.DEPENDENCY_CHANGE
+                Hit(FullRunRule.DEPENDENCY_CHANGE)
             name in TOOLCHAIN_NAMES || TOOLCHAIN_PATHS.any { path == it || path.endsWith("/$it") } ->
-                FullRunRule.TOOLCHAIN_CHANGE
-            side.kind == FileKind.BUILD_LOGIC -> FullRunRule.BUILD_LOGIC
-            side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> FullRunRule.RESOURCE_CHANGE
-            side.kind == FileKind.OTHER && (name.substringAfterLast('.', "") in SOURCE_EXTENSIONS || inSourceTree(path)) ->
-                FullRunRule.UNKNOWN_FILE_TYPE
+                Hit(FullRunRule.TOOLCHAIN_CHANGE)
+            side.kind == FileKind.BUILD_LOGIC -> Hit(FullRunRule.BUILD_LOGIC)
+            side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> Hit(FullRunRule.RESOURCE_CHANGE)
+            side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(side) ->
+                if (reach.dataNamed(path)) Hit(FullRunRule.UNKNOWN_FILE_TYPE, perTask = true) else null
+            side.kind == FileKind.OTHER &&
+                (name.substringAfterLast('.', "") in SOURCE_EXTENSIONS || DataFiles.inSourceTree(path)) ->
+                Hit(FullRunRule.UNKNOWN_FILE_TYPE)
             else -> null
         }
-    }
-
-    /** True for a path `.../src/<set>/<something>`. */
-    private fun inSourceTree(path: String): Boolean {
-        val segments = path.split('/')
-        val src = segments.indexOf("src")
-        return src >= 0 && segments.size - src >= 3
     }
 
     /** Whether the classes of a changed source file cannot start a graph walk, judged like the seed mapping does. */

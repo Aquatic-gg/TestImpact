@@ -160,7 +160,7 @@ internal object TestSelector {
                 is SeedResult.Known -> copied = OtherResources.seeds(seeds.others, entries.inputs.resources)
             }
         }
-        val needFacts = seeds.seeds.isNotEmpty() || copied.isNotEmpty()
+        val needFacts = seeds.seeds.isNotEmpty() || copied.isNotEmpty() || seeds.data.isNotEmpty()
         val seedInputs = if (!needFacts) SeedInputs(emptyList(), emptyList()) else when (val scanned = seedScan(roots)) {
             is SeedResult.Unknown -> return unknown(
                 input,
@@ -208,6 +208,7 @@ internal object TestSelector {
         reachable.addAll(copied)
 
         val seedGraph = SeedGraph.of(seedInputs, rules)
+        namedData(seeds.data, seedGraph)?.let { return unknown(input, SelectionUnknownReason.CHANGE_NOT_MAPPED, it) }
         unmappedResource(seeds.seeds + copied, seedInputs, graph, seedGraph)?.let {
             return unknown(input, SelectionUnknownReason.RESOURCE_NOT_MAPPED, it)
         }
@@ -255,6 +256,17 @@ internal object TestSelector {
             }
         }
         return Selection.Known(input.taskPath, selected, candidates.recognisedCount, candidates.names.size, unreadable)
+    }
+
+    /**
+     * The detail of the first changed data file that a string of the task names, null when none is named: such a file
+     * may be read by a test through its path, which the class graph does not follow, so the task runs in full.
+     */
+    private fun namedData(data: List<OtherChange>, graph: SeedGraph): String? {
+        for (change in data) {
+            if (change.paths.any(graph::namesFile)) return "data file ${change.origin} is named by a string of the task"
+        }
+        return null
     }
 
     /**

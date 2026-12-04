@@ -89,6 +89,7 @@ internal object ResultCacheLookup {
         val taints = HashMap<Taint, Int>()
         var blocked = 0
         var misses = 0
+        val missed = ArrayList<ClassMiss>()
         for (name in wanted) {
             val why = available.refusalOf(name)
             val key = if (why == null) available.keyOf(name) else null
@@ -99,12 +100,17 @@ internal object ResultCacheLookup {
                 }
                 store.isRed(name) -> {
                     blocked++
+                    missed.add(ClassMiss(name, MissReason.RED))
                     running[name] = key
                 }
                 else -> {
                     val entry = store.green(key)
                     if (entry == null || entry.runs < MIN_RUNS) {
                         misses++
+                        missed.add(
+                            if (entry == null) ClassMiss(name, MissReason.NO_ENTRY)
+                            else ClassMiss(name, MissReason.FEW_RUNS, entry.runs),
+                        )
                         running[name] = key
                     } else {
                         reused.add(CachedEntry(name, entry.runId, entry.at, entry.runs))
@@ -115,7 +121,7 @@ internal object ResultCacheLookup {
         val tainting = taints.map { Tainting(it.key, it.value) }
             .sortedWith(compareBy({ -it.classes }, { it.taint.source }, { it.taint.reason }))
             .take(ResultCacheOutcome.MAX_TAINTING)
-        val outcome = ResultCacheOutcome(reused.size, null, notCacheable.toMap(), blocked, misses, tainting)
+        val outcome = ResultCacheOutcome(reused.size, null, notCacheable.toMap(), blocked, misses, tainting, missed)
         if (reused.isEmpty()) return Result(decision, outcome, running)
         return Result(without(decision, available, reused), outcome, running)
     }

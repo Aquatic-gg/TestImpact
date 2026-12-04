@@ -159,6 +159,42 @@ class SourceMutatorTest {
     }
 
     @Test
+    fun `a marked script line changes its last quoted value or integer`() {
+        val path = "core/build.gradle.kts"
+        val script = "plugins { }\ntasks.test { systemProperty(\"k\", \"hello\") } // recall-mutant: why\nval limit = 4 // recall-mutant\nval x = \"y\"\n"
+        assertEquals(listOf(2, 3), SourceMutator.enumerate(path, script).map { it.line })
+        assertEquals(setOf(MutantKind.CHANGE_BUILD_SCRIPT), SourceMutator.enumerate(path, script).map { it.kind }.toSet())
+        assertEquals(
+            "tasks.test { systemProperty(\"k\", \"hello#\") } // recall-mutant: why",
+            applied(script, MutantKind.CHANGE_BUILD_SCRIPT, path, 2),
+        )
+        assertEquals("val limit = 5 // recall-mutant", applied(script, MutantKind.CHANGE_BUILD_SCRIPT, path, 3))
+        assertNull(SourceMutator.apply(script, mutant(MutantKind.CHANGE_BUILD_SCRIPT, path, 4)))
+        assertNull(SourceMutator.apply(script, mutant(MutantKind.CHANGE_RESOURCE, path, 2)))
+    }
+
+    @Test
+    fun `a script without the marker is not mutated and a plain gradle file is not a script`() {
+        assertEquals(emptyList(), SourceMutator.enumerate("core/build.gradle.kts", "val x = \"y\"\n"))
+        assertEquals(emptyList(), SourceMutator.enumerate("core/build.gradle", "val x = \"y\" // recall-mutant\n"))
+    }
+
+    @Test
+    fun `a data file beside the sources is its own kind and a resource keeps its kind`() {
+        val path = "core/src/test/data/expected.json"
+        val json = "{\n  \"status\": \"ok\"\n}\n"
+        assertEquals(listOf(MutantKind.CHANGE_DATA_FILE), SourceMutator.enumerate(path, json).map { it.kind })
+        assertEquals("  \"status\": \"ok#\"", applied(json, MutantKind.CHANGE_DATA_FILE, path, 2))
+        assertNull(SourceMutator.apply(json, mutant(MutantKind.CHANGE_RESOURCE, path, 2)))
+
+        val notes = "api/src/main/docs/notes.md"
+        assertEquals(listOf(MutantKind.CHANGE_DATA_FILE), SourceMutator.enumerate(notes, "Notes\n").map { it.kind })
+        assertEquals(listOf(MutantKind.CHANGE_RESOURCE), SourceMutator.enumerate("m/src/main/resources/a.txt", "x\n").map { it.kind })
+        assertEquals(emptyList(), SourceMutator.enumerate("docs/notes.md", "Notes\n"))
+        assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/data/a.properties", "k=v\n"))
+    }
+
+    @Test
     fun `files outside main sources and resources are not mutated`() {
         assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/java/A.java", java))
         assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/resources/a.properties", "k=v\n"))
