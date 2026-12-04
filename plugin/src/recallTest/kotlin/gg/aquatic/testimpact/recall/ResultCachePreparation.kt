@@ -18,11 +18,14 @@ internal class ResultCachePreparation private constructor(
     override val trust: List<String>,
     override val fault: String?,
     private val reusedAtStart: Set<String>,
+    private val narrowings: List<Narrowing>,
 ) : PreparedMode {
     private val originals = LinkedHashMap<String, ByteArray>()
     private val measured = mutableSetOf<KeyInputEdit>()
     private val reached = mutableSetOf<KeyInputEdit>()
     private val faulted = mutableSetOf<KeyInputEdit>()
+    private val narrowingMeasured = mutableSetOf<Narrowing>()
+    private val narrowingReached = mutableSetOf<Narrowing>()
 
     override fun touches(mutant: Mutant): Boolean = false
 
@@ -42,6 +45,10 @@ internal class ResultCachePreparation private constructor(
     }
 
     override fun faults(mutant: Mutant, broken: Set<String>): List<String> {
+        for (narrowing in narrowings.filter { it.target == mutant.path }) {
+            narrowingMeasured += narrowing
+            if (broken.any { it.substringBefore('$') == narrowing.test }) narrowingReached += narrowing
+        }
         val input = edits.entries.firstOrNull { it.value == mutant.path }?.key ?: return emptyList()
         measured += input
         if (broken.isEmpty()) return emptyList()
@@ -57,7 +64,21 @@ internal class ResultCachePreparation private constructor(
         )
     }
 
-    override fun unchecked(): List<String> = KeyInputEdit.entries.filter { it !in reached && it !in faulted }.map { input ->
+    override fun unchecked(): List<String> = uncheckedEdits() + uncheckedNarrowings()
+
+    private fun uncheckedNarrowings(): List<String> = narrowings.mapNotNull { narrowing ->
+        when {
+            narrowing.test !in reusedAtStart ->
+                "harness fault, narrowing ${narrowing.label}: ${narrowing.test} not reused at start, so the narrowing was never checked"
+            narrowing in narrowingReached -> null
+            narrowing in narrowingMeasured ->
+                "harness fault, narrowing ${narrowing.label}: no measured mutant of ${narrowing.target} broke ${narrowing.test}, so the narrowing was never checked"
+            else ->
+                "harness fault, narrowing ${narrowing.label}: no mutant of ${narrowing.target} was measured, so the narrowing was never checked"
+        }
+    }
+
+    private fun uncheckedEdits(): List<String> = KeyInputEdit.entries.filter { it !in reached && it !in faulted }.map { input ->
         val file = edits[input]
         when {
             file == null -> "harness fault, no file qualified for the ${input.label} edit (${requirement(input)}), so it was never checked"
@@ -83,17 +104,18 @@ internal class ResultCachePreparation private constructor(
         /** The builds before the first mutant: the [PRIMES] and the one that records what the primed tree reuses. */
         const val BUILDS = PRIMES + 1
 
-        fun of(environment: ModeEnvironment): ResultCachePreparation {
+        fun of(environment: ModeEnvironment, narrowings: List<Narrowing> = Narrowing.CORPUS): ResultCachePreparation {
             val edits = environment.keyInputs
             val trust = edits.mapNotNull { (input, file) -> input.trust(environment.project.resolve(file)) }
-            val bare = ResultCachePreparation(environment.project, edits, trust, null, emptySet())
+            val applicable = narrowings.filter { it.appliesTo(environment.project) }
+            val bare = ResultCachePreparation(environment.project, edits, trust, null, emptySet(), applicable)
             bare.enter()
             val primed = try {
                 prime(environment.runs, trust)
             } finally {
                 bare.exit()
             }
-            return ResultCachePreparation(environment.project, edits, trust, primed.fault, primed.reused)
+            return ResultCachePreparation(environment.project, edits, trust, primed.fault, primed.reused, applicable)
         }
 
         private fun prime(runs: BuildRuns, trust: List<String>): Primed {

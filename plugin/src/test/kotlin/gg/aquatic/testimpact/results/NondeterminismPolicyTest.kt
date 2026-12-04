@@ -69,6 +69,23 @@ class NondeterminismPolicyTest {
     }
 
     @Test
+    fun `a fixture class refuses for a duration and group trust does not lift it`() {
+        val policy = NondeterminismPolicy(setOf("p.ATest"), listOf("clock", "random"), setOf("p.Helper"))
+
+        assertEquals(duration, policy.refused("p.Helper", duration))
+        assertEquals(clock or random, policy.refused("p.Helper", clock or random))
+        assertFalse(policy.refuses("p.Util", clock or random))
+    }
+
+    @Test
+    fun `a trusted pattern lifts a fixture class`() {
+        val policy = NondeterminismPolicy(emptySet(), listOf("p.Helper"), setOf("p.Helper", "p.Other"))
+
+        assertFalse(policy.refuses("p.Helper", duration or clock))
+        assertTrue(policy.refuses("p.Other", duration))
+    }
+
+    @Test
     fun `a wildcard pattern matches a package`() {
         val policy = NondeterminismPolicy(emptySet(), listOf("p.http.*"))
 

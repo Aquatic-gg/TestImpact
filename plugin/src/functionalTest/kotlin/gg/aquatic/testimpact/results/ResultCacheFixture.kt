@@ -44,14 +44,17 @@ internal object ResultCacheFixture {
         incremental: Boolean = false,
         resultCache: Boolean = true,
         production: String? = null,
+        fixture: String? = null,
     ) {
         val libraryPath = library.toString().replace('\\', '/')
         val settings = buildString {
             if (resultCache) append("testImpact { resultCache.set(true) }\n")
             if (incremental) append("testImpact { incremental.set(true) }\n")
         }
+        val plugins = "id(\"gg.aquatic.testimpact\")" + if (fixture != null) "\n    `java-test-fixtures`" else ""
         ImpactFixture.singleModule(
             root,
+            pluginLine = plugins,
             extra = settings +
                 "tasks.withType<Test>().configureEach {\n" +
                 "    jvmArgs(\"$jvmArg\")\n" +
@@ -74,9 +77,18 @@ internal object ResultCacheFixture {
             )
             ImpactFixture.file(root, "src/test/java/app/StampTest.java", ImpactFixture.test("StampTest", "new Stamp().stamp();"))
         }
+        if (fixture != null) {
+            ImpactFixture.file(
+                root, "src/testFixtures/java/app/Helper.java",
+                "package app;\n\npublic class Helper {\n    public long stamp() { return $fixture; }\n}\n",
+            )
+            ImpactFixture.file(root, "src/test/java/app/HelperTest.java", ImpactFixture.test("HelperTest", "new Helper().stamp();"))
+        }
     }
 
     const val STAMP_TEST = "app.StampTest"
+
+    const val HELPER_TEST = "app.HelperTest"
 
     /** A repository whose root commit no other fixture shares. */
     fun commit(root: Path) {
