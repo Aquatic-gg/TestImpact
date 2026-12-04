@@ -38,10 +38,11 @@ internal object LogicEscape {
     private val PROPERTY = Regex("""\b(?:val|var)\b([^=:(\n{]*)""")
     private val TYPE = Regex("""\b(?:class|object|interface|typealias|trait|enum|record)\b[ \t]+`?(?!(?:class|interface)\b)([A-Za-z_]\w*)""")
     private val TYPE_OR_DEF = Regex("""\b(?:class|object|interface|typealias|trait|enum|record|def)\b[ \t]+`?(?!(?:class|interface)\b)([A-Za-z_]\w*)""")
+    // Runs on the code without its generic groups; a bracket left unpaired there stays matchable as part of the prefix or the type.
     private val TYPED_METHOD = Regex(
         """(?m)^[ \t]*+(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)[ \t]++""" +
-            """|@[\w.]++(?:\([^)\n]*+\))?+[ \t]++|<(?:[^\n(<>]|<[^\n(<>]*+>)*+>[ \t]*+)*""" +
-            """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.]++(?:<(?:[^\n(<>]|<[^\n(<>]*+>)*+>)?+(?:\[\])*+[ \t]++([A-Za-z_]\w*)[ \t]*+\(""",
+            """|@[\w.]++(?:\([^)\n]*+\))?+[ \t]++|[<>]++[ \t]*+)*""" +
+            """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.<>]++(?:\[\])*+[ \t]++([A-Za-z_]\w*)[ \t]*+\(""",
     )
     private val REGISTRATION = Regex("""\b(?:extensions|getExtensions\s*\(\s*\))\s*\.\s*(?:create|add|register)\b(?:\s*<[^\n(]*?>)?""")
     private val NAME_LITERAL = Regex("""["']([A-Za-z_]\w*)["']""")
@@ -173,11 +174,34 @@ internal object LogicEscape {
             last(head.trim().split(WHITESPACE).first())
         }
         for (match in TYPE_OR_DEF.findAll(code)) names += match.groupValues[1]
-        for (match in TYPED_METHOD.findAll(code)) names += match.groupValues[1]
+        for (match in TYPED_METHOD.findAll(withoutGenerics(code))) names += match.groupValues[1]
         val file = path.substringAfterLast('/').substringBefore('.')
         names += file
         names += file + "Kt"
         return names
+    }
+
+    /**
+     * The code as removing every `<[^<>\n(]*>` group until none is left would leave it, innermost first, so generics of
+     * any depth vanish; one pass, a `>` closes the nearest `<` after the last `(` or line break.
+     */
+    private fun withoutGenerics(code: String): String {
+        val result = StringBuilder(code.length)
+        val opens = ArrayList<Int>()
+        for (char in code) {
+            when {
+                char == '<' -> {
+                    opens += result.length
+                    result.append(char)
+                }
+                char == '>' && opens.isNotEmpty() -> result.setLength(opens.removeAt(opens.lastIndex))
+                else -> {
+                    if (char == '(' || char == '\n') opens.clear()
+                    result.append(char)
+                }
+            }
+        }
+        return result.toString()
     }
 
     private class Application(val span: String, val computed: Boolean)

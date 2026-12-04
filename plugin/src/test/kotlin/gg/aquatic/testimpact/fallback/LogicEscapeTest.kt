@@ -204,6 +204,42 @@ class LogicEscapeTest {
     }
 
     @Test
+    fun `typed methods are found under their names at any generic depth`() {
+        fun nested(depth: Int): String = (1..depth).fold("V") { inner, level -> "M$level<K, $inner>" }
+        val bodies = listOf(
+            "    public static <T extends Map<K, List<V>>> void pick(Object p) {\n",
+            "    Map<String, List<Map<A,B>>> pick(Object p) {\n",
+        ) + (3..5).flatMap { depth ->
+            listOf(
+                "    public static <T extends ${nested(depth)}> void pick(Object p) {\n",
+                "    @Deprecated <T extends ${nested(depth)}> final ${nested(depth)} pick(Object p) {\n",
+                "    public ${nested(depth)}[] pick(Object p) {\n",
+            )
+        }
+        for (body in bodies) {
+            val java = "build-logic/src/main/java/gg/Tools.java" to "package gg;\n\npublic class Tools {\n$body        p.getRootProject();\n    }\n}\n"
+            val text = "$clean\npick(this)\n"
+            assertContains(assertNotNull(escapes(text, text, logic(java)), body), "`pick`", message = body)
+        }
+    }
+
+    @Test
+    fun `a line just under the cap goes through the typed method scan in time`() {
+        for (piece in listOf("@A ", "static ", "<a>", "<<a>>", "> ", "<", "<a ")) {
+            val line = piece.repeat((1995 - " pick(".length) / piece.length) + " pick("
+            val helper = "build-logic/src/main/java/gg/Tools.java" to "package gg;\n\n$line\n    p.getRootProject();\n"
+            val text = "$clean\npick(this)\n"
+            val inLogic = logic(helper)
+            assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+                // Called directly, not through LogicScript.of, so a stack overflow fails the test instead of being caught.
+                escapes(text, text, inLogic)
+            }
+        }
+        val statics = "build-logic/src/main/java/gg/Tools.java" to "package gg;\n\n${"static ".repeat(280)} pick(\n    p.getRootProject();\n"
+        assertContains(assertNotNull(escapes("$clean\npick(this)\n", "$clean\npick(this)\n", logic(statics))), "`pick`")
+    }
+
+    @Test
     fun `cross-project tokens match in any case`() {
         for (token in listOf("merge { allProjects() }", "getAllProjects()", "subProjects { }", "RootProject", "project.getRootproject()")) {
             assertNotNull(escapes(clean, "$clean$token\n"), token)
