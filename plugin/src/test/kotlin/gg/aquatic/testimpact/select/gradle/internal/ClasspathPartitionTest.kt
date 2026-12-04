@@ -83,4 +83,35 @@ class ClasspathPartitionTest {
         assertEquals(emptyList(), ClasspathPartition.split(emptyList(), listOf(sneaky), listOf(home)).otherRoots)
         assertEquals(1, ClasspathPartition.split(emptyList(), listOf(jar), emptyList()).otherRoots.size)
     }
+
+    @Test
+    fun `testFixtures outputs and testkit modules are fixture roots`() {
+        val fixturesDir = directory("lib/build/classes/kotlin/testFixtures")
+        val fixturesJar = file("lib/build/libs/lib-test-fixtures.jar")
+        val testkit = directory("testkit/build/classes/kotlin/main")
+        val dashed = file("waves-test-kit/build/libs/waves-test-kit.jar")
+        val suffixed = directory("core-TestKit/build/classes/java/main")
+        val main = directory("lib/build/classes/kotlin/main")
+        val roots = listOf(fixturesDir, fixturesJar, testkit, dashed, suffixed, main)
+
+        val found = ClasspathPartition.fixtureRoots(roots, emptyList())
+
+        assertEquals(listOf(fixturesDir, fixturesJar, testkit, dashed, suffixed).map { it.toAbsolutePath().normalize() }, found.toList())
+    }
+
+    @Test
+    fun `a module that only contains testkit in its name is not a fixture root`() {
+        val other = directory("mytestkitless/build/classes/kotlin/main")
+        assertEquals(emptySet(), ClasspathPartition.fixtureRoots(listOf(other), emptyList()))
+    }
+
+    @Test
+    fun `an external root is never a fixture root`() {
+        val jar = file("repo/lib-test-fixtures.jar")
+        val kit = directory("testkit/build/classes/kotlin/main")
+
+        val found = ClasspathPartition.fixtureRoots(listOf(jar, kit), listOf(jar))
+
+        assertEquals(setOf(kit.toAbsolutePath().normalize()), found)
+    }
 }

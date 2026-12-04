@@ -8,6 +8,16 @@ package gg.aquatic.testimpact.seed.internal
 internal object SeedApis {
     const val DYNAMIC = 1
     const val LOADER = 2
+    const val BY_NAME = 4
+
+    /** Bytes turned into a class: no selection signal (the base reflection list stays), only the result cache reads it. */
+    const val DEFINES = 8
+
+    private const val SERVICE_LOADER = "java.util.ServiceLoader"
+    private const val LOOKUP = "java.lang.invoke.MethodHandles\$Lookup"
+    private const val DEFINE_CLASS = "defineClass"
+    private const val RETURNS_CLASS = ")Ljava/lang/Class;"
+    private val byNameMethods = setOf("forName", "loadClass", "findClass")
 
     private val classReflection = setOf(
         "forName", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
@@ -28,11 +38,33 @@ internal object SeedApis {
     private const val KOTLIN_REFLECT = "kotlin.reflect."
     private const val RESOURCE_BUNDLE = "java.util.ResourceBundle"
 
-    fun classify(owner: String, name: String): Int {
+    /**
+     * [descriptor] is the call's method descriptor. `defineClass` is protected and final, so a loader calls it unqualified
+     * and javac names the loader's own class as owner, whatever that class is called; the name and a returned `Class`
+     * identify it for any owner.
+     */
+    fun classify(owner: String, name: String, descriptor: String = ""): Int {
         var flags = 0
-        if (isDynamic(owner, name)) flags = flags or DYNAMIC
+        if (isDynamic(owner, name)) {
+            flags = flags or DYNAMIC
+            flags = flags or confinement(owner, name)
+        }
         if (isLoader(owner, name)) flags = flags or LOADER
+        if (name == DEFINE_CLASS && (isClassLoading(owner) || owner == LOOKUP || descriptor.endsWith(RETURNS_CLASS))) {
+            flags = flags or DEFINES
+        }
         return flags
+    }
+
+    /**
+     * [BY_NAME] marks a lookup of a class by its name, which a constant name confines to a class the seed graph already
+     * sees. A `ServiceLoader` is never confined: its providers are named in files that are not part of the cache key.
+     * Everything else dynamic is member reflection.
+     */
+    private fun confinement(owner: String, name: String): Int = when {
+        isClassLoading(owner) -> if (name in byNameMethods) BY_NAME else 0
+        owner == LOOKUP -> if (name == "findClass") BY_NAME else 0
+        else -> 0
     }
 
     /**
@@ -51,7 +83,7 @@ internal object SeedApis {
 
     private fun isDynamic(owner: String, name: String): Boolean = when {
         isClassLoading(owner) -> name in classReflection || name in classLoadMethods
-        owner == "java.util.ServiceLoader" || owner == "java.lang.invoke.MethodHandles\$Lookup" -> true
+        owner == SERVICE_LOADER || owner == LOOKUP -> true
         owner == REFLECT_ARRAY -> false
         owner.startsWith(KOTLIN_REFLECT) && name in kotlinCalls -> true
         else -> dynamicPrefixes.any(owner::startsWith)

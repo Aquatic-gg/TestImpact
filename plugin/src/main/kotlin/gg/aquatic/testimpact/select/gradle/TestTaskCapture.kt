@@ -89,14 +89,16 @@ internal class TestTaskCapture private constructor(
         val external = underTest.flatMapTo(HashSet()) { set ->
             set.externalModules.files.map { it.toPath().toAbsolutePath().normalize() }
         }
+        val others = split.otherRoots + compileOnly
         val input = TestTaskInput(
             taskPath,
             split.testRoots,
-            split.otherRoots + compileOnly,
+            others,
             framework.get(),
             engines,
             globals,
             external,
+            ClasspathPartition.fixtureRoots(others, external),
         )
         return Resolved(input, onPath)
     }
