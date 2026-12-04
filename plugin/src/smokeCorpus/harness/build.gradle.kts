@@ -13,8 +13,19 @@ val smokePlugins: Configuration = configurations.create("smokePlugins") {
     isCanBeResolved = true
 }
 
+// -Psmoke.universe=plugins keeps the harness's test framework and class loader out of the universe: the plugin jars and the helper only.
+val universe: String = providers.gradleProperty("smoke.universe").getOrElse("full")
+require(universe == "full" || universe == "plugins") { "smoke.universe must be full or plugins, got '$universe'" }
+
+val smokeHelpers: Configuration = configurations.create("smokeHelpers") {
+    isTransitive = false
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
 dependencies {
     smokePlugins(project(path = if (variant == "dyn") ":dyn" else ":server", configuration = "runtimeElements"))
+    smokeHelpers(project(path = ":testonly", configuration = "runtimeElements"))
 }
 
 testing {
@@ -33,7 +44,8 @@ testing {
 testImpact {
     mode.set("off")
     smoke {
-        classpath.from(smokePlugins, sourceSets["smokeTest"].runtimeClasspath)
+        classpath.from(smokePlugins)
+        classpath.from(if (universe == "plugins") smokeHelpers else sourceSets["smokeTest"].runtimeClasspath)
         // -Psmoke.roots=* makes every universe class a root, the oracle that needs no descriptor to be right.
         providers.gradleProperty("smoke.roots").orNull?.let { roots.add(it) }
     }
