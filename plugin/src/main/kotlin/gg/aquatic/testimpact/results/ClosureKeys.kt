@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.cache.ContentKey
 import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.seed.SeedGraph
+import gg.aquatic.testimpact.seed.SeedKind
 import java.util.Arrays
 
 /**
@@ -109,7 +110,7 @@ internal class ClosureKeys private constructor(
                 val name = names[i]
                 var bits = 0
                 if (policy.refuses(name, seeds.nondeterministicGroups(name))) bits = bits or NONDETERMINISTIC
-                if (seeds.isDynamic(name)) bits = bits or DYNAMIC
+                if (seeds.isCacheDynamic(name)) bits = bits or DYNAMIC
                 if (name !in scanned || name !in contents) bits = bits or NO_CONTENT
                 bits
             }
@@ -159,6 +160,9 @@ internal class ClosureKeys private constructor(
                 }
                 for (member in graph.ownedBy(name)) index[member]?.let { if (it != from) link(from, it, runs = true) }
                 for (edge in seeds.dependents(name)) {
+                    // The package reach of a reflector is for selection; a class that is not cache-dynamic only looks up
+                    // constant names, which the literal edges already link.
+                    if (edge.kind == SeedKind.DYNAMIC) continue
                     val dependent = index[edge.from] ?: continue
                     if (dependent != from && own[dependent] and DYNAMIC == 0) link(dependent, from, runs = true)
                 }

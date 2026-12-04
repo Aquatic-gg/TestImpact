@@ -14,8 +14,30 @@ class SeedApisTest {
     @Test
     fun `every reflective Class method is dynamic`() {
         for (name in classMethods) {
-            assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.Class", name), name)
+            val byName = if (name == "forName") SeedApis.BY_NAME else 0
+            assertEquals(SeedApis.DYNAMIC or byName, SeedApis.classify("java.lang.Class", name), name)
         }
+    }
+
+    @Test
+    fun `defineClass is a signal for the result cache only, selection sees what it saw before`() {
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("java.lang.ClassLoader", "defineClass"))
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("java.security.SecureClassLoader", "defineClass"))
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.PluginClassLoader", "defineClass"))
+        assertEquals(SeedApis.DYNAMIC or SeedApis.DEFINES, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineClass"))
+        val defines = "(Ljava/lang/String;[BII)Ljava/lang/Class;"
+        assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.ChildFirstLoader", "defineClass", defines))
+        assertEquals(0, SeedApis.classify("com.acme.Service", "defineClass", "(I)V"))
+    }
+
+    @Test
+    fun `lookups of a class by name carry the by name bit, member reflection does not`() {
+        val byName = SeedApis.DYNAMIC or SeedApis.BY_NAME
+        assertEquals(byName, SeedApis.classify("java.lang.Class", "forName"))
+        assertEquals(byName, SeedApis.classify("java.lang.ClassLoader", "findClass"))
+        assertEquals(byName, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findClass"))
+        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual"))
+        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.reflect.Method", "invoke"))
     }
 
     @Test
@@ -26,14 +48,15 @@ class SeedApisTest {
 
     @Test
     fun `loadClass is dynamic only on ClassLoader`() {
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.ClassLoader", "loadClass"))
-        assertEquals(0, SeedApis.classify("java.lang.ClassLoader", "getParent"))
+        assertEquals(SeedApis.DYNAMIC or SeedApis.BY_NAME, SeedApis.classify("java.lang.ClassLoader", "loadClass"))
+        assertEquals(0,SeedApis.classify("java.lang.ClassLoader", "getParent"))
     }
 
     @Test
     fun `service loading and method handle lookups are dynamic for any member`() {
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.util.ServiceLoader", "load"))
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.util.ServiceLoader", "iterator"))
+        for (name in listOf("load", "loadInstalled", "iterator", "findFirst")) {
+            assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.util.ServiceLoader", name), name)
+        }
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual"))
     }
 
@@ -69,8 +92,8 @@ class SeedApisTest {
     @Test
     fun `class loader subclasses are matched by name`() {
         for (owner in listOf("java.net.URLClassLoader", "java.security.SecureClassLoader", "com.acme.PluginClassLoader", "a.B\$InnerClassLoader")) {
-            assertEquals(SeedApis.DYNAMIC, SeedApis.classify(owner, "loadClass"), owner)
-            assertEquals(SeedApis.DYNAMIC, SeedApis.classify(owner, "findClass"), owner)
+            assertEquals(SeedApis.DYNAMIC or SeedApis.BY_NAME, SeedApis.classify(owner, "loadClass"), owner)
+            assertEquals(SeedApis.DYNAMIC or SeedApis.BY_NAME, SeedApis.classify(owner, "findClass"), owner)
             assertEquals(SeedApis.LOADER, SeedApis.classify(owner, "getResource"), owner)
             assertEquals(SeedApis.LOADER, SeedApis.classify(owner, "getResourceAsStream"), owner)
             assertEquals(SeedApis.LOADER, SeedApis.classify(owner, "findResource"), owner)
@@ -79,7 +102,7 @@ class SeedApisTest {
             assertEquals(SeedApis.LOADER, SeedApis.classify(owner, "getSystemResource"), owner)
         }
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.net.URLClassLoader", "newInstance"))
-        assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.Class", "findClass"))
+        assertEquals(SeedApis.DYNAMIC or SeedApis.BY_NAME, SeedApis.classify("java.lang.Class", "findClass"))
         assertEquals(SeedApis.LOADER, SeedApis.classify("java.lang.Class", "findResource"))
     }
 

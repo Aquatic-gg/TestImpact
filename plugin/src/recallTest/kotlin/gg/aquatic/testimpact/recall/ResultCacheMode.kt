@@ -28,7 +28,12 @@ internal object ResultCacheMode : HarnessMode {
     /** More mutants of each class that holds a [KeyInputEdit.DURATION] or [KeyInputEdit.TRUSTED] property. */
     private const val IN_CLASS = 2
 
-    override fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> {
+    /** Body mutants forced into the sample for the file each [Narrowing] looks up by name. */
+    private const val IN_TARGET = 2
+
+    override fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> = sample(planned, environment, Narrowing.CORPUS)
+
+    fun sample(planned: List<Mutant>, environment: ModeEnvironment, narrowings: List<Narrowing>): List<Mutant> {
         val inputs = environment.keyInputs
         val insertions = inputs.mapNotNull { (input, path) -> input.insertionLine(environment.project.resolve(path))?.let { path to it } }.toMap()
         val usable = planned.filterNot { mutant -> insertions[mutant.path]?.let { mutant.line > it } == true }
@@ -38,8 +43,15 @@ internal object ResultCacheMode : HarnessMode {
         val classes = listOf(KeyInputEdit.DURATION, KeyInputEdit.TRUSTED).flatMap { input ->
             inputs[input]?.let { path -> rest.filter { it.path == path }.take(IN_CLASS) }.orEmpty()
         }
-        return head + constants + classes
+        val targets = narrowings.filter { it.appliesTo(environment.project) }.flatMap { narrowing ->
+            val inTarget = usable.filter { it.path == narrowing.target && it.kind != MutantKind.CHANGE_RESOURCE }
+            MutantSampler.sample(inTarget, FORCED_SEED, perKind = 1).take(IN_TARGET)
+        }
+        return (head + constants + classes + targets).distinctBy { it.id }
     }
+
+    /** The seed of the forced draw, fixed so the same corpus always measures the same mutants of a narrowing's target. */
+    private const val FORCED_SEED = 48L
 
     override fun prepare(environment: ModeEnvironment): PreparedMode = ResultCachePreparation.of(environment)
 
