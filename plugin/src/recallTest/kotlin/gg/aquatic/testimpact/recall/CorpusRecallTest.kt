@@ -91,6 +91,15 @@ class CorpusRecallTest {
                 "the data file a test names did not keep the full run with $UNKNOWN_FILE_TYPE:\n$text",
             )
         }
+        val handed = data.filter { it.observation.mutant.path == INPUT_DATA }
+        assertTrue(handed.isNotEmpty(), "the data file only a test input and a system property hand to the test was not mutated:\n$text")
+        for (quota in handed) {
+            assertTrue(quota.isKilled && quota.outcome == Outcome.CAUGHT, "the data file handed to the test escaped:\n$text")
+            assertTrue(
+                quota.observation.fullFallback && UNKNOWN_FILE_TYPE in quota.observation.fallbackRules,
+                "the data file a test input names did not keep the full run with $UNKNOWN_FILE_TYPE:\n$text",
+            )
+        }
 
         val wide = of(MutantKind.CHANGE_CONSTANT).filter { it.observation.mutant.path.startsWith(WIDE_MODULE) }
         assertEquals(1, wide.size, "the one-module wide constant was not planned exactly once:\n$text")
@@ -139,7 +148,10 @@ class CorpusRecallTest {
         /** A data file `core.ExpectedDataTest` reads by its file name and the core build script declares as a test input. */
         const val READ_DATA = "core/src/test/data/expected.json"
 
-        val UNKNOWN_FILE_TYPE = FullRunRule.UNKNOWN_FILE_TYPE.id
+        /** A table that no string of the build or the tests names: the folder reaches the test as an input and a property. */
+        const val INPUT_DATA = "api/src/test/tables/quota.csv"
+
+        val UNKNOWN_FILE_TYPE =FullRunRule.UNKNOWN_FILE_TYPE.id
 
         /** Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. */
         val FULL_BY_RULE = setOf(MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE)

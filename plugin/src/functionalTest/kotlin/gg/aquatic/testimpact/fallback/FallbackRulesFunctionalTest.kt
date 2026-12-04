@@ -3,6 +3,7 @@ package gg.aquatic.testimpact.fallback
 import gg.aquatic.testimpact.gradle.GitFixture
 import gg.aquatic.testimpact.gradle.ImpactFixture
 import groovy.json.JsonSlurper
+import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -178,6 +179,79 @@ class FallbackRulesFunctionalTest {
 
         assertFalse(docs.output.contains("full:"), docs.output)
         assertContains(docs.output, "selected 0 of 2 test classes")
+    }
+
+    private val tablesFiles = mapOf(
+        "gradle.properties" to "tablesDir=src/test/tables\n",
+        "src/test/tables/quota.csv" to "name,limit\nbasic,10\n",
+    )
+
+    private fun changeTable() = ImpactFixture.file(projectDir, "src/test/tables/quota.csv", "name,limit\nbasic,20\n")
+
+    @Test
+    fun `a data file that a test input folder from a property hands to the test runs everything`() {
+        project(
+            extra = "tasks.test { inputs.dir(providers.gradleProperty(\"tablesDir\").map { file(it) }).withPropertyName(\"tables\") }",
+            files = tablesFiles,
+        )
+        changeTable()
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that a system property from a property hands to the test runs everything`() {
+        project(
+            extra = "tasks.test { systemProperty(\"tables.dir\", providers.gradleProperty(\"tablesDir\").get()) }",
+            files = tablesFiles,
+        )
+        changeTable()
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that no input or property hands to the test runs nothing`() {
+        project(extra = "val unusedTables = providers.gradleProperty(\"tablesDir\").get()", files = tablesFiles)
+        changeTable()
+
+        val result = build("test")
+
+        assertFalse(result.output.contains("full:"), result.output)
+        assertContains(result.output, "selected 0 of 2 test classes")
+    }
+
+    @Test
+    fun `an input another task produces counts every data file of the task as named`() {
+        project(
+            extra = """
+                val generated = tasks.register("generateTables") {
+                    val out = layout.buildDirectory.dir("tables")
+                    outputs.dir(out)
+                    doLast { out.get().asFile.mkdirs() }
+                }
+                tasks.test { inputs.dir(generated.map { layout.buildDirectory.dir("tables").get() }).withPropertyName("generated") }
+            """.trimIndent(),
+            files = tablesFiles,
+        )
+        changeTable()
+
+        FallbackFixture.assertFull(projectDir, build("test"), "unknown-file-type", both)
+    }
+
+    @Test
+    fun `a data file that a test input hands to the test runs everything without the configuration cache`() {
+        project(
+            extra = "tasks.test { inputs.dir(providers.gradleProperty(\"tablesDir\").map { file(it) }).withPropertyName(\"tables\") }",
+            files = tablesFiles,
+        )
+        changeTable()
+
+        val result = GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
+            .withArguments("test", "--no-configuration-cache", "--warning-mode=fail", "--no-watch-fs", "--stacktrace")
+            .forwardOutput().build()
+
+        FallbackFixture.assertFull(projectDir, result, "unknown-file-type", both)
     }
 
     @Test

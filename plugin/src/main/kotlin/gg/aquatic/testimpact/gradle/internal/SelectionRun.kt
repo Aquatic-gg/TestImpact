@@ -13,6 +13,7 @@ import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
+import gg.aquatic.testimpact.fallback.InputNaming
 import gg.aquatic.testimpact.fallback.RunRecord
 import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.fallback.TaskReach
@@ -84,6 +85,8 @@ internal class SelectionRun private constructor(
     private val baselineDir: File,
     private val buildTreePath: String,
     private val gradleUserHome: File,
+    /** The input files and system property values of the task, which name a data file the test reads. */
+    private val testInputs: TestInputCapture,
 ) {
 
     val taskPath: String get() = capture.taskPath
@@ -375,8 +378,10 @@ internal class SelectionRun private constructor(
         val rootDir = paths.relativize(settingsDir.toPath())
         // A data file is named by a script above it or of the task's project, by a script one of those applies, or by
         // the build logic, which may run for any project; build logic that cannot be read names everything.
+        val given = testInputs.read()
+        val inputNaming = InputNaming(top, given.inputFiles, given.propertyValues, given.workingDir, given.unreadable != null)
         val dataNamed = { path: String ->
-            anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
+            inputNaming.names(path) || anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
                 val scriptDir = script.substringBeforeLast('/', "")
                 ScriptNaming.names(path, scriptDir, text) ||
                     (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
@@ -437,6 +442,7 @@ internal class SelectionRun private constructor(
                 baselineDirectory(project.gradle.gradleUserHomeDir),
                 project.buildTreePath,
                 project.gradle.gradleUserHomeDir,
+                TestInputCapture.of(project, test),
             )
         }
 

@@ -23,7 +23,6 @@ import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
 import java.io.IOException
 
@@ -150,10 +149,14 @@ internal object TestTaskWiring {
         testTask.configure { test ->
             test.usesService(selectionInputs)
             test.dependsOn(select)
-            test.inputs.file(selection.filter { it.asFile.isFile })
-                .withPropertyName("testImpactSelection")
-                .withPathSensitivity(PathSensitivity.NONE)
-                .optional()
+            // The selection as a property and not as an input file built on the select task's output: such a file makes
+            // test.inputs.files unreadable before the select task ran, which the data file naming of the selection needs.
+            // A file input checked for existence would instead drop the configuration cache entry at the next build,
+            // since the check is recorded at store time. The provider is tied to the select task, so it is read after it.
+            test.inputs.property(
+                "testImpactSelection",
+                selection.map { file -> file.asFile.takeIf { it.isFile }?.readText().orEmpty() },
+            )
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
             val path = test.path
