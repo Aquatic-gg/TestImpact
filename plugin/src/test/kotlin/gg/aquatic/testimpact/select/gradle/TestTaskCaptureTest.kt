@@ -127,14 +127,50 @@ class TestTaskCaptureTest {
     }
 
     @kotlin.test.Test
-    fun `a checkout in another directory keeps the classpath fingerprint`() {
+    fun `a test class added below the test class directory keeps the classpath fingerprint`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val classes = test.testClassesDirs.files.first().toPath()
+        Files.createDirectories(classes.resolve("x"))
+        Files.createFile(classes.resolve("x/FooTest.class"))
+        val before = assertNotNull(capture.fingerprints())
+        Files.createFile(classes.resolve("x/BarTest.class"))
+        Files.createFile(classes.resolve("x/FooTest\$bar\$1.class"))
+        assertTrue(classes.resolve("x/BarTest.class").toFile() in test.inputs.files.files, "the task inputs list the class file")
+        assertEquals(before.classpath, assertNotNull(capture.fingerprints()).classpath)
+    }
+
+    @kotlin.test.Test
+    fun `a file added below a classpath directory declared as input keeps the classpath fingerprint`() {
+        val project = project()
+        val test = testTask(project)
+        val capture = capture(project, test)
+        val extra = Files.createDirectories(dir.resolve("project/extra/classes"))
+        test.classpath += project.files(extra.toFile())
+        test.inputs.files(project.fileTree(extra.toFile()))
+        val before = assertNotNull(capture.fingerprints())
+        Files.createFile(extra.resolve("Generated.class"))
+        assertEquals(before.classpath, assertNotNull(capture.fingerprints()).classpath)
+    }
+
+    @kotlin.test.Test
+    fun `a checkout in another directory with its own gradle home and local maven repository keeps the classpath fingerprint`() {
         fun fingerprint(checkout: String): String {
-            val project = ProjectBuilder.builder().withProjectDir(dir.resolve("$checkout/project").toFile().also { it.mkdirs() }).build()
+            val root = dir.resolve(checkout)
+            val project = ProjectBuilder.builder().withProjectDir(root.resolve("project").toFile().also { it.mkdirs() }).build()
             project.pluginManager.apply("java")
             val test = testTask(project)
-            test.classpath += project.files(project.file("c/build/libs/c.jar"), dir.resolve("gradle-home/caches/lib-1.0.jar").toFile())
-            test.inputs.files(project.file("src/test/data"))
-            return assertNotNull(capture(project, test).fingerprints()).classpath
+            val gradleHome = root.resolve("gradle-home").toFile()
+            val mavenLocal = root.resolve("m2/repository").toFile()
+            test.classpath += project.files(
+                project.file("c/build/libs/c.jar"),
+                File(gradleHome, "caches/modules-2/files-2.1/g/lib/1.0/abc/lib-1.0.jar"),
+                File(mavenLocal, "g/snap/1.0-SNAPSHOT/snap-1.0-SNAPSHOT.jar"),
+            )
+            test.inputs.files(project.file("src/test/data"), File(gradleHome, "caches/data-1.0.jar"))
+            val capture = TestTaskCapture.of(test, project.providers, project.objects, gradleHome, project.provider { mavenLocal })
+            return assertNotNull(capture.fingerprints()).classpath
         }
         assertEquals(fingerprint("one"), fingerprint("two"))
     }

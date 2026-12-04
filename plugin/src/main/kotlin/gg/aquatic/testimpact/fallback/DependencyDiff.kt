@@ -220,10 +220,12 @@ internal object DependencyDiff {
     }
 
     /**
-     * A `project(path)` that is not an operand of a dependency declaration reads or configures another project. The
-     * argument-less `project()` of a test suite dependency names the project itself.
+     * A `project(path)` or Groovy's `project 'path'` that is not an operand of a dependency declaration reads or
+     * configures another project (`def other = project ':x'`). The argument-less `project()` of a test suite dependency
+     * names the project itself. The quote form must not follow a word, `.`, `:`, `/`, `-` or a quote, so a coordinate
+     * ending in `project` (`'g:project'`) is not a call.
      */
-    private val PROJECT_CALL = Regex("\\bproject\\s*\\((?!\\s*\\))")
+    private val PROJECT_CALL = Regex("\\bproject\\s*\\((?!\\s*\\))|(?<![\\w.:/'\"-])project\\s*['\"]")
 
     /**
      * A line that opens with `project(path)` (or Groovy's `project 'path'`) reads as a declaration whose configuration

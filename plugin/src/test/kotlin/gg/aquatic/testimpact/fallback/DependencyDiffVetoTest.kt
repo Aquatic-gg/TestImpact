@@ -73,6 +73,17 @@ class DependencyDiffVetoTest {
     }
 
     @Test
+    fun `groovy's project call with a quoted path inside a line is a veto`() {
+        assertNotNull(DependencyDiff.veto("def other = project ':x'\nother.tasks.named('test') { maxHeapSize = '1g' }\n"))
+        assertNotNull(DependencyDiff.veto("def other = project\":x\"\n"))
+    }
+
+    @Test
+    fun `a coordinate that ends in project is not a project call`() {
+        assertNull(DependencyDiff.veto("dependencies {\n    implementation 'gg.aquatic:project'\n    api(\"gg.aquatic:my-project:1\")\n}\n"))
+    }
+
+    @Test
     fun `a declaration split over lines has its project operand on a line of its own and is a veto`() {
         val split = "dependencies {\n    implementation(\n        project(\":x\")\n    )\n}\n"
         assertNotNull(DependencyDiff.veto(split))

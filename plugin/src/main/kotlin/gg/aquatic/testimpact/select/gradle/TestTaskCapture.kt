@@ -85,7 +85,10 @@ internal class TestTaskCapture private constructor(
         unreadable(e)
     }
 
-    /** @property classpath digest of the components, the classpath entries in order and the declared input files. */
+    /**
+     * @property classpath digest of the components, the classpath entries in order and the declared input files outside
+     * the class directories.
+     */
     internal class Fingerprints(val classpath: String, val config: String)
 
     private class Read(
@@ -102,8 +105,12 @@ internal class TestTaskCapture private constructor(
 
     /**
      * The classpath digest covers the components of the task's own source sets, every entry of the classpath in its
-     * order (the first entry that holds a class wins) and every declared input file. Nothing is left out by where it
-     * lies: a classpath or input that carries another project's configuration
+     * order (the first entry that holds a class wins) and every declared input file except those below a test class
+     * directory or a classpath directory entry. The inputs of a Test task list every test class file; the directory is
+     * an entry already and the files below it change with the diff, so a test class added since the last full run
+     * keeps the digest. A classpath entry that is not a regular file counts as a directory: a directory not built yet
+     * has no files to leave out. Nothing else is left out by where it lies: a classpath or input that carries another
+     * project's configuration
      * (`classpath += project(":b").configurations["runtimeClasspath"]`) lists the jars of the projects and modules that
      * configuration resolves, so a project dependency added to `:b` adds an entry inside the repository and a version
      * bump changes an entry outside it. A path is named relative to the repository, the Gradle user home or the local
@@ -129,8 +136,12 @@ internal class TestTaskCapture private constructor(
             }
             return "-:$path"
         }
+        val classDirs = (testClassesDirs.files + classpathFiles.filterNot(File::isFile))
+            .map { it.toPath().toAbsolutePath().normalize() }
         val entries = classpathFiles.map(::name)
-        val inputs = inputFiles.mapTo(TreeSet(), ::name)
+        val inputs = inputFiles
+            .filter { file -> file.toPath().toAbsolutePath().normalize().let { path -> classDirs.none(path::startsWith) } }
+            .mapTo(TreeSet(), ::name)
         val digest = ContentHash.sha256(
             components.joinToString("\n") + "\n--\n" + entries.joinToString("\n") + "\n--\n" + inputs.joinToString("\n"),
         )
@@ -190,7 +201,13 @@ internal class TestTaskCapture private constructor(
         private const val ENGINE_SERVICE = "org.junit.platform.engine.TestEngine"
         private const val MAX_CLOSURE = 50_000
 
-        fun of(test: Test, providers: ProviderFactory, objects: ObjectFactory, gradleUserHome: File): TestTaskCapture {
+        fun of(
+            test: Test,
+            providers: ProviderFactory,
+            objects: ObjectFactory,
+            gradleUserHome: File,
+            mavenLocal: Provider<File> = mavenLocalOf(providers),
+        ): TestTaskCapture {
             val framework = providers.provider { test.options }.map { options ->
                 when (options) {
                     is JUnitPlatformOptions -> TestFrameworkKind.JUNIT_PLATFORM
@@ -199,8 +216,6 @@ internal class TestTaskCapture private constructor(
                     else -> TestFrameworkKind.OTHER
                 }
             }
-            val mavenLocal = providers.systemProperty("maven.repo.local").map { File(it) }
-                .orElse(providers.systemProperty("user.home").map { File(it, ".m2/repository") })
             val excluded = mavenLocal.map { listOf(gradleUserHome, it) }.orElse(listOf(gradleUserHome))
             val testClassesDirs = objects.fileCollection().from(Callable { test.testClassesDirs })
             val classpath = objects.fileCollection().from(Callable { test.classpath })
@@ -213,6 +228,11 @@ internal class TestTaskCapture private constructor(
             val config = providers.provider { TestConfigFingerprint.of(test) }
             return TestTaskCapture(test.path, testClassesDirs, classpath, framework, excluded, views, closure, inputRoots, config, test.project.rootDir)
         }
+
+        /** The local Maven repository: `maven.repo.local`, else `.m2/repository` in the user home. */
+        private fun mavenLocalOf(providers: ProviderFactory): Provider<File> =
+            providers.systemProperty("maven.repo.local").map { File(it) }
+                .orElse(providers.systemProperty("user.home").map { File(it, ".m2/repository") })
 
         /** Isolated projects forbid reading the task dependencies of a project; where that cannot be told, assume it. */
         private fun isolatedProjects(objects: ObjectFactory): Boolean = try {
