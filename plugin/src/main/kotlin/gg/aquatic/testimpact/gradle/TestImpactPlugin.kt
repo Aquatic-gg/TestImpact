@@ -43,7 +43,7 @@ public class TestImpactPlugin @Inject constructor(
         val selectionInputs = sharedServices.registerIfAbsent(ServiceNames.selectionInputs, SelectionInputsService::class.java) {}
         val cachedRun = sharedServices.registerIfAbsent(ServiceNames.cachedRun, CachedRunRecorder::class.java) {}
         buildEvents.onTaskCompletion(cachedRun)
-        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun) }
-        ReportTasks.register(target, extension, classGraph, selectionInputs)
+        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun, buildFeatures) }
+        ReportTasks.register(target, extension, classGraph, selectionInputs, buildFeatures)
     }
 }

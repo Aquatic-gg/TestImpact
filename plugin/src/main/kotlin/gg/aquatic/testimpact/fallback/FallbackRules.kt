@@ -145,7 +145,11 @@ internal object FallbackRules {
                 Hit(FullRunRule.DEPENDENCY_CHANGE)
             name in TOOLCHAIN_NAMES || TOOLCHAIN_PATHS.any { path == it || path.endsWith("/$it") } ->
                 Hit(FullRunRule.TOOLCHAIN_CHANGE)
-            side.kind == FileKind.BUILD_LOGIC -> Hit(FullRunRule.BUILD_LOGIC)
+            side.kind == FileKind.BUILD_LOGIC -> when (reach.buildLogic(side)) {
+                LogicVerdict.NotApplied -> null
+                LogicVerdict.Applied -> Hit(FullRunRule.BUILD_LOGIC, perTask = true)
+                is LogicVerdict.Unresolved -> Hit(FullRunRule.BUILD_LOGIC)
+            }
             side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> Hit(FullRunRule.RESOURCE_CHANGE)
             side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(side) ->
                 if (reach.dataNamed(path)) Hit(FullRunRule.UNKNOWN_FILE_TYPE, perTask = true) else null
