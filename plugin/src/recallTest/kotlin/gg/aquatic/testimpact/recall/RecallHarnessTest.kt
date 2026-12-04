@@ -623,6 +623,38 @@ class RecallHarnessTest {
         assertTrue(faults.none { "clocked constant" in it }, "$faults")
     }
 
+    private val narrowing = Narrowing("constant lookup", "GTest", "m/src/test/kotlin/m/GTest.kt", gateRelative)
+
+    /** The result cache mode as the corpus runs it, with [narrowing] as the only narrowing to vouch for. */
+    private val narrowedMode = object : HarnessMode by ResultCacheMode {
+        override fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> =
+            ResultCacheMode.sample(planned, environment, listOf(narrowing))
+
+        override fun prepare(environment: ModeEnvironment): PreparedMode = ResultCachePreparation.of(environment, listOf(narrowing))
+    }
+
+    private fun narrowedHarness(runs: BuildRuns): RecallHarness {
+        cacheHarness(runs)
+        return RecallHarness(temp, runs, seed = 4, modes = listOf(GitDiffMode, narrowedMode))
+    }
+
+    @Test
+    fun `a narrowed test the primed tree never reused is a fault that names the narrowing`() {
+        val run = narrowedHarness(CachedRuns(reusable = allTests - "ATest" - "GTest")).run()
+        val faults = run.perMode.getValue("result-cache").faults
+        assertTrue("harness fault, narrowing constant lookup: GTest not reused at start, so the narrowing was never checked" in faults, "$faults")
+        assertTrue(RecallGate.failures(run).any { it.startsWith("result-cache: ") && "narrowing constant lookup" in it })
+    }
+
+    @Test
+    fun `a narrowed test the primed tree reused is measured with forced mutants of its target`() {
+        val run = narrowedHarness(CachedRuns()).run()
+        val mode = run.perMode.getValue("result-cache")
+        assertEquals(emptyList(), mode.faults)
+        assertTrue(mode.score.results.any { it.observation.mutant.path == gateRelative })
+        assertSourcesRestored()
+    }
+
     @Test
     fun `an edited file whose measured mutants broke nothing is a fault of its own`() {
         val run = cacheHarness(CachedRuns(unbroken = setOf("CTest"))).run()
