@@ -16,10 +16,11 @@ internal class SelectionNotEmpty(
     private val selection: Provider<RegularFile>,
     private val inputs: Provider<SelectionInputsService>,
     private val baseline: Set<String>,
+    private val taskKey: String,
 ) : Spec<Task> {
     override fun isSatisfiedBy(element: Task): Boolean = try {
         val test = element as? Test
-        if (test != null && !SelectionGate.applies(test, inputs.get(), baseline)) true
+        if (test != null && !SelectionGate.applies(test, taskKey, inputs.get(), baseline)) true
         else SelectionFile.read(selection.get().asFile.toPath())?.isNotEmpty() ?: true
     } catch (e: Exception) {
         Logging.getLogger(SelectionNotEmpty::class.java)

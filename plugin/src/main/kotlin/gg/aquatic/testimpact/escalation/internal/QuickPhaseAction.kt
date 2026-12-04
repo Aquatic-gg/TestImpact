@@ -30,11 +30,11 @@ internal class QuickPhaseAction(
     /** After a quick-only build: a green quick phase is no verdict, so the build says the full run is still owed. */
     internal class Done(
         private val service: Provider<EscalationService>,
-        private val testPath: String,
+        private val taskKey: String,
     ) : Action<Task> {
         override fun execute(task: Task) {
             if ((task as? Test)?.ignoreFailures != false) return
-            val outcome = service.get().quickOutcome(testPath) ?: return
+            val outcome = service.get().quickOutcome(taskKey) ?: return
             if (!outcome.red) task.logger.lifecycle("TestImpact ${task.path}: the quick phase is green, the full run is still required")
         }
     }

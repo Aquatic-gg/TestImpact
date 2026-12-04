@@ -51,7 +51,7 @@ class RecordSnapshotTest {
 
     private fun action(): RecordSnapshot {
         val selection = project.provider { project.layout.projectDirectory.file(selectionPath.toString()) }
-        val check = object : FullRunCheck(selection, inputs, emptySet()) {
+        val check = object : FullRunCheck(selection, inputs, emptySet(), ":app:test") {
             override fun isFull(test: Test): Boolean = full
         }
         return RecordSnapshot(
@@ -104,16 +104,24 @@ class RecordSnapshotTest {
     @kotlin.test.Test
     fun `a run that reused classes from the result cache writes nothing`() {
         arrange()
-        inputs.get().offerResults(":test", ResultOffer("", mapOf("a.ATest" to "a".repeat(64)), 1))
+        inputs.get().offerResults(":app:test", ResultOffer("", mapOf("a.ATest" to "a".repeat(64)), 1))
 
         assertEquals("classes were reused from the result cache", promote())
         assertNull(SnapshotFile.read(snapshotPath))
     }
 
     @kotlin.test.Test
+    fun `an offer of the same task path in another build does not hold the snapshot back`() {
+        arrange()
+        inputs.get().offerResults(":test", ResultOffer("", mapOf("a.ATest" to "a".repeat(64)), 1))
+
+        assertNull(promote())
+    }
+
+    @kotlin.test.Test
     fun `an offer that reused nothing does not hold the snapshot back`() {
         arrange()
-        inputs.get().offerResults(":test", ResultOffer("", emptyMap(), 0))
+        inputs.get().offerResults(":app:test", ResultOffer("", emptyMap(), 0))
 
         assertNull(promote())
     }

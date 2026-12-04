@@ -88,6 +88,9 @@ internal class SelectionRun private constructor(
 
     val taskPath: String get() = capture.taskPath
 
+    /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
+    val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
+
     /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
     private class ScriptText(val content: String?, val exists: Boolean)
 

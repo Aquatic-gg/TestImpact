@@ -18,14 +18,15 @@ internal class AttachResultWatch(
     private val gradleUserHome: File,
     private val projectDir: File,
     private val baseline: Set<String>,
+    private val taskKey: String,
 ) : Action<Task> {
     override fun execute(task: Task) {
         val test = task as? Test ?: return
         val service = inputs.get()
         val store = service.resultStore(gradleUserHome.toPath(), projectDir.toPath()) ?: return
-        val applies = SelectionGate.verdict(test, service, baseline) == SelectionGate.Verdict.APPLIES
-        val listener = ClassOutcomeListener(store, test.path, applies, service.resultOffer(test.path))
-        service.watchResults(test.path, listener)
+        val applies = SelectionGate.verdict(test, taskKey, service, baseline) == SelectionGate.Verdict.APPLIES
+        val listener = ClassOutcomeListener(store, test.path, applies, service.resultOffer(taskKey))
+        service.watchResults(taskKey, listener)
         test.addTestListener(listener)
     }
 }

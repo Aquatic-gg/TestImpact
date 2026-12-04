@@ -28,6 +28,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The quick phase stops at the first failing test, and the red classes that did not run stay red; a full run stopped by `failFast` likewise keeps the red classes it did not finish. The state file gets the optional key `quick-not-run`, `report.json` the key `redMemory.quickNotRun` (schema version unchanged), and the message names how many classes did not run. `quickFailFast = false` in the `testImpact` block restores the old behaviour. See [Modes and red runs](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#red-runs).
 - The recall harness measures the `incremental` narrowing in five snapshot states (fresh, stale, absent, another worktree, another base), the `result-cache` mode (a primed cache with key-input mutants for a clocked constant definer, a duration-only class and a class trusted through `resultCacheTrust`) and the `baseline` mode (a new worktree that starts from the green master baseline) next to the git-diff selection, fails on any escape or on a state it did not reach, and reports counts and recall per mode. See [Recall and validation](https://github.com/Aquatic-gg/TestImpact/wiki/Recall-and-validation).
 
+### Fixed
+
+- In a composite build the selection gate, the result-cache hand-off, the quick-phase outcome and the once-per-task warnings are keyed by the task's path in the build tree (`:incl:test`), not by its path inside its own build. A `Test` task of an included build with the same path as another build's task no longer takes that build's selection, for example when `-x :incl:testImpactSelectTest` left its own selection out. Stored files, report output and the build-cache key are unchanged.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
