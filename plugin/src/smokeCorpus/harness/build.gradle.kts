@@ -34,6 +34,8 @@ testImpact {
     mode.set("off")
     smoke {
         classpath.from(smokePlugins, sourceSets["smokeTest"].runtimeClasspath)
+        // -Psmoke.roots=* makes every universe class a root, the oracle that needs no descriptor to be right.
+        providers.gradleProperty("smoke.roots").orNull?.let { roots.add(it) }
     }
 }
 

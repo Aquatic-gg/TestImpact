@@ -5,6 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.jvm")
 }
 
+description = "smoke server" // recall-mutant
+
 // What the plugin jar carries inside: the project library and the included build. constlib is compileOnly, so its
 // constants are inlined and its class is not in the jar.
 val bundle: Configuration = configurations.create("bundle") {
