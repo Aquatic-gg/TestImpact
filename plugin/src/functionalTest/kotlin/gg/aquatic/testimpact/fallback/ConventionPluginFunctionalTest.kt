@@ -92,6 +92,26 @@ class ConventionPluginFunctionalTest {
     }
 
     @Test
+    fun `an applier's build output declared as a test input keeps that task full`() {
+        writeFixture {
+            ImpactFixture.file(
+                projectDir, "b/build.gradle.kts",
+                module("", "tasks.test { inputs.files(project(\":a\").layout.buildDirectory.file(\"extra.txt\")) }"),
+            )
+        }
+        change(script, "'on'", "'enabled'")
+
+        val plain = report()
+        val first = report("--configuration-cache")
+        val second = report("--configuration-cache")
+
+        for (tasks in listOf(plain, first, second)) {
+            assertEquals("full", tasks.getValue(":b:test")["result"], tasks.getValue(":b:test")["rule"].toString())
+        }
+        assertEquals(first.mapValues { it.value["result"] }, second.mapValues { it.value["result"] })
+    }
+
+    @Test
     fun `the broad build-logic rule restores the full run`() {
         writeFixture(extra = "testImpact { broadRules.add(\"build-logic\") }")
         change(script, "'on'", "'enabled'")

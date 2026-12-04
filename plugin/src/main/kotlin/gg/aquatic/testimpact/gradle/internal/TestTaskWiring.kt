@@ -27,6 +27,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
 import java.io.IOException
+import java.util.concurrent.Callable
 
 /**
  * Connects every Test task of a project to its selection task. Runs once after the project is evaluated: that is when
@@ -153,10 +154,12 @@ internal object TestTaskWiring {
         testTask.configure { test ->
             test.usesService(selectionInputs)
             test.dependsOn(select)
-            test.inputs.file(selection.filter { it.asFile.isFile })
+            // A plain path, not a provider of the selection task's output: reading the declared inputs of this task from the
+            // selection task itself, or from the report, would otherwise ask for an output that is not complete.
+            val selectionPath = project.layout.buildDirectory.file("testimpact/selection/$name.sel")
+            test.inputs.files(Callable { selectionPath.get().asFile })
                 .withPropertyName("testImpactSelection")
                 .withPathSensitivity(PathSensitivity.NONE)
-                .optional()
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
             val path = test.path

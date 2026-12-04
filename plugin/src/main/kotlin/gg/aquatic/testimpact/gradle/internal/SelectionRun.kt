@@ -96,8 +96,9 @@ internal class SelectionRun private constructor(
     /** The plugins each project of the build applied, see [AppliedPlugins]; absent when the model cannot be trusted. */
     private val applied: Provider<Map<String, Pair<String, List<String>>>>,
     /**
-     * The class path and test classes of the Test task, resolved at execution: a classpath listed by a value source must
-     * not be read earlier, and the declared inputs as a whole include the file this very selection writes.
+     * The class path, the test classes and the declared input files of the Test task, resolved at execution: a classpath
+     * listed by a value source must not be read earlier. The selection file the Test task declares is a plain path, so
+     * the selection task and the report can read the declared inputs before it is written.
      */
     private val testInputFiles: FileCollection,
     /** The values of the system properties of the Test task; absent when they could not be read. */
@@ -523,7 +524,7 @@ internal class SelectionRun private constructor(
                 project.gradle.gradleUserHomeDir,
                 project.path,
                 project.providers.provider { AppliedPlugins.snapshot(project.gradle, features) },
-                objects.fileCollection().from(test.classpath, test.testClassesDirs),
+                objects.fileCollection().from(test.classpath, test.testClassesDirs, test.inputs.files),
                 project.providers.provider { systemPropertyValues(test) },
             )
         }
