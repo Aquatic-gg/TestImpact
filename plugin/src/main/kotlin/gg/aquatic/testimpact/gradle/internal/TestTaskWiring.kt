@@ -25,6 +25,7 @@ import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
 import java.io.IOException
+import java.util.UUID
 
 /**
  * Connects every Test task of a project to its selection task. Runs once after the project is evaluated: that is when
@@ -135,7 +136,7 @@ internal object TestTaskWiring {
                 task.resultCacheTrust.set(trust)
                 val providers = project.providers
                 val projectDir = project.projectDir.toPath()
-                task.jvmArgs.set(providers.provider { testTask.get().allJvmArgs })
+                task.jvmArgs.set(providers.provider { jvmArguments(testTask.get()) })
                 task.environment.set(providers.provider { addedEnvironment(testTask.get()) })
                 task.workingDir.set(
                     providers.provider { KeyInputs.relativeWorkingDir(projectDir, testTask.get().workingDir.toPath()) },
@@ -335,7 +336,7 @@ internal object TestTaskWiring {
         // report task; a transform that captured the task could not be stored.
         return providers.provider {
             ResultCacheRequest(
-                test.allJvmArgs.toList(),
+                jvmArguments(test),
                 addedEnvironment(test),
                 KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
                 trust,
@@ -351,6 +352,17 @@ internal object TestTaskWiring {
      */
     private fun addedEnvironment(test: Test): Map<String, String> =
         KeyInputs.addedEnvironment(test.environment.mapValues { it.value.toString() }, ProcessBuilder().environment())
+
+    /**
+     * The JVM arguments of [test] for a result-cache key. An argument provider that throws (or depends on the execution)
+     * must not fail the build while the key is resolved, so its arguments become a value that no stored result carries.
+     */
+    internal fun jvmArguments(test: Test): List<String> = try {
+        test.allJvmArgs.toList()
+    } catch (e: Exception) {
+        test.logger.info("testImpact: the JVM arguments of '{}' cannot be read, no stored result matches ({})", test.path, e.javaClass.name)
+        listOf("-Dtestimpact.unreadableArguments=" + UUID.randomUUID())
+    }
 
     /** The file the durations of the Test task [name] are recorded in. */
     internal fun durationsFile(project: Project, name: String): Provider<RegularFile> =

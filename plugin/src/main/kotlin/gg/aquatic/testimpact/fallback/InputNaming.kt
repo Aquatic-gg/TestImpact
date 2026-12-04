@@ -90,10 +90,11 @@ internal class InputNaming(
         text.endsWith(".class", ignoreCase = true) || text.endsWith(".jar", ignoreCase = true)
 
     /**
-     * The path of [text]. A glob that the platform rejects as a path (`*` on Windows) names the directory before its
-     * first wildcard, so the other values stay and the files the glob matches are still named.
+     * The path of [text]. A glob names the directory before its first wildcard on every platform, so the files it
+     * matches are named and the other values stay.
      */
-    private fun parse(text: String): Path? = plain(text) ?: globDirectory(text)?.let(::plain)
+    private fun parse(text: String): Path? =
+        if (text.indexOfAny(GLOB_CHARACTERS) < 0) plain(text) else globDirectory(text)?.let(::plain)
 
     private fun globDirectory(text: String): String? {
         val wildcard = text.indexOfAny(GLOB_CHARACTERS)
@@ -123,7 +124,7 @@ internal class InputNaming(
 
     private companion object {
         const val FILE_SCHEME = "file:"
-        val GLOB_CHARACTERS = charArrayOf('*', '?', '<', '>', '|', '"')
+        val GLOB_CHARACTERS = charArrayOf('*', '?', '[', '{', '<', '>', '|', '"')
         val SEPARATORS = charArrayOf('/', '\\')
     }
 }

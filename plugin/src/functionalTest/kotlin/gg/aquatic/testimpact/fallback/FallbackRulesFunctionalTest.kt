@@ -239,6 +239,23 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
+    fun `a file added to a test input folder that was empty when the configuration cache entry was stored is named`() {
+        project(
+            extra = "tasks.test { inputs.dir(providers.gradleProperty(\"tablesDir\").map { file(it) }).withPropertyName(\"tables\") }",
+            files = mapOf("gradle.properties" to "tablesDir=src/test/tables\n"),
+        )
+        Files.createDirectories(projectDir.resolve("src/test/tables"))
+        val first = build("test")
+        assertFalse(first.output.contains("full:"), first.output)
+
+        changeTable()
+        val second = build("test")
+
+        assertContains(second.output, "Reusing configuration cache")
+        FallbackFixture.assertFull(projectDir, second, "unknown-file-type", both)
+    }
+
+    @Test
     fun `a data file that no input or property hands to the test runs nothing`() {
         project(extra = "val unusedTables = providers.gradleProperty(\"tablesDir\").get()", files = tablesFiles)
         changeTable()

@@ -115,6 +115,14 @@ class InputNamingTest {
     }
 
     @Test
+    fun `a recursive glob names the files below its directory on every platform`() {
+        assertTrue(naming(values = listOf("@core/src/test/**/quota.csv")).names(csv))
+        assertTrue(naming(values = listOf("@core/src/test/tables/{a,quota}.csv")).names(csv))
+        assertTrue(naming(values = listOf("@core/src/test/tables/[a-q]*.csv")).names(csv))
+        assertFalse(naming(values = listOf("@core/src/main/**/quota.csv")).names(csv))
+    }
+
+    @Test
     fun `a class file or an archive names nothing`() {
         assertFalse(naming(inputs = listOf("core/src/test/tables/Lib.jar", "core/src/test/tables/A.class")).names(csv))
         assertTrue(naming(inputs = listOf("core/src/test/tables/Lib.jar", "core/src/test/tables/b.csv")).names(csv))

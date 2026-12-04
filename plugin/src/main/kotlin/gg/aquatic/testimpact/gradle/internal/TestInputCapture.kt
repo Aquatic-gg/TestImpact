@@ -53,7 +53,7 @@ internal class TestInputCapture private constructor(
             }
             values.addAll(environment.getOrElse(emptyMap()).values)
             Captured(inputFiles.files.map { it.absolutePath }, values, directory, null)
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
             Captured(emptyList(), emptyList(), directory, e.javaClass.name)
         }
     }
