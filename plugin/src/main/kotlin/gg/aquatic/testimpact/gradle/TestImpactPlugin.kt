@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.fallback.CachedRunRecorder
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
 import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import gg.aquatic.testimpact.report.gradle.ReportTasks
+import gg.aquatic.testimpact.smoke.gradle.SmokeReachTasks
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.build.event.BuildEventsListenerRegistry
@@ -41,5 +42,6 @@ public class TestImpactPlugin @Inject constructor(
         buildEvents.onTaskCompletion(cachedRun)
         target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun) }
         ReportTasks.register(target, extension, classGraph, selectionInputs)
+        SmokeReachTasks.register(target, extension, classGraph, selectionInputs)
     }
 }

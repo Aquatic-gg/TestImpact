@@ -408,7 +408,7 @@ internal class SelectionRun private constructor(
         private const val KOTLIN_SOURCES = "kotlin"
         private const val NANOS_PER_MILLI = 1_000_000L
         private const val SHORT_COMMIT = 12
-        private val BUILD_LOGIC_DIRECTORIES = listOf("buildSrc", "build-logic", "gradle")
+        internal val BUILD_LOGIC_DIRECTORIES = listOf("buildSrc", "build-logic", "gradle")
 
         /**
          * Validates the settings of a run the same way for the build and the report.
@@ -469,11 +469,11 @@ internal class SelectionRun private constructor(
         internal fun ownSources(sets: List<Pair<Set<File>, Set<File>>>, onPath: Set<File>): List<File> =
             sets.filter { (classes, _) -> classes.any { it in onPath } }.flatMap { it.second }
 
-        private fun sources(sourceSet: SourceSet): Set<File> {
+        internal fun sources(sourceSet: SourceSet): Set<File> {
             val kotlin = (sourceSet as ExtensionAware).extensions.findByName(KOTLIN_SOURCES) as? SourceDirectorySet
             return sourceSet.allJava.sourceDirectories.files + kotlin?.sourceDirectories?.files.orEmpty()
         }
 
-        private fun resources(sourceSet: SourceSet): Set<File> = sourceSet.resources.sourceDirectories.files
+        internal fun resources(sourceSet: SourceSet): Set<File> = sourceSet.resources.sourceDirectories.files
     }
 }

@@ -1,7 +1,9 @@
 package gg.aquatic.testimpact.gradle
 
+import org.gradle.api.Action
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
+import org.gradle.api.tasks.Nested
 
 /**
  * The `testImpact { }` block of a project.
@@ -138,4 +140,16 @@ public abstract class TestImpactExtension {
      * Defaults to `true`.
      */
     public abstract val quickFailFast: Property<Boolean>
+
+    /**
+     * What the smoke run of the build loads, so `testImpactSmokeReach` can report whether the changes reach it. Not
+     * configured by default, which reports `run`.
+     */
+    @get:Nested
+    public abstract val smoke: SmokeReachSpec
+
+    /** Configures [smoke]. */
+    public fun smoke(action: Action<in SmokeReachSpec>) {
+        action.execute(smoke)
+    }
 }
