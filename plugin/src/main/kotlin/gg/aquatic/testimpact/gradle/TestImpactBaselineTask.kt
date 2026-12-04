@@ -14,6 +14,7 @@ import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.UntrackedTask
 import org.gradle.api.tasks.options.Option
 import org.gradle.process.ExecOperations
 import java.io.IOException
@@ -24,6 +25,7 @@ import javax.inject.Inject
  * Publishes the baseline of the base ref's tip: runs the Test tasks of a detached scratch worktree in a separate Gradle
  * process of the invoking distribution, so the record is keyed exactly like the one a developer's checkout looks up.
  */
+@UntrackedTask(because = "It publishes baselines outside Gradle's output tracking, so it has to run every time.")
 internal abstract class TestImpactBaselineTask : DefaultTask() {
 
     @get:Internal
