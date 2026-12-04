@@ -46,6 +46,6 @@ public class TestImpactPlugin @Inject constructor(
         val baselineRunner = sharedServices.registerIfAbsent(ServiceNames.baselineRunner, BaselineRunnerService::class.java) {
             it.maxParallelUsages.set(1)
         }
-        BaselineTasks.register(target, baselineRunner)
+        BaselineTasks.register(target, extension, baselineRunner)
     }
 }

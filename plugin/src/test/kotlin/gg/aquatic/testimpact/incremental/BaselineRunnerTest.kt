@@ -76,7 +76,8 @@ class BaselineRunnerTest {
             val published = assertIs<BaselineRunResult.Published>(result)
             assertEquals(fixture.commit, published.commit)
             assertEquals("main", published.ref)
-            assertTrue(published.fresh)
+            assertEquals(1, published.written)
+            assertEquals(0, published.unchanged)
             assertEquals(listOf(fixture.file()), published.files)
             assertFalse(Files.exists(fixture.scratch))
             assertEquals(1, fixture.worktrees())
@@ -94,14 +95,61 @@ class BaselineRunnerTest {
     }
 
     @Test
-    fun `a baseline that was there before and not rewritten is reported as already present`() = withFixture { fixture ->
+    fun `a baseline that was there before and not rewritten is counted as unchanged`() = withFixture { fixture ->
         Files.createDirectories(fixture.store)
         Files.writeString(fixture.file(), "x")
         Files.setLastModifiedTime(fixture.file(), FileTime.fromMillis(1_000_000L))
 
-        val result = fixture.run(fixture.runner(writes = false))
+        val published = assertIs<BaselineRunResult.Published>(fixture.run(fixture.runner(writes = false)))
 
-        assertFalse(assertIs<BaselineRunResult.Published>(result).fresh)
+        assertEquals(0, published.written)
+        assertEquals(1, published.unchanged)
+    }
+
+    @Test
+    fun `a red build says which baselines of green tasks it kept`() = withFixture { fixture ->
+        val kept = assertIs<BaselineRunResult.Failed>(fixture.run(fixture.runner(exit = 1, writes = true))).reason
+        assertTrue("exit 1" in kept && "1 baseline(s)" in kept && "kept" in kept, kept)
+        assertFalse("no baseline written" in kept, kept)
+        assertTrue(Files.exists(fixture.file()))
+
+        val none = assertIs<BaselineRunResult.Failed>(fixture.run(fixture.runner(exit = 1, writes = false))).reason
+        assertTrue("no baseline written" in none, none)
+    }
+
+    @Test
+    fun `the runner lock file stays after a run so two runs can never lock different files`() = withFixture { fixture ->
+        val lockFile = fixture.home.resolve("caches").resolve("testimpact").resolve("baseline").resolve("runner-${fixture.repoId}.lock")
+
+        fixture.run(fixture.runner())
+        assertTrue(Files.exists(lockFile))
+
+        assertIs<BaselineRunResult.Published>(fixture.run(fixture.runner()))
+        assertTrue(Files.exists(lockFile))
+    }
+
+    @Test
+    fun `another worktree whose directory is missing keeps its record`() = withFixture { fixture ->
+        val foreign = fixture.repo.sibling("foreign-worktree")
+        fixture.repo.git("worktree", "add", "--detach", foreign.toString(), "HEAD")
+        foreign.toFile().deleteRecursively()
+        assertEquals(2, fixture.worktrees())
+
+        assertIs<BaselineRunResult.Published>(fixture.run(fixture.runner()))
+
+        assertEquals(2, fixture.worktrees())
+        assertTrue(fixture.repo.git("worktree", "list", "--porcelain").contains("foreign-worktree"))
+    }
+
+    @Test
+    fun `a scratch worktree registered but missing is replaced without pruning`() = withFixture { fixture ->
+        fixture.repo.git("worktree", "add", "--detach", fixture.scratch.toString(), "HEAD")
+        fixture.scratch.toFile().deleteRecursively()
+
+        assertIs<BaselineRunResult.Published>(fixture.run(fixture.runner()))
+
+        assertFalse(Files.exists(fixture.scratch))
+        assertEquals(1, fixture.worktrees())
     }
 
     @Test

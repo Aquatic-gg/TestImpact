@@ -1,5 +1,7 @@
 package gg.aquatic.testimpact.incremental
 
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
@@ -16,8 +18,17 @@ class BaselineCommandTest {
         init: List<String> = emptyList(),
     ) = BaselineCommand.buildArguments(tasks, baseRef, offline, init)
 
-    private fun process(windows: Boolean, arguments: List<String> = arguments()) = BaselineCommand.process(
-        Paths.get("gradle-home"), windows, Paths.get("guh"), Paths.get("jdk"), Paths.get("target"), arguments,
+    @TempDir
+    lateinit var temp: Path
+
+    private fun distribution(vararg jars: String): Path {
+        val lib = Files.createDirectories(temp.resolve("dist-${jars.joinToString("-")}").resolve("lib"))
+        for (jar in jars) Files.createFile(lib.resolve(jar))
+        return lib.parent
+    }
+
+    private fun process(home: Path, windows: Boolean, arguments: List<String> = arguments()) = BaselineCommand.process(
+        home, windows, Paths.get("guh"), Paths.get("jdk"), Paths.get("target"), arguments,
     )
 
     @Test
@@ -57,12 +68,14 @@ class BaselineCommandTest {
     }
 
     @Test
-    fun `the launcher is the distribution script of the platform`() {
-        val windows = process(windows = true)
-        assertEquals(Paths.get("gradle-home", "bin", "gradle.bat").toString(), windows.command.first())
-        val unix = process(windows = false)
-        assertEquals(Paths.get("gradle-home", "bin", "gradle").toString(), unix.command.first())
-        for (spec in listOf(windows, unix)) {
+    fun `the JVM starts the Gradle cli jar and no script`() {
+        val home = distribution("gradle-gradle-cli-main-9.9.1.jar")
+        for (windows in listOf(true, false)) {
+            val spec = process(home, windows)
+            val java = Paths.get("jdk", "bin", if (windows) "java.exe" else "java").toString()
+            assertEquals(java, spec.command.first())
+            assertEquals(home.resolve("lib").resolve("gradle-gradle-cli-main-9.9.1.jar").toString(), spec.command[spec.command.indexOf("-jar") + 1])
+            assertTrue(spec.command.none { it.endsWith("gradle.bat") || it.endsWith("cmd.exe") || it == "/c" })
             assertTrue("--no-daemon" in spec.command)
             assertEquals(Paths.get("guh").toString(), spec.command[spec.command.indexOf("--gradle-user-home") + 1])
             assertTrue("-Dorg.gradle.vfs.watch=false" in spec.command)
@@ -73,14 +86,39 @@ class BaselineCommandTest {
     }
 
     @Test
-    fun `quotes and percent signs are refused on Windows only`() {
-        for (bad in listOf("-PtestImpact.baseRef=a\"b", "-PtestImpact.baseRef=%PATH%", "x\u0007y")) {
-            assertFailsWith<IllegalArgumentException>(bad) { process(windows = true, arguments = listOf("test", bad)) }
-            process(windows = false, arguments = listOf("test", bad))
+    fun `an older distribution is started through its launcher jar and main class`() {
+        val home = distribution("gradle-launcher-8.9.jar")
+
+        val command = process(home, windows = false).command
+
+        assertEquals(home.resolve("lib").resolve("gradle-launcher-8.9.jar").toString(), command[command.indexOf("-classpath") + 1])
+        assertEquals("org.gradle.launcher.GradleMain", command[command.indexOf("-classpath") + 2])
+    }
+
+    @Test
+    fun `a distribution without a launcher jar is refused`() {
+        assertFailsWith<IllegalArgumentException> { process(distribution("unrelated.jar"), windows = false) }
+        assertFailsWith<IllegalArgumentException> { process(temp.resolve("missing"), windows = false) }
+    }
+
+    @Test
+    fun `characters a shell would act on stay inside one argument`() {
+        val ref = "-PtestImpact.baseRef=origin/release/R&D|x<y>z^w"
+        val spec = process(distribution("gradle-gradle-cli-main-9.9.1.jar"), windows = true, arguments = listOf("test", ref))
+
+        assertEquals(listOf("test", ref), spec.command.takeLast(2))
+        assertEquals(1, spec.command.count { it == ref })
+        assertTrue(spec.command.first().endsWith("java.exe"))
+    }
+
+    @Test
+    fun `a gradle home with shell characters is only a path argument`() {
+        val home = Files.createDirectories(temp.resolve("R&D %PATH% ^x")).also {
+            Files.createDirectories(it.resolve("lib")).resolve("gradle-gradle-cli-main-9.9.1.jar").let(Files::createFile)
         }
-        val path: Path = Paths.get("odd%dir")
-        assertFailsWith<IllegalArgumentException> {
-            BaselineCommand.process(path, true, Paths.get("guh"), Paths.get("jdk"), Paths.get("target"), arguments())
-        }
+
+        val command = process(home, windows = true).command
+
+        assertEquals(home.resolve("lib").resolve("gradle-gradle-cli-main-9.9.1.jar").toString(), command[command.indexOf("-jar") + 1])
     }
 }

@@ -1,5 +1,6 @@
 package gg.aquatic.testimpact.incremental
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 /** A nested Gradle process: [command] run in [workingDir] with [environment] added to the inherited one. */
@@ -16,6 +17,8 @@ internal data class BaselineProcess(
  */
 internal object BaselineCommand {
     const val MAX_TASKS: Int = 32
+
+    private const val MAIN_CLASS = "org.gradle.launcher.GradleMain"
 
     private val TASK_NAME = Regex("^:?[A-Za-z0-9_.\\-]+(:[A-Za-z0-9_.\\-]+)*$")
 
@@ -60,7 +63,10 @@ internal object BaselineCommand {
      * The launch of the invoking distribution: a separate process without a daemon, so no daemon holds files of the scratch
      * tree, and with the Gradle user home and Java of the invoking build, so the baseline is keyed like the developer's.
      *
-     * @throws IllegalArgumentException on Windows for an argument `cmd` would expand (`"`, `%`, a control character)
+     * The JVM starts the Gradle main class directly, as the `bin/gradle` scripts do, so no shell (`cmd.exe` on Windows) re-reads
+     * an argument and a ref or path with `&`, `|`, `<`, `>` or `^` is only data.
+     *
+     * @throws IllegalArgumentException when [gradleHome] has no launcher jar
      */
     fun process(
         gradleHome: Path,
@@ -70,21 +76,38 @@ internal object BaselineCommand {
         target: Path,
         arguments: List<String>,
     ): BaselineProcess {
-        val executable = gradleHome.resolve("bin").resolve(if (windows) "gradle.bat" else "gradle").toString()
-        val command = listOf(
-            executable,
-            "--no-daemon",
-            "--gradle-user-home", gradleUserHome.toString(),
-            "-Pkotlin.compiler.execution.strategy=in-process",
-            "-Dorg.gradle.vfs.watch=false",
-        ) + arguments
-        if (windows) {
-            for (part in command) {
-                require(part.none { it == '"' || it == '%' || it.isISOControl() }) {
-                    "an argument is not safe for gradle.bat: ${part.take(80)}"
-                }
+        val java = javaHome.resolve("bin").resolve(if (windows) "java.exe" else "java").toString()
+        val command = ArrayList<String>()
+        command += java
+        command += "-Xmx64m"
+        command += "-Xms64m"
+        command += "-Dorg.gradle.appname=gradle"
+        val cli = launcherJar(gradleHome, "gradle-gradle-cli-main-")
+        if (cli != null) {
+            command += "-jar"
+            command += cli.toString()
+        } else {
+            val launcher = requireNotNull(launcherJar(gradleHome, "gradle-launcher-")) {
+                "no Gradle launcher jar in ${gradleHome.resolve("lib")}"
             }
+            command += "-classpath"
+            command += launcher.toString()
+            command += MAIN_CLASS
         }
+        command += "--no-daemon"
+        command += "--gradle-user-home"
+        command += gradleUserHome.toString()
+        command += "-Pkotlin.compiler.execution.strategy=in-process"
+        command += "-Dorg.gradle.vfs.watch=false"
+        command += arguments
         return BaselineProcess(command, target, mapOf("JAVA_HOME" to javaHome.toString()))
+    }
+
+    private fun launcherJar(gradleHome: Path, prefix: String): Path? {
+        val lib = gradleHome.resolve("lib")
+        if (!Files.isDirectory(lib)) return null
+        return Files.newDirectoryStream(lib, "$prefix*.jar").use { jars ->
+            jars.filter { Files.isRegularFile(it) }.minByOrNull { it.fileName.toString() }
+        }
     }
 }

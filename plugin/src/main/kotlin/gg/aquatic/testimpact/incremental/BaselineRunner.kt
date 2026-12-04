@@ -31,7 +31,7 @@ internal class BaselineRunner(
 
     /**
      * @param settingsDir the settings directory of the build whose baseline is wanted
-     * @param outerBaseRef the base ref given to the invoking build, null for the default order of a selection
+     * @param outerBaseRef the base ref the invoking build measures against (property, else the `testImpact` block), null for the default order of a selection
      */
     fun run(
         settingsDir: Path,
@@ -67,7 +67,7 @@ internal class BaselineRunner(
         val relative = top.relativize(realSettings)
         val (ref, commit) = repository.baseCommit(top, outerBaseRef)
             ?: return failed("the base ref${outerBaseRef?.let { " $it" }.orEmpty()} does not resolve to a commit; fetch it first")
-        // A detached scratch worktree has no branch to guess a base from, so the nested build gets the ref this run resolved.
+        // A detached scratch worktree has no branch to guess a base from: without a configured ref the nested build gets the one resolved here.
         val arguments = BaselineCommand.buildArguments(tasks, outerBaseRef ?: ref, offline, initScripts)
         val common = GitCommonDir.find(top) ?: return failed("the git directory of $top was not found")
         val repoId = GitCommonDir.repoId(common)
@@ -91,10 +91,6 @@ internal class BaselineRunner(
             } catch (_: IOException) {
             }
             channel.close()
-            try {
-                Files.deleteIfExists(lockFile)
-            } catch (_: IOException) {
-            }
         }
     }
 
@@ -108,10 +104,14 @@ internal class BaselineRunner(
         commit: String,
         arguments: List<String>,
     ): BaselineRunResult {
-        reclaim(top, scratch)?.let { return failed(it) }
+        val stale = reclaim(top, scratch)
+        if (stale.error != null) return failed(stale.error)
         val before = snapshot(BaselineStore.published(store, repoId, commit))
         try {
-            val add = checkoutGit.run(top, listOf("worktree", "add", "--detach", scratch.toString(), commit))
+            // A registration of a missing scratch directory is overridden by --force, so no prune touches another worktree's record.
+            val addArguments = listOf("worktree", "add") + (if (stale.registered) listOf("--force") else emptyList()) +
+                listOf("--detach", scratch.toString(), commit)
+            val add = checkoutGit.run(top, addArguments)
             if (add.exitCode != 0) return failed("the scratch worktree $scratch could not be created: ${add.detail}")
             val exit = try {
                 launch.launch(scratch.resolve(relative), arguments)
@@ -120,38 +120,47 @@ internal class BaselineRunner(
             } catch (e: IllegalArgumentException) {
                 return failed("the build in the scratch worktree was refused: ${e.message.orEmpty().take(MAX_DETAIL)}")
             }
-            if (exit != 0) return failed("the build in the scratch worktree failed (exit $exit), no baseline written")
             val after = BaselineStore.published(store, repoId, commit)
+            val written = after.count { file -> before[file.fileName.toString()] != modified(file) }
+            if (exit != 0) {
+                val kept = if (written == 0) "no baseline written" else "$written baseline(s) of $commit written by tasks that finished green are kept"
+                return failed("the build in the scratch worktree failed (exit $exit), $kept")
+            }
             if (after.isEmpty()) {
                 return failed(
                     "the build in the scratch worktree succeeded but left no baseline of $commit: the plugin may not be applied on " +
                         "that commit, there may be no Test task, or a rule refused the record; rerun with --info",
                 )
             }
-            val fresh = after.any { file -> before[file.fileName.toString()] != modified(file) }
-            return BaselineRunResult.Published(commit, ref, after, fresh)
+            return BaselineRunResult.Published(commit, ref, after, written)
         } finally {
             cleanup(top, scratch)
         }
     }
 
-    /** Removes a leftover scratch worktree of an earlier run; a directory git does not list is never ours to delete. */
-    private fun reclaim(top: Path, scratch: Path): String? {
+    /**
+     * Removes a leftover scratch worktree of an earlier run; a directory git does not list is never ours to delete.
+     *
+     * @property registered git still lists the scratch path although its directory is gone
+     * @property error why the scratch path cannot be used
+     */
+    private class Reclaimed(val registered: Boolean = false, val error: String? = null)
+
+    private fun reclaim(top: Path, scratch: Path): Reclaimed {
         val listed = listedWorktrees(top).any { same(it, scratch) }
         if (Files.exists(scratch)) {
-            if (!listed) return "$scratch exists and is not a worktree of this repository; remove it or move it away"
+            if (!listed) return Reclaimed(error = "$scratch exists and is not a worktree of this repository; remove it or move it away")
             removeWorktree(top, scratch)
-            if (Files.exists(scratch)) return "the leftover scratch worktree $scratch could not be removed"
-        } else if (listed) {
-            checkoutGit.run(top, listOf("worktree", "prune"))
+            if (Files.exists(scratch)) return Reclaimed(error = "the leftover scratch worktree $scratch could not be removed")
+            return Reclaimed(registered = listedWorktrees(top).any { same(it, scratch) })
         }
-        return null
+        return Reclaimed(registered = listed)
     }
 
     private fun cleanup(top: Path, scratch: Path) {
         try {
             removeWorktree(top, scratch)
-            checkoutGit.run(top, listOf("worktree", "prune"))
+            if (listedWorktrees(top).any { same(it, scratch) }) checkoutGit.run(top, listOf("worktree", "prune"))
         } catch (e: GitFailure) {
             logger.warn("TestImpact: the scratch worktree {} could not be removed by git ({})", scratch, e.detail)
         }

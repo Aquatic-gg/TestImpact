@@ -1,10 +1,12 @@
 package gg.aquatic.testimpact.gradle
 
 import gg.aquatic.testimpact.gradle.internal.BaselineRunnerService
+import gg.aquatic.testimpact.gradle.internal.LineSink
 import gg.aquatic.testimpact.incremental.BaselineCommand
 import gg.aquatic.testimpact.incremental.BaselineLaunch
 import gg.aquatic.testimpact.incremental.BaselineRunResult
 import gg.aquatic.testimpact.incremental.BaselineRunner
+import org.gradle.api.BuildCancelledException
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
@@ -13,8 +15,10 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.options.Option
+import org.gradle.process.ExecOperations
 import java.io.IOException
 import java.nio.file.Path
+import javax.inject.Inject
 
 /**
  * Publishes the baseline of the base ref's tip: runs the Test tasks of a detached scratch worktree in a separate Gradle
@@ -38,9 +42,12 @@ internal abstract class TestImpactBaselineTask : DefaultTask() {
     @get:Internal
     abstract val offline: Property<Boolean>
 
-    /** The `testImpact.baseRef` Gradle property of the invoking build; an extension value comes from the checked-out script itself. */
+    /** The base ref of the invoking build as a selection resolves it: the `testImpact.baseRef` property, else the `testImpact` block. */
     @get:Internal
     abstract val outerBaseRef: Property<String>
+
+    @get:Inject
+    protected abstract val execOperations: ExecOperations
 
     @get:Internal
     @get:Option(option = "task", description = "A Test task to run in the scratch worktree, repeatable. Default: test.")
@@ -70,44 +77,50 @@ internal abstract class TestImpactBaselineTask : DefaultTask() {
             val process = BaselineCommand.process(home, windows, userHome, javaHome, dir, arguments)
             run(process.command, process.workingDir, process.environment)
         }
-        val taskNames = tasks.get()
         val result = BaselineRunner(launch = launch).run(
             settingsDir = settings,
             gradleUserHome = userHome,
             outerBaseRef = outerBaseRef.orNull?.takeIf { it.isNotEmpty() },
-            tasks = taskNames,
+            tasks = tasks.get(),
             offline = offline.getOrElse(false),
             initScripts = initScripts.getOrElse(emptyList()),
         )
         when (result) {
             is BaselineRunResult.Failed -> throw GradleException("TestImpact: ${result.reason}")
-            is BaselineRunResult.Published -> logger.lifecycle(
-                "TestImpact: baseline of {} ({}) {} for {} task(s)",
-                result.commit,
-                result.ref,
-                if (result.fresh) "written" else "already present",
-                taskNames.size,
-            )
+            is BaselineRunResult.Published -> if (result.written > 0) {
+                logger.lifecycle(
+                    "TestImpact: baseline of {} ({}): {} written, {} unchanged",
+                    result.commit, result.ref, result.written, result.unchanged,
+                )
+            } else {
+                logger.lifecycle(
+                    "TestImpact: baseline of {} ({}): nothing written, the {} baseline(s) of that commit in the store are unchanged",
+                    result.commit, result.ref, result.unchanged,
+                )
+            }
         }
     }
 
+    /** Gradle's own process handling: a cancelled build or a stopping daemon destroys the nested build, and the scratch worktree is cleaned up by the runner afterwards. */
     private fun run(command: List<String>, workingDir: Path, environment: Map<String, String>): Int {
-        val builder = ProcessBuilder(command).directory(workingDir.toFile()).redirectErrorStream(true)
-        builder.environment().putAll(environment)
-        val process = try {
-            builder.start()
-        } catch (e: IOException) {
-            throw IOException("cannot start ${command.first()}: ${e.message}", e)
-        }
+        val out = LineSink { logger.lifecycle(it) }
+        val err = LineSink { logger.lifecycle(it) }
         try {
-            process.outputStream.close()
-            process.inputStream.bufferedReader().useLines { lines -> lines.forEach { logger.lifecycle(it) } }
-            return process.waitFor()
+            return execOperations.exec { spec ->
+                spec.commandLine(command)
+                spec.workingDir(workingDir.toFile())
+                spec.environment(environment)
+                spec.isIgnoreExitValue = true
+                spec.standardOutput = out
+                spec.errorOutput = err
+            }.exitValue
+        } catch (e: BuildCancelledException) {
+            throw e
+        } catch (e: GradleException) {
+            throw IOException("cannot start ${command.first()}: ${e.message}", e)
         } finally {
-            if (process.isAlive) {
-                process.descendants().forEach { it.destroyForcibly() }
-                process.destroyForcibly()
-            }
+            out.close()
+            err.close()
         }
     }
 }
