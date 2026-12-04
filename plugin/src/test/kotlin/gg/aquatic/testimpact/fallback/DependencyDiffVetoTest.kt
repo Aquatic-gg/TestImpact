@@ -79,6 +79,17 @@ class DependencyDiffVetoTest {
     }
 
     @Test
+    fun `groovy's project call behind a dot is a veto`() {
+        assertNotNull(DependencyDiff.veto("def b = it.project ':b'\n"))
+        assertNotNull(DependencyDiff.veto("def b = project.project ':b'\n"))
+    }
+
+    @Test
+    fun `a coordinate list that ends in project before another coordinate is not a project call`() {
+        assertNull(DependencyDiff.veto("dependencies {\n    implementation 'g:a.project'\n    runtimeOnly 'g:project', 'h:i:1'\n}\n"))
+    }
+
+    @Test
     fun `a coordinate that ends in project is not a project call`() {
         assertNull(DependencyDiff.veto("dependencies {\n    implementation 'gg.aquatic:project'\n    api(\"gg.aquatic:my-project:1\")\n}\n"))
     }
