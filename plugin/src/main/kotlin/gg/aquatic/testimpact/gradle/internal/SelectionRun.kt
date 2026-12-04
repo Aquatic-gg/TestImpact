@@ -16,8 +16,8 @@ import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.fallback.LogicEscape
-import gg.aquatic.testimpact.fallback.LogicPlugins
 import gg.aquatic.testimpact.fallback.LogicReach
+import gg.aquatic.testimpact.fallback.LogicScript
 import gg.aquatic.testimpact.fallback.LogicVerdict
 import gg.aquatic.testimpact.fallback.InputNaming
 import gg.aquatic.testimpact.fallback.RunRecord
@@ -421,7 +421,7 @@ internal class SelectionRun private constructor(
 
     /**
      * What a changed precompiled script plugin means for this task, judged once per file; a file that is not one, a
-     * change that [LogicEscape] flags and every failure to read the model are unresolved. Off when `build-logic` is broad.
+     * change that [LogicEscape] flags (judged once per build, see [LogicScript]) and every failure to read the model are unresolved. Off when `build-logic` is broad.
      */
     private fun buildLogicOf(
         settings: SelectionSettings,
@@ -454,17 +454,17 @@ internal class SelectionRun private constructor(
         rootDir: String,
     ): LogicVerdict {
         val logic = inputs.logicSources(top, rootDir)
-        val before = inputs.baseScript(top, settings.baseRef, path)
-        val after = logic.texts?.get(path)
-        val ids = LogicPlugins.idsOf(path, before, after, logic.roots)
-            ?: return LogicVerdict.Unresolved("$path is not a precompiled script plugin that could be read on both sides")
-        LogicEscape.escapes(path, before, after, logic)?.let { return LogicVerdict.Unresolved(it) }
+        val script = inputs.logicScript(top, rootDir, settings.baseRef, path)
+        script.unresolved?.let { return LogicVerdict.Unresolved(it) }
+        val ids = script.ids
         val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
         val given = testInputsRead()
         given.unreadable?.let { return LogicVerdict.Unresolved("the inputs of the Test task could not be read ($it)") }
-        val inputPaths = given.inputFiles + given.propertyValues
+        if (given.workingDir.isBlank()) return LogicVerdict.Unresolved("the working directory of the Test task is not known")
+        val inputPaths = InputNaming.resolvedPaths(given.inputFiles, given.propertyValues, given.workingDir)
+        val repository = top.toAbsolutePath().normalize()
         val descriptors = inputs.pluginDescriptors(
-            PluginDescriptors.locations(snapshot.values.flatMap { it.second }),
+            PluginDescriptors.locations(snapshot.values.flatMap { it.second }).filter { it.toAbsolutePath().normalize().startsWith(repository) },
             logic.roots.map(top::resolve),
         )
         val pathEntries = resolved.onPath.map { it.absolutePath } +

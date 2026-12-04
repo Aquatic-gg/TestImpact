@@ -22,8 +22,10 @@ internal object AppliedPlugins {
     private val ISOLATED_PROPERTIES = listOf("org.gradle.isolated-projects", "org.gradle.unsafe.isolated-projects")
 
     /**
-     * Starts recording the plugins [project] applies, those it already applies included. Under isolated projects a
-     * project may not reach the shared registry, so nothing is recorded and the snapshot is null.
+     * Starts recording the plugins of the build of [project], those already applied included, for every project of the
+     * build: a project that does not apply this plugin still owns a build directory, and the owner of a path must not be
+     * guessed. Under isolated projects a project may not reach the shared registry, so nothing is recorded and the
+     * snapshot is null.
      */
     fun record(project: Project, features: BuildFeatures?) {
         try {
@@ -31,10 +33,13 @@ internal object AppliedPlugins {
             if (isolated(gradle, features)) return
             val applied = registry<ConcurrentHashMap<String, MutableSet<String>>>(gradle, APPLIED)
             val directories = registry<ConcurrentHashMap<String, Provider<String>>>(gradle, BUILD_DIRECTORIES)
-            val entries = applied.computeIfAbsent(project.path) { ConcurrentHashMap.newKeySet() }
-            directories[project.path] = project.layout.buildDirectory.map { it.asFile.absolutePath }
-            project.plugins.all { plugin ->
-                entries += plugin.javaClass.name.removeSuffix(DECORATED) + "\t" + (plugin.javaClass.protectionDomain?.codeSource?.location?.toString() ?: "")
+            for (member in (gradle.rootProject.allprojects + project).distinct()) {
+                val entries = ConcurrentHashMap.newKeySet<String>()
+                if (applied.putIfAbsent(member.path, entries) != null) continue
+                directories[member.path] = member.layout.buildDirectory.map { it.asFile.absolutePath }
+                member.plugins.all { plugin ->
+                    entries += plugin.javaClass.name.removeSuffix(DECORATED) + "\t" + (plugin.javaClass.protectionDomain?.codeSource?.location?.toString() ?: "")
+                }
             }
         } catch (failure: RuntimeException) {
             project.logger.info("TestImpact could not record the plugins applied to ${project.path}", failure)

@@ -35,6 +35,32 @@ class ConventionPluginFunctionalTest {
     }
 
     @Test
+    fun `a Kotlin DSL convention plugin is judged like a Groovy one`() {
+        val kotlinScript = "build-logic/src/main/kotlin/conv.k.gradle.kts"
+        writeFixture {
+            Files.delete(projectDir.resolve("build-logic/build.gradle"))
+            Files.delete(projectDir.resolve("build-logic/settings.gradle"))
+            Files.delete(projectDir.resolve(script))
+            Files.delete(projectDir.resolve("build-logic/src/main/groovy/conv.outer.gradle"))
+            ImpactFixture.file(projectDir, ".gitignore", ".gradle/\nbuild/\n.kotlin/\n")
+            ImpactFixture.file(projectDir, "build-logic/settings.gradle.kts","rootProject.name = \"build-logic\"\n")
+            ImpactFixture.file(projectDir, "build-logic/build.gradle.kts", "plugins { `kotlin-dsl` }\n\nrepositories { mavenCentral() }\n")
+            ImpactFixture.file(
+                projectDir, kotlinScript,
+                "tasks.withType<Test>().configureEach { systemProperty(\"conv.flag\", \"on\") }\n",
+            )
+            ImpactFixture.file(projectDir, "a/build.gradle.kts", module("id(\"conv.k\")"))
+        }
+        change(kotlinScript, "\"on\"", "\"enabled\"")
+
+        val tasks = report()
+
+        assertEquals("full", tasks.getValue(":a:test")["result"])
+        assertEquals("full", tasks.getValue(":c:test")["result"])
+        assertEquals("selected", tasks.getValue(":b:test")["result"], tasks.getValue(":b:test")["rule"].toString())
+    }
+
+    @Test
     fun `the configuration cache gives the same answer`() {
         writeFixture()
         change(script, "'on'", "'enabled'")

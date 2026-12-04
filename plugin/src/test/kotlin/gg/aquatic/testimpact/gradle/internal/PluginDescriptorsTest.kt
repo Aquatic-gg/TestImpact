@@ -51,6 +51,21 @@ class PluginDescriptorsTest {
     }
 
     @Test
+    fun `a crowded location cannot use up the cap before the logic build`() {
+        val crowded = jar(
+            "crowded.jar",
+            *(1..PluginDescriptors.MAX_DESCRIPTORS + 10).map { "META-INF/gradle-plugins/id$it.properties" to descriptor("p.C$it") }.toTypedArray(),
+        )
+        val dir = temp.resolve("logic").resolve("build").resolve("pluginDescriptors").createDirectories()
+        dir.resolve("conv.z.properties").writeText("implementation-class=p.ConvZ")
+
+        val found = PluginDescriptors.read(listOf(crowded), listOf(temp.resolve("logic")))
+
+        assertEquals(setOf("conv.z"), found.getValue("p.ConvZ"))
+        assertEquals(PluginDescriptors.MAX_DESCRIPTORS, found.values.sumOf { it.size })
+    }
+
+    @Test
     fun `several ids may name one class`() {
         val jar = jar(
             "a.jar",

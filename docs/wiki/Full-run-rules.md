@@ -35,17 +35,19 @@ Three rules are narrower than their first form. Each narrowing applies only when
 
 A changed precompiled script plugin of `buildSrc/`, `build-logic/` or another included build of the repository (`src/main/groovy/<id>.gradle`, `src/main/kotlin/<id>.gradle.kts`) runs in full, as `build-logic`, only the tasks it can reach:
 
-- a task of a project that applies the plugin, also through another convention plugin that applies it (the plugins each project applied are recorded while the build is configured);
-- a task that consumes the output of such a project: the build directory of an applier on its test runtime path, among its declared input files, or in a path-valued system property.
+- a task of a project that applies the plugin, also through another convention plugin that applies it (the plugins of every project of the build are recorded while it is configured, whether the project applies TestImpact or not);
+- a task that consumes the output of such a project: the build directory of an applier on its test runtime path, among its declared input files, or in a system property value (a relative value is resolved against the working directory of the test, and a list value is read entry by entry).
 
 Every other task is selected as if the file had not changed, and the file does not reach the seed selection as an unknown change. The plugin id is derived from the file name and its `package` line, and must appear in the plugin descriptors (`META-INF/gradle-plugins`) of the logic build; an id that cannot be derived or found keeps the full run.
 
 What stays a full run with `build-logic`, for every task:
 
 - a plugin class, a helper source, a logic build script, a settings or init plugin, a script applied by file (`apply(from = ...)`) and a changed `plugins {}` entry of the script;
-- a script that uses cross-project or global-state calls (`allprojects`, `subprojects`, `rootProject`, `gradle.`, `project(...)`, reflection and the like), or that calls build logic that does;
+- a script that uses cross-project or global-state calls (`allprojects`, `subprojects`, `rootProject`, `childProjects`, `parent`, `gradle.`, `project(...)`, `tasks.getByPath(...)`, reflection and the like, also in their getter form such as `getRootProject()`), or that calls build logic that does, however many helpers deep (an extension function, a Java or Groovy method, a property are found under their own names, and any helper of the same name counts);
+- a script that applies a plugin by a value it computes (`apply(plugin = id)`), or whose multi-line `apply` changed;
 - a build with isolated projects, because the record of applied plugins reads other projects;
-- an entry of a task's path under no known build directory, inside the repository;
+- an entry of a task's path under no known build directory, inside the repository, or a transformed artifact (`.transforms`) in a build directory, whose origin is not known: the owner of a path is never guessed from a directory;
+- a plugin whose implementation class no project applied: it is not cleared, because a class name the record does not match would clear every task;
 - a state the model cannot read (a plugin record that is missing, input files that cannot be listed).
 
 `broadRules = ["build-logic"]` brings the old behaviour back for every build-logic change. The result cache still refuses for such a change. What the narrowing does not see is on [Known gaps](Known-gaps.md).

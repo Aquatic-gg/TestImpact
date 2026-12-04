@@ -16,7 +16,8 @@ internal object LogicReach {
      * @param descriptors implementation class to the ids that name it, see `PluginDescriptors`.
      * @param ownProjectPath the path of the task's project.
      * @param pathEntries the class roots and archives of the task's test runtime path.
-     * @param inputPaths the declared input files and path-like system properties of the Test task.
+     * @param inputPaths the absolute paths the declared input files and the system property values of the Test task name,
+     * see [InputNaming.resolvedPaths]; a path that is not absolute is unresolved.
      * @param top the repository the paths are judged against.
      */
     fun decide(
@@ -34,6 +35,9 @@ internal object LogicReach {
         if (missing.isNotEmpty()) return LogicVerdict.Unresolved("plugin id ${missing.first()} is not in the plugin descriptors")
         val classes = descriptors.filterValues { named -> ids.any { it in named } }.keys
         val appliers = snapshot.filterValues { (_, entries) -> entries.any { it.substringBefore('\t') in classes } }.keys
+        if (appliers.isEmpty()) {
+            return LogicVerdict.Unresolved("no project records the implementation class of the plugin (${classes.sorted().joinToString().take(SHOWN)})")
+        }
         if (ownProjectPath in appliers) return LogicVerdict.Applied
         val directories = ArrayList<Pair<Path, String>>(snapshot.size)
         for ((path, value) in snapshot) {
@@ -50,14 +54,24 @@ internal object LogicReach {
             if (project == null && path.startsWith(top)) {
                 return LogicVerdict.Unresolved("the class path entry '${entry.take(SHOWN)}' lies in the repository under no build directory")
             }
+            if (project != null && transformed(path)) {
+                return LogicVerdict.Unresolved("the class path entry '${entry.take(SHOWN)}' is a transformed artifact of unknown origin")
+            }
             if (project in appliers) consumes = true
         }
         for (entry in inputPaths) {
-            val path = absolute(entry) ?: continue
-            if (owner(path) in appliers) consumes = true
+            val path = absolute(entry) ?: return LogicVerdict.Unresolved("the input '${entry.take(SHOWN)}' is not an absolute path")
+            val project = owner(path)
+            if (project != null && transformed(path)) {
+                return LogicVerdict.Unresolved("the input '${entry.take(SHOWN)}' is a transformed artifact of unknown origin")
+            }
+            if (project in appliers) consumes = true
         }
         return if (consumes) LogicVerdict.Applied else LogicVerdict.NotApplied
     }
+
+    /** Gradle keeps the output of an artifact transform inside the build directory of the project that asked for it. */
+    private fun transformed(path: Path): Boolean = path.any { it.toString() == TRANSFORMS }
 
     private fun absolute(text: String): Path? = try {
         Path.of(text).takeIf { it.isAbsolute }?.normalize()
@@ -66,4 +80,5 @@ internal object LogicReach {
     }
 
     private const val SHOWN = 120
+    private const val TRANSFORMS = ".transforms"
 }

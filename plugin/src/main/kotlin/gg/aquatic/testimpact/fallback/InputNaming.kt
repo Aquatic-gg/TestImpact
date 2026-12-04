@@ -41,15 +41,9 @@ internal class InputNaming(
     init {
         val paths = RepoPaths(top)
         val repo = absolute(top)
-        val base = if (workingDir.isBlank()) null else plain(workingDir)
         var all = unreadable
         val found = LinkedHashSet<String>()
-        val candidates = (
-            inputFiles.filterNot(::isCompiledArtifact).map(::plain) +
-                propertyValues.flatMap { pieces(it) }.filterNot(::isCompiledArtifact).map(::parse)
-            )
-            .mapNotNull { path -> path?.let { resolveAgainst(base, it) } }
-        for (candidate in candidates) {
+        for (candidate in candidates(inputFiles, propertyValues, workingDir, compiledArtifacts = false)) {
             val relative = paths.relativize(candidate)
             when {
                 relative == null -> if (repo.startsWith(candidate)) all = true
@@ -75,59 +69,79 @@ internal class InputNaming(
         return parent.isNotEmpty() && DataFiles.inSourceTree("$parent/x") && file.startsWith("$parent/")
     }
 
-    private fun resolveAgainst(base: Path?, path: Path): Path? = when {
-        path.isAbsolute -> path.normalize()
-        base == null || !base.isAbsolute -> null
-        else -> base.resolve(path).normalize()
-    }
-
-    /** The value as the pieces it may list: the whole value, and its parts at the path separator and at `,`. */
-    private fun pieces(value: String): List<String> {
-        val parts = value.split(File.pathSeparatorChar, ',')
-        return (listOf(value) + parts).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    }
-
-    /** A class file or archive of the classpath: it holds no data file, and checking it would touch the filesystem. */
-    private fun isCompiledArtifact(text: String): Boolean =
-        text.endsWith(".class", ignoreCase = true) || text.endsWith(".jar", ignoreCase = true)
-
-    /**
-     * The path of a property, argument or environment value [text]; declared input files and the working directory are
-     * real paths and go through [plain], since a checkout may have `[` or `{` in its path. A glob names the directory before its first wildcard on every platform, so the files it
-     * matches are named and the other values stay.
-     */
-    private fun parse(text: String): Path? =
-        if (text.indexOfAny(GLOB_CHARACTERS) < 0) plain(text) else globDirectory(text)?.let(::plain)
-
-    private fun globDirectory(text: String): String? {
-        val wildcard = text.indexOfAny(GLOB_CHARACTERS)
-        if (wildcard < 0) return null
-        val prefix = text.substring(0, wildcard)
-        val cut = prefix.lastIndexOfAny(SEPARATORS)
-        return if (cut < 0) null else prefix.substring(0, cut)
-    }
-
-    private fun plain(text: String): Path? = try {
-        if (text.startsWith(FILE_SCHEME)) Paths.get(URI(text)) else Paths.get(text)
-    } catch (_: InvalidPathException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: URISyntaxException) {
-        null
-    } catch (_: FileSystemNotFoundException) {
-        null
-    }
-
     private fun absolute(path: Path): Path = try {
         path.toRealPath()
     } catch (_: IOException) {
         path.toAbsolutePath().normalize()
     }
 
-    private companion object {
-        const val FILE_SCHEME = "file:"
-        val GLOB_CHARACTERS = charArrayOf('*', '?', '[', '{', '<', '>', '|', '"')
-        val SEPARATORS = charArrayOf('/', '\\')
+    companion object {
+        private const val FILE_SCHEME = "file:"
+        private val GLOB_CHARACTERS = charArrayOf('*', '?', '[', '{', '<', '>', '|', '"')
+        private val SEPARATORS = charArrayOf('/', '\\')
+
+        /**
+         * Every absolute path the inputs and the values name, a relative value resolved against [workingDir], a list
+         * value split into its entries and class files and archives included, for a judgement of where a path lies.
+         * A value that is no path, or a relative one without an absolute working directory, is left out.
+         */
+        fun resolvedPaths(inputFiles: Collection<String>, propertyValues: Collection<String>, workingDir: String): List<String> =
+            candidates(inputFiles, propertyValues, workingDir, compiledArtifacts = true).map { it.toString() }
+
+        private fun candidates(
+            inputFiles: Collection<String>,
+            propertyValues: Collection<String>,
+            workingDir: String,
+            compiledArtifacts: Boolean,
+        ): List<Path> {
+            val base = if (workingDir.isBlank()) null else plain(workingDir)
+            val wanted = { text: String -> compiledArtifacts || !isCompiledArtifact(text) }
+            return (inputFiles.filter(wanted).map(::plain) + propertyValues.flatMap { pieces(it) }.filter(wanted).map(::parse))
+                .mapNotNull { path -> path?.let { resolveAgainst(base, it) } }
+        }
+
+        private fun resolveAgainst(base: Path?, path: Path): Path? = when {
+            path.isAbsolute -> path.normalize()
+            base == null || !base.isAbsolute -> null
+            else -> base.resolve(path).normalize()
+        }
+
+        /** The value as the pieces it may list: the whole value, and its parts at the path separator and at `,`. */
+        private fun pieces(value: String): List<String> {
+            val parts = value.split(File.pathSeparatorChar, ',')
+            return (listOf(value) + parts).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        }
+
+        /** A class file or archive of the classpath: it holds no data file, and checking it would touch the filesystem. */
+        private fun isCompiledArtifact(text: String): Boolean =
+            text.endsWith(".class", ignoreCase = true) || text.endsWith(".jar", ignoreCase = true)
+
+        /**
+         * The path of a property, argument or environment value [text]; declared input files and the working directory are
+         * real paths and go through [plain], since a checkout may have `[` or `{` in its path. A glob names the directory before its first wildcard on every platform, so the files it
+         * matches are named and the other values stay.
+         */
+        private fun parse(text: String): Path? =
+            if (text.indexOfAny(GLOB_CHARACTERS) < 0) plain(text) else globDirectory(text)?.let(::plain)
+
+        private fun globDirectory(text: String): String? {
+            val wildcard = text.indexOfAny(GLOB_CHARACTERS)
+            if (wildcard < 0) return null
+            val prefix = text.substring(0, wildcard)
+            val cut = prefix.lastIndexOfAny(SEPARATORS)
+            return if (cut < 0) null else prefix.substring(0, cut)
+        }
+
+        private fun plain(text: String): Path? = try {
+            if (text.startsWith(FILE_SCHEME)) Paths.get(URI(text)) else Paths.get(text)
+        } catch (_: InvalidPathException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: URISyntaxException) {
+            null
+        } catch (_: FileSystemNotFoundException) {
+            null
+        }
     }
 }

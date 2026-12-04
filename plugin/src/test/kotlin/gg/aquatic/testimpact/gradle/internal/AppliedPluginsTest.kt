@@ -43,6 +43,23 @@ class AppliedPluginsTest {
     }
 
     @Test
+    fun `every project of the build is recorded, also one that never applies this plugin`() {
+        val root = project()
+        val lib = ProjectBuilder.builder().withName("lib").withParent(root).build()
+        val other = ProjectBuilder.builder().withName("other").withParent(root).build()
+        lib.plugins.apply("java-library")
+        AppliedPlugins.record(other, null)
+        other.plugins.apply("base")
+
+        val snapshot = assertNotNull(AppliedPlugins.snapshot(root.gradle, null))
+
+        assertEquals(setOf(":", ":lib", ":other"), snapshot.keys)
+        assertEquals(lib.layout.buildDirectory.get().asFile.absolutePath, assertNotNull(snapshot[":lib"]).first)
+        assertTrue(assertNotNull(snapshot[":lib"]).second.any { it.startsWith("org.gradle.api.plugins.JavaLibraryPlugin\t") })
+        assertTrue(assertNotNull(snapshot[":other"]).second.any { it.startsWith("org.gradle.api.plugins.BasePlugin\t") })
+    }
+
+    @Test
     fun `a build with isolated projects has no snapshot`() {
         val project = project()
         AppliedPlugins.record(project, null)

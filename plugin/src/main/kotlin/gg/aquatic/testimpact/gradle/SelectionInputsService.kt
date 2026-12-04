@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.change.ChangeDetector
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.change.internal.GitRead
 import gg.aquatic.testimpact.fallback.BuildReach
+import gg.aquatic.testimpact.fallback.LogicScript
 import gg.aquatic.testimpact.fallback.LogicSources
 import gg.aquatic.testimpact.gradle.internal.BuildLogicReader
 import gg.aquatic.testimpact.gradle.internal.GitCommonDir
@@ -94,7 +95,11 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         PluginDescriptors.read(locations.map(Path::of), roots.map(Path::of))
     }
 
-    private val logicNamed = OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
+    private val scripts = OncePerKey<Triple<Pair<Path, String>, String?, String>, LogicScript> { (where, baseRef, path) ->
+        LogicScript.of(path, baseScript(where.first, baseRef, path), logic.get(where).texts?.get(path), logic.get(where))
+    }
+
+    private val logicNamed =OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
         BuildReach.namedByLogic(logic.get(top to rootDir), path)
     }
 
@@ -176,6 +181,13 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         val read = gitReads.get(top to baseRef) as? GitRead.Ok ?: return null
         return read.before[path]?.takeIf { it.size <= MAX_SCRIPT_BYTES }?.let(::decode)
     }
+
+    /**
+     * What the changed build-logic file [path] is, judged once per build for every Test task that asks: the plugin ids
+     * it can have and whether its text lets it reach beyond the applying projects, see [LogicScript].
+     */
+    fun logicScript(top: Path, rootDir: String, baseRef: String?, path: String): LogicScript =
+        scripts.get(Triple(normal(top) to rootDir, baseRef, path))
 
     /** The implementation class to plugin ids map of the plugin descriptors, read once per build, see [PluginDescriptors]. */
     fun pluginDescriptors(locations: List<Path>, logicRoots: List<Path>): Map<String, Set<String>> =
@@ -275,6 +287,7 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         contents.clear()
         hashers.clear()
         logicNamed.clear()
+        scripts.clear()
         descriptors.clear()
         logic.clear()
         candidates.clear()

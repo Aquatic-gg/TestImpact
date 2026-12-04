@@ -49,12 +49,33 @@ class LogicReachTest {
     @Test
     fun `an applier build directory among the inputs or a system property reaches the task`() {
         assertEquals(LogicVerdict.Applied, decide(":c", inputs = listOf(dir("a", "build", "generated"))))
-        assertEquals(LogicVerdict.Applied, decide(":c", inputs = listOf("on", dir("a", "build", "data.json"))))
+        assertEquals(LogicVerdict.Applied, decide(":c", inputs = listOf(dir("c", "src", "x"), dir("a", "build", "data.json"))))
     }
 
     @Test
-    fun `values of the inputs that are no absolute path are ignored`() {
-        assertEquals(LogicVerdict.NotApplied, decide(":c", inputs = listOf("on", "a/build/x", "")))
+    fun `an input that is not an absolute path is unresolved`() {
+        assertIs<LogicVerdict.Unresolved>(decide(":c", inputs = listOf("a/build/x")))
+    }
+
+    @Test
+    fun `a plugin class that no project applied is unresolved, not cleared`() {
+        val verdict = decide(":b", path = listOf(dir("b", "build", "classes")), map = snapshot.mapValues { it.value.first to applies() })
+        assertIs<LogicVerdict.Unresolved>(verdict)
+        assertTrue(verdict.detail.contains(plugin), verdict.detail)
+    }
+
+    @Test
+    fun `a transformed artifact in a build directory is unresolved on the path and among the inputs`() {
+        val transformed = dir("c", "build", ".transforms", "abc", "a.jar")
+        assertIs<LogicVerdict.Unresolved>(decide(":c", path = listOf(transformed)))
+        assertIs<LogicVerdict.Unresolved>(decide(":c", inputs = listOf(transformed)))
+    }
+
+    @Test
+    fun `a library that applies nothing keeps its own build directory under the root one`() {
+        val nested = snapshot + (":lib" to (dir("build", "lib") to applies()))
+        assertEquals(LogicVerdict.NotApplied, decide(":c", path = listOf(dir("build", "lib", "libs", "lib.jar")), map = nested))
+        assertEquals(LogicVerdict.Applied, decide(":c", path = listOf(dir("a", "build", "libs", "a.jar")), map = nested))
     }
 
     @Test
