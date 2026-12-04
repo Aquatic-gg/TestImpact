@@ -54,6 +54,17 @@ class NondeterministicApisTest {
     }
 
     @Test
+    fun `a java util random generator fetched without a seed is the random group`() {
+        val generator = "Ljava/util/random/RandomGenerator;"
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.random.RandomGenerator", "getDefault", "()$generator"))
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.random.RandomGenerator", "of", "(Ljava/lang/String;)$generator"))
+        assertEquals(NondeterministicApis.RANDOM, group("java.util.random.RandomGeneratorFactory", "create", "()$generator"))
+        assertEquals(NondeterministicApis.SEEDED, group("java.util.random.RandomGeneratorFactory", "create", "(J)$generator"))
+        assertEquals(NondeterministicApis.SEEDED, group("java.util.random.RandomGeneratorFactory", "create", "([B)$generator"))
+        assertEquals(0, group("java.util.random.RandomGenerator", "nextInt", "()I"))
+    }
+
+    @Test
     fun `a seeded random source is marked seeded and not flagged`() {
         assertEquals(NondeterministicApis.SEEDED, group("java.util.Random", "<init>", "(J)V"))
         assertEquals(NondeterministicApis.SEEDED, group("java.util.SplittableRandom", "<init>", "(J)V"))

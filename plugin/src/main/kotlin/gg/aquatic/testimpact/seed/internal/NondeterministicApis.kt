@@ -40,7 +40,9 @@ internal object NondeterministicApis {
     private const val KOTLIN_COLLECTIONS = "kotlin.collections."
     private val randomHelperOwners = setOf("kotlin.ranges.RangesKt", "kotlin.text.StringsKt", "kotlin.sequences.SequencesKt")
     private val randomHelpers = setOf("random", "randomOrNull", "shuffled", "shuffle")
-    private const val UUID ="java.util.UUID"
+    private const val RANDOM_GENERATOR = "java.util.random.RandomGenerator"
+    private const val RANDOM_GENERATOR_FACTORY = "java.util.random.RandomGeneratorFactory"
+    private const val UUID = "java.util.UUID"
     private const val NIO_CHANNELS = "java.nio.channels."
     private val channelSuffixes = listOf("SocketChannel", "DatagramChannel")
     private val networkPrefixes = listOf("java.net.", "javax.net.", "okhttp3.", "io.ktor.client.", "org.apache.http")
@@ -57,6 +59,7 @@ internal object NondeterministicApis {
     private val clockConstructors = setOf("java.util.Date", "java.util.GregorianCalendar")
     private const val CONSTRUCTOR = "<init>"
     private const val NO_ARGUMENTS = "()V"
+    private const val NO_ARGUMENTS_CALL = "()"
 
     /** The group bits of [bits] by name, in the order duration, clock, random, network, container. */
     fun names(bits: Int): List<String> = names.filter { bits and it.first != 0 }.map { it.second }
@@ -89,6 +92,8 @@ internal object NondeterministicApis {
         owner.startsWith(KOTLIN_TIME_SOURCE) -> DURATION
         owner == COLLECTIONS -> if (name == "shuffle" && descriptor == SHUFFLE_LIST) RANDOM else 0
         owner in randomHelperOwners || (owner.startsWith(KOTLIN_COLLECTIONS) && owner.endsWith("Kt")) -> if (name in randomHelpers && !takesRandom(descriptor)) RANDOM else 0
+        owner == RANDOM_GENERATOR -> if (name == "getDefault" || name == "of") RANDOM else 0
+        owner == RANDOM_GENERATOR_FACTORY -> if (name == "create") (if (descriptor.startsWith(NO_ARGUMENTS_CALL)) RANDOM else SEEDED) else 0
         owner == UUID -> if (name == "randomUUID") RANDOM else 0
         owner == CALENDAR -> if (name == "getInstance") CLOCK else 0
         owner in clockConstructors -> if (name == CONSTRUCTOR && descriptor == NO_ARGUMENTS) CLOCK else 0

@@ -171,15 +171,35 @@ class ClosureKeysTest {
 
     @Test
     fun `a class that only looks up a named class by a constant name is keyed and its key moves with the named class`() {
-        val seeds = listOf(seed("p.A"), seed("p.B", literals = listOf("p.D"), dynamic = true, cacheDynamic = false), seed("p.C"), seed("p.D"))
-        val before = project(chain, seeds).keys()
-        val after = project(chain, seeds, versions = mapOf("p.D" to "2")).keys()
+        val classes = listOf(facts("p.A", "p.B"), facts("p.B"), facts("q.D"))
+        val seeds = listOf(seed("p.A"), seed("p.B", literals = listOf("q.D"), dynamic = true, cacheDynamic = false), seed("q.D"))
+        val before = project(classes, seeds).keys()
+        val after = project(classes, seeds, versions = mapOf("q.D" to "2")).keys()
 
         assertNull(before.refusal("p.A"))
         assertNull(before.refusal("p.B"))
         assertNotNull(before.key("p.A"))
         assertNotEquals(before.key("p.A"), after.key("p.A"))
         assertNotEquals(before.key("p.B"), after.key("p.B"))
+    }
+
+    @Test
+    fun `a class that only looks up constant names does not depend on the rest of its package`() {
+        val classes = listOf(facts("p.B"), facts("p.Sibling"), facts("q.D"))
+        val seeds = listOf(
+            seed("p.B", literals = listOf("q.D"), dynamic = true, cacheDynamic = false),
+            seed("p.Sibling", nondeterministic = clock),
+            seed("q.D"),
+        )
+        val before = project(classes, seeds).keys()
+        val after = project(classes, seeds, versions = mapOf("p.Sibling" to "2")).keys()
+
+        assertNull(before.refusal("p.B"))
+        assertEquals(before.key("p.B"), after.key("p.B"))
+
+        val withRule = project(classes, seeds).keys(SeedRules.of(listOf("q"), emptyList()))
+        assertEquals(KeyRefusal.DYNAMIC, withRule.refusal("q.D"))
+        assertEquals(KeyRefusal.DYNAMIC, withRule.refusal("p.B"))
     }
 
     @Test

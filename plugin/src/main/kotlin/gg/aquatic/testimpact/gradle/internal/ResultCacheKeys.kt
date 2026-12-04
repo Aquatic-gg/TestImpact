@@ -70,6 +70,7 @@ internal object ResultCacheKeys {
         val merged = DependencyGraph.of(readable)
         val seedGraph = SeedGraph.of(scanned.inputs, rules)
         val fixtures = fixtureClasses(input, graph)
+            ?: return ResultCacheLookup.Keys.Unavailable("the class graph is incomplete")
         val policy = NondeterminismPolicy(tests.graph.classes.toHashSet(), request.trust, fixtures)
         val closure = ClosureKeys.of(merged, seedGraph, contents(tests, others), policy)
         val globals = globalDigest(input, merged, closure)
@@ -100,10 +101,12 @@ internal object ResultCacheKeys {
         )
     }
 
-    private fun fixtureClasses(input: TestTaskInput, graph: (List<Path>) -> ClassGraphResult): Set<String> {
+    /** The classes of the fixture roots, or null when they cannot be scanned completely: no trust is then lifted by guessing. */
+    private fun fixtureClasses(input: TestTaskInput, graph: (List<Path>) -> ClassGraphResult): Set<String>? {
         if (input.fixtureRoots.isEmpty()) return emptySet()
         val fixtures = input.otherRoots.filter { normal(it) in input.fixtureRoots }
-        val scan = graph(fixtures) as? ClassGraphResult.Known ?: return emptySet()
+        val scan = graph(fixtures) as? ClassGraphResult.Known ?: return null
+        if (scan.unreadable.isNotEmpty()) return null
         return scan.graph.classes.toHashSet()
     }
 
