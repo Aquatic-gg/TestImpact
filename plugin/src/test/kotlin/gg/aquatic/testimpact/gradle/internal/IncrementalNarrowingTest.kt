@@ -51,14 +51,14 @@ class IncrementalNarrowingTest {
     private fun known(selected: Int, candidates: Int = 20, recognised: Boolean = true, unreadable: List<UnreadableClass> = emptyList()) =
         Selection.Known(":test", List(selected) { test("t.T$it", recognised) }, if (recognised) candidates else 0, candidates, unreadable)
 
-    private val detection = detection(changed("A.kt"), changed("B.kt"))
+    private val detection = detection(changed("a/A.kt"), changed("b/B.kt"))
 
     private fun decide(selection: Selection) = SelectionDecision.decide(selection, detection, settings, TestImpactMode.AUTO, false, 1)
 
     private fun narrow(
         first: Selection,
         stored: Pair<TreeSnapshot, String>?,
-        candidate: TreeSnapshot = tree(entry("A.kt"), entry("B.kt", hash2)),
+        candidate: TreeSnapshot = tree(entry("a/A.kt"), entry("b/B.kt", hash2)),
         red: RedState = RedState.NONE,
         second: Selection = known(1),
     ): IncrementalNarrowing.Narrowed = IncrementalNarrowing.narrow(
@@ -72,7 +72,7 @@ class IncrementalNarrowingTest {
         ::decide,
     )
 
-    private val stored = tree(entry("A.kt"), entry("B.kt")) to "abcdef012345"
+    private val stored = tree(entry("a/A.kt"), entry("b/B.kt")) to "abcdef012345"
 
     @Test
     fun `no snapshot keeps the first decision and counts the git diff`() {
@@ -91,11 +91,11 @@ class IncrementalNarrowingTest {
         val result = narrow(known(5), stored, second = known(1))
 
         assertEquals(IncrementalOutcome.State.USED, result.outcome.state)
-        assertEquals(listOf("B.kt"), result.outcome.delta)
+        assertEquals(listOf("b/B.kt"), result.outcome.delta)
         assertEquals("abcdef012345", result.outcome.snapshotId)
         assertEquals(5, result.outcome.gitDiffSelected)
         assertEquals(listOf("t.T0"), result.decision.selected.map { it.className })
-        assertEquals(listOf("A.kt", "B.kt"), result.decision.changedFiles)
+        assertEquals(listOf("a/A.kt", "b/B.kt"), result.decision.changedFiles)
         assertEquals(1, (result.selection as Selection.Known).tests.size)
     }
 
@@ -107,7 +107,7 @@ class IncrementalNarrowingTest {
         val result = IncrementalNarrowing.narrow(
             first,
             decide(first),
-            SnapshotCandidate(tree(entry("A.kt"), entry("B.kt", hash2)), Path.of(".")),
+            SnapshotCandidate(tree(entry("a/A.kt"), entry("b/B.kt", hash2)), Path.of(".")),
             detection.files,
             tree() to "bbbbbbbbbbbb",
             RedState.NONE,
@@ -119,7 +119,7 @@ class IncrementalNarrowingTest {
         assertEquals(0, selections, "the delta is the full diff, so the first selection stands")
         assertEquals(5, result.decision.selected.size)
         assertEquals(IncrementalOutcome.State.USED, result.outcome.state)
-        assertEquals(listOf("A.kt", "B.kt"), result.outcome.delta)
+        assertEquals(listOf("a/A.kt", "b/B.kt"), result.outcome.delta)
         assertEquals(ref, result.outcome.baseline)
         assertTrue(result.outcome.describe(2).startsWith("compared with baseline ${"b".repeat(40)} of 2026-12-02T10:00:00Z: 2 of 2"))
     }
@@ -133,7 +133,7 @@ class IncrementalNarrowingTest {
 
     @Test
     fun `an unchanged tree selects nothing`() {
-        val result = narrow(known(5), stored, candidate = tree(entry("A.kt"), entry("B.kt")), second = known(0))
+        val result = narrow(known(5), stored, candidate = tree(entry("a/A.kt"), entry("b/B.kt")), second = known(0))
 
         assertEquals(IncrementalOutcome.State.USED, result.outcome.state)
         assertEquals(TaskOutcome.EMPTY, result.decision.outcome)
@@ -206,7 +206,7 @@ class IncrementalNarrowingTest {
 
     @Test
     fun `a refused snapshot is reported with its reason and the first decision stays`() {
-        val other = tree(entry("A.kt"), entry("B.kt")).copy(toolchain = "21") to "id1"
+        val other = tree(entry("a/A.kt"), entry("b/B.kt")).copy(toolchain = "21") to "id1"
         val result = narrow(known(5), other)
 
         assertEquals(IncrementalOutcome.State.IGNORED, result.outcome.state)
@@ -239,7 +239,7 @@ class IncrementalNarrowingTest {
         val first = known(5)
         val firstDecision = decide(first)
         val result = IncrementalNarrowing.narrow(
-            first, firstDecision, SnapshotCandidate(tree(entry("A.kt"), entry("B.kt")), Path.of(".")), detection.files, null,
+            first, firstDecision, SnapshotCandidate(tree(entry("a/A.kt"), entry("b/B.kt")), Path.of(".")), detection.files, null,
             RedState.NONE, { error("no snapshot, no second selection") }, ::decide,
         )
 

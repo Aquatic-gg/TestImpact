@@ -5,6 +5,8 @@ internal class SourceText private constructor(
     val language: Language,
     val lines: List<String>,
     private val endings: List<String>,
+    /** True for a data file that is no classpath resource: it lies in a source set but outside a `resources` folder. */
+    val isDataFile: Boolean,
 ) {
     /** Same length as [lines]; string and comment contents are blanked so structure can be matched without false hits. */
     val code: List<String> = if (language.isCode) blank(lines) else lines
@@ -16,6 +18,7 @@ internal class SourceText private constructor(
         YAML(false),
         JSON(false),
         TEXT(false),
+        GRADLE(false),
     }
 
     fun replaceLine(index: Int, replacement: String): String = buildString {
@@ -34,6 +37,13 @@ internal class SourceText private constructor(
             "json" to Language.JSON,
             "txt" to Language.TEXT,
         )
+        private val DATA_LANGUAGES = RESOURCE_LANGUAGES - setOf("properties", "yml", "yaml") + mapOf(
+            "md" to Language.TEXT,
+            "adoc" to Language.TEXT,
+            "rst" to Language.TEXT,
+            "csv" to Language.TEXT,
+        )
+        private const val SCRIPT_MARKER = "recall-mutant"
 
         private val SCENARIO_MARK = Regex("""(?m)^\s*#\s*recall-scenario:""")
 
@@ -57,8 +67,14 @@ internal class SourceText private constructor(
             }
             lines += content.substring(start)
             endings += ""
-            return SourceText(language, lines, endings)
+            return SourceText(language, lines, endings, isDataFile(path, content, language))
         }
+
+        private fun isDataFile(path: String, content: String, language: Language): Boolean =
+            !language.isCode && language != Language.GRADLE && !isResource("/$path", content)
+
+        private fun isResource(rooted: String, content: String): Boolean =
+            "/src/main/resources/" in rooted || SCENARIO_MARK.containsMatchIn(content)
 
         private fun languageOf(path: String, content: String): Language? {
             val extension = path.substringAfterLast('.', "").lowercase()
@@ -66,7 +82,9 @@ internal class SourceText private constructor(
             return when {
                 extension == "kt" && inCodeRoot(rooted) -> Language.KOTLIN
                 extension == "java" && inCodeRoot(rooted) -> Language.JAVA
-                "/src/main/resources/" in rooted || SCENARIO_MARK.containsMatchIn(content) -> RESOURCE_LANGUAGES[extension]
+                path.endsWith(".gradle.kts") -> if (SCRIPT_MARKER in content) Language.GRADLE else null
+                isResource(rooted, content) -> RESOURCE_LANGUAGES[extension]
+                "/src/" in rooted && "/resources/" !in rooted -> DATA_LANGUAGES[extension]
                 else -> null
             }
         }

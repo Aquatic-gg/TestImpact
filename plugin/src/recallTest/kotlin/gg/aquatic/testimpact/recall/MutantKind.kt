@@ -1,6 +1,10 @@
 package gg.aquatic.testimpact.recall
 
-/** What a mutant changes; the kinds are disjoint, a line inside an overriding function is only ever [CHANGE_INHERITED]. */
+/**
+ * What a mutant changes; the kinds are disjoint: a line inside an overriding function is only ever [CHANGE_INHERITED], a
+ * file on the classpath resource path is [CHANGE_RESOURCE], a data file next to the sources that is no resource folder is
+ * [CHANGE_DATA_FILE], and a marked line of a module build script is [CHANGE_BUILD_SCRIPT].
+ */
 internal enum class MutantKind {
     NEGATE_CONDITION,
     RETURN_DEFAULT,
@@ -8,4 +12,6 @@ internal enum class MutantKind {
     CHANGE_CONSTANT,
     CHANGE_INHERITED,
     CHANGE_RESOURCE,
+    CHANGE_BUILD_SCRIPT,
+    CHANGE_DATA_FILE,
 }

@@ -8,10 +8,15 @@ internal class IncrementalMode(val scenario: IncrementalScenario) : HarnessMode 
     override val selection: SelectionMode = SelectionMode.INCREMENTAL
     override val incremental: Boolean = true
 
+    /**
+     * A build-script mutant is left out: a change rule runs the tasks it reaches in full, so no snapshot state is promised
+     * and it is measured by the git-diff mode, where it is decided like any other full run.
+     */
     override fun sample(planned: List<Mutant>): List<Mutant> {
-        val prior = HarnessModes.priorFile(planned) ?: return planned.take(SAMPLE)
-        val head = planned.take(SAMPLE)
-        return head + planned.drop(SAMPLE).filter { it.path == prior }.take(IN_PRIOR)
+        val measurable = planned.filter { it.kind != MutantKind.CHANGE_BUILD_SCRIPT }
+        val prior = HarnessModes.priorFile(measurable) ?: return measurable.take(SAMPLE)
+        val head = measurable.take(SAMPLE)
+        return head + measurable.drop(SAMPLE).filter { it.path == prior }.take(IN_PRIOR)
     }
 
     override fun prepare(environment: ModeEnvironment): PreparedMode = IncrementalPreparation.of(scenario, environment)

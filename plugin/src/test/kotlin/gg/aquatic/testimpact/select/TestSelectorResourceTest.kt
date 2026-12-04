@@ -334,6 +334,32 @@ class TestSelectorResourceTest {
         assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, unknown.reason)
     }
 
+    private fun selectData(path: String, classes: List<SeedFacts> = exactClasses): Selection {
+        val change = OtherChange("data.json", listOf(path), emptyList())
+        val seeds = SeedSet(emptyList(), others = listOf(change), data = listOf(change))
+        val inputs = SeedInputs(classes, packaged)
+        return TestSelector.select(input, seeds, scan, SeedRules.NONE) { SeedResult.Known(inputs) }
+    }
+
+    @Test
+    fun `a data file no string of the task names selects nothing`() {
+        assertEquals(emptyList(), assertIs<Selection.Known>(selectData("m/src/test/data/expected.json")).tests)
+    }
+
+    @Test
+    fun `a data file a class names by its path runs in full`() {
+        val reader = read("other.DataReader", strings = listOf("src/test/data/expected.json"))
+        val unknown = assertIs<Selection.Unknown>(selectData("m/src/test/data/expected.json", classes = exactClasses + reader))
+        assertEquals(SelectionUnknownReason.CHANGE_NOT_MAPPED, unknown.reason)
+        assertContains(unknown.detail, "data.json")
+    }
+
+    @Test
+    fun `a data file a class names by another file name selects nothing`() {
+        val reader = read("other.DataReader", strings = listOf("src/test/data/other.json"))
+        assertIs<Selection.Known>(selectData("m/src/test/data/expected.json", classes = exactClasses + reader))
+    }
+
     @Test
     fun `a deleted docs file runs in full but an edited one selects nothing`() {
         val deleted = assertIs<Selection.Unknown>(selectOther("docs/guide.md", gone = listOf("docs/guide.md")))
