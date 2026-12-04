@@ -67,6 +67,12 @@ class DependencyDiffVetoTest {
     }
 
     @Test
+    fun `the argument-less project of a test suite dependency names the project itself and is not a veto`() {
+        assertNull(DependencyDiff.veto("testing {\n    suites {\n        register<JvmTestSuite>(\"it\") {\n            dependencies { implementation(project()) }\n        }\n    }\n}\n"))
+        assertNotNull(DependencyDiff.veto("dependencies { implementation(project()) }\nproject(\":x\").tasks"))
+    }
+
+    @Test
     fun `comments and imports do not veto and a coordinate named like a token does not either`() {
         assertNull(DependencyDiff.veto("// the parent module, see rootProject\nimport org.gradle.api.Project\n"))
         assertNull(DependencyDiff.veto("dependencies {\n    implementation(\"org.example:ext:1\")\n}\n"))

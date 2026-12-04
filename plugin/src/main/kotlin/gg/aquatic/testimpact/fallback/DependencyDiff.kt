@@ -219,8 +219,11 @@ internal object DependencyDiff {
         return token to { line -> compiled.containsMatchIn(line) }
     }
 
-    /** A `project(...)` that is not an operand of a dependency declaration reads or configures another project. */
-    private val PROJECT_CALL = Regex("\\bproject\\s*\\(")
+    /**
+     * A `project(path)` that is not an operand of a dependency declaration reads or configures another project. The
+     * argument-less `project()` of a test suite dependency names the project itself.
+     */
+    private val PROJECT_CALL = Regex("\\bproject\\s*\\((?!\\s*\\))")
 
     private val VETOES: List<Pair<String, (String) -> Boolean>> = listOf(
         literal("System.setProperty"),
