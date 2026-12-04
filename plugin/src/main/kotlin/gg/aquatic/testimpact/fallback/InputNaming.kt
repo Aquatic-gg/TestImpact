@@ -41,12 +41,14 @@ internal class InputNaming(
     init {
         val paths = RepoPaths(top)
         val repo = absolute(top)
-        val base = if (workingDir.isBlank()) null else parse(workingDir)
+        val base = if (workingDir.isBlank()) null else plain(workingDir)
         var all = unreadable
         val found = LinkedHashSet<String>()
-        val candidates = (inputFiles + propertyValues.flatMap { pieces(it) })
-            .filterNot(::isCompiledArtifact)
-            .mapNotNull { text -> parse(text)?.let { resolveAgainst(base, it) } }
+        val candidates = (
+            inputFiles.filterNot(::isCompiledArtifact).map(::plain) +
+                propertyValues.flatMap { pieces(it) }.filterNot(::isCompiledArtifact).map(::parse)
+            )
+            .mapNotNull { path -> path?.let { resolveAgainst(base, it) } }
         for (candidate in candidates) {
             val relative = paths.relativize(candidate)
             when {
@@ -90,7 +92,8 @@ internal class InputNaming(
         text.endsWith(".class", ignoreCase = true) || text.endsWith(".jar", ignoreCase = true)
 
     /**
-     * The path of [text]. A glob names the directory before its first wildcard on every platform, so the files it
+     * The path of a property, argument or environment value [text]; declared input files and the working directory are
+     * real paths and go through [plain], since a checkout may have `[` or `{` in its path. A glob names the directory before its first wildcard on every platform, so the files it
      * matches are named and the other values stay.
      */
     private fun parse(text: String): Path? =

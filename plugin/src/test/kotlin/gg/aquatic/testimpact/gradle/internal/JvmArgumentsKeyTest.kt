@@ -8,8 +8,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertEquals
 
 class JvmArgumentsKeyTest {
 
@@ -30,14 +29,13 @@ class JvmArgumentsKeyTest {
     }
 
     @Test
-    fun `a provider that throws does not fail the key and no stored result matches it`() {
+    fun `a provider that throws does not fail the key and leaves the task unkeyed`() {
         val test = testTask()
         test.jvmArgumentProviders.add(CommandLineArgumentProvider { throw IllegalStateException("not yet") })
 
         val first = TestTaskWiring.jvmArguments(test)
-        val second = TestTaskWiring.jvmArguments(test)
 
-        assertTrue(first.isNotEmpty())
-        assertNotEquals(first, second)
+        assertEquals(listOf(ResultCacheRequest.UNREADABLE_ARGUMENTS), first)
+        assertEquals(first, TestTaskWiring.jvmArguments(test))
     }
 }

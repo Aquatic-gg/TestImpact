@@ -64,6 +64,21 @@ class InputNamingTest {
     }
 
     @Test
+    fun `a checkout path with brackets and braces still narrows the declared inputs`() {
+        val odd = Files.createDirectories(top.resolve("we[ir]d{x}")).toRealPath()
+        val declared = odd.resolve("core/src/test/tables/quota.csv").toString()
+        val working = odd.resolve("core").toString()
+
+        val byInput = InputNaming(odd, listOf(declared), emptyList(), working, false)
+        assertTrue(byInput.names(csv))
+        assertFalse(byInput.names("core/src/main/other/x.csv"))
+
+        val byValue = InputNaming(odd, emptyList(), listOf("src/test/tables"), working, false)
+        assertTrue(byValue.names(csv))
+        assertFalse(byValue.names("core/src/main/other/x.csv"))
+    }
+
+    @Test
     fun `a windows path is read on windows`() {
         assumeTrue(System.getProperty("os.name").lowercase().contains("windows"))
         val real = top.toRealPath().resolve("core/src/test/tables").toString()

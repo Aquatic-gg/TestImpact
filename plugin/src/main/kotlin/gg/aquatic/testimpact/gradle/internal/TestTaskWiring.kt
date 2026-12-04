@@ -25,7 +25,6 @@ import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.testing.Test
 import java.io.IOException
-import java.util.UUID
 
 /**
  * Connects every Test task of a project to its selection task. Runs once after the project is evaluated: that is when
@@ -355,13 +354,14 @@ internal object TestTaskWiring {
 
     /**
      * The JVM arguments of [test] for a result-cache key. An argument provider that throws (or depends on the execution)
-     * must not fail the build while the key is resolved, so its arguments become a value that no stored result carries.
+     * must not fail the build while the key is resolved, so its arguments become a marker that leaves the task without keys:
+     * no stored result is reused and none is recorded.
      */
     internal fun jvmArguments(test: Test): List<String> = try {
         test.allJvmArgs.toList()
     } catch (e: Exception) {
-        test.logger.info("testImpact: the JVM arguments of '{}' cannot be read, no stored result matches ({})", test.path, e.javaClass.name)
-        listOf("-Dtestimpact.unreadableArguments=" + UUID.randomUUID())
+        test.logger.info("testImpact: the JVM arguments of '{}' cannot be read, the task is not keyed ({})", test.path, e.javaClass.name)
+        listOf(ResultCacheRequest.UNREADABLE_ARGUMENTS)
     }
 
     /** The file the durations of the Test task [name] are recorded in. */

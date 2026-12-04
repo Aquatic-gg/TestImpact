@@ -16,4 +16,10 @@ internal data class ResultCacheRequest(
     val environment: Map<String, String>,
     val workingDir: String,
     val trust: List<String> = emptyList(),
-) : Serializable
+) : Serializable {
+
+    companion object {
+        /** The only argument of a task whose JVM arguments could not be read; a request that has it is never keyed. */
+        const val UNREADABLE_ARGUMENTS = "-Dtestimpact.unreadableArguments"
+    }
+}
