@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.escalation.internal.QuickPhaseSpec
 import gg.aquatic.testimpact.escalation.internal.QuickTaskSettings
 import gg.aquatic.testimpact.escalation.internal.RedRecorder
 import gg.aquatic.testimpact.escalation.state.RunPhase
+import gg.aquatic.testimpact.gradle.internal.TaskKey
 import gg.aquatic.testimpact.gradle.internal.TestImpactMode
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -38,6 +39,7 @@ internal object EscalationWiring {
         val state = stateFile(project, name)
         val service = project.gradle.sharedServices.registerIfAbsent(EscalationServiceName.value, EscalationService::class.java) {}
         val userPath = project.absoluteProjectPath(name)
+        val userKey = TaskKey.of(project.buildTreePath, name)
         val quickPath = project.absoluteProjectPath(quickName)
         val own = mutableSetOf<Any>(select)
         val quick = project.tasks.register(quickName, Test::class.java) { task ->
@@ -54,15 +56,15 @@ internal object EscalationWiring {
             task.onlyIf(QuickPhaseSpec.REASON, QuickPhaseSpec(state, selection, mode == TestImpactMode.AUTO, userTests || launched(project), baseline))
             task.outputs.upToDateWhen(NotEscalated.Never)
             task.outputs.cacheIf("TestImpact: the quick phase is no verdict", NotEscalated.Never)
-            task.doFirst(RedRecorder(state, service, userPath, RunPhase.QUICK, baseline))
+            task.doFirst(RedRecorder(state, service, userKey, RunPhase.QUICK, baseline, userPath))
             task.doFirst(QuickPhaseAction(state, selection))
-            task.doLast(QuickPhaseAction.Done(service, userPath))
+            task.doLast(QuickPhaseAction.Done(service, userKey))
         }
         own.add(quick)
         project.gradle.taskGraph.whenReady { graph ->
             if (graph.hasTask(quickPath) && !graph.hasTask(userPath)) quick.get().ignoreFailures = false
         }
-        Escalation(state, service, quick, quickPath)
+        Escalation(state, service, quick, quickPath, userKey)
     } catch (e: Exception) {
         project.logger.warn(
             "TestImpact: could not add the quick task for '{}' in {}, it follows the selection only ({}: {})",

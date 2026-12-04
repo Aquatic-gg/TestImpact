@@ -16,6 +16,7 @@ import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
 import gg.aquatic.testimpact.fallback.ModuleReach
+import gg.aquatic.testimpact.fallback.InputNaming
 import gg.aquatic.testimpact.fallback.RunRecord
 import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.fallback.ScriptReach
@@ -48,6 +49,7 @@ import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
+import org.gradle.api.logging.Logging
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSet
@@ -91,9 +93,14 @@ internal class SelectionRun private constructor(
     private val baselineDir: File,
     private val buildTreePath: String,
     private val gradleUserHome: File,
+    /** The input files and system property values of the task, which name a data file the test reads. */
+    private val testInputs: TestInputCapture,
 ) {
 
     val taskPath: String get() = capture.taskPath
+
+    /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
+    val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
 
     /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
     private class ScriptText(val content: String?, val exists: Boolean)
@@ -367,7 +374,9 @@ internal class SelectionRun private constructor(
     /**
      * What the change rules may narrow for this task: the documentation and data files of a source tree, unless the
      * setting keeps `unknown-file-type` broad, and the build script of a module whose change is coordinate-only, unless
-     * the setting keeps `build-logic` broad. Build scripts are read from the worktree, each once.
+     * the setting keeps `build-logic` broad. A data file stays a full run when the Test inputs, a system property
+     * value, an argument provider or an added environment variable of the task names it, or a build script does. Build
+     * scripts are read from the worktree, each once.
      */
     private fun reachOf(
         settings: SelectionSettings,
@@ -401,10 +410,19 @@ internal class SelectionRun private constructor(
             }
         }
         val rootDir = paths.relativize(settingsDir.toPath())
-        // A data file is named by a script above it or of the task's project, by a script one of those applies, or by
-        // the build logic, which may run for any project; build logic that cannot be read names everything.
+        // A data file is named by an input of the Test task or the value of a property it sets, by a script above it or
+        // of the task's project, by a script one of those applies, or by the build logic, which may run for any
+        // project; build logic that cannot be read names everything. The inputs are read when the first data file asks.
+        val inputNaming by lazy {
+            val given = testInputs.read()
+            given.unreadable?.let {
+                Logging.getLogger(SelectionRun::class.java)
+                    .info("TestImpact {}: the Test inputs could not be read ({}), every data file counts as named", taskPath, it)
+            }
+            InputNaming(top, given.inputFiles, given.propertyValues, given.workingDir, given.unreadable != null)
+        }
         val dataNamed = { path: String ->
-            anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
+            inputNaming.names(path) || anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
                 val scriptDir = script.substringBeforeLast('/', "")
                 ScriptNaming.names(path, scriptDir, text) ||
                     (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
@@ -521,6 +539,7 @@ internal class SelectionRun private constructor(
                 baselineDirectory(project.gradle.gradleUserHomeDir),
                 project.buildTreePath,
                 project.gradle.gradleUserHomeDir,
+                TestInputCapture.of(project, test),
             )
         }
 

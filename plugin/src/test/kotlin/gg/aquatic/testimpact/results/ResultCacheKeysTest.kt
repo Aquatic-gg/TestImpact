@@ -111,6 +111,15 @@ class ResultCacheKeysTest {
     }
 
     @Test
+    fun `unreadable jvm arguments leave the task without keys`() {
+        val unreadable = request.copy(jvmArgs = listOf(ResultCacheRequest.UNREADABLE_ARGUMENTS))
+
+        val result = assertIs<ResultCacheLookup.Keys.Unavailable>(keys(request = unreadable))
+
+        assertEquals("the JVM arguments cannot be read", result.reason)
+    }
+
+    @Test
     fun `an incomplete class graph makes the task unavailable`() {
         assertIs<ResultCacheLookup.Keys.Unavailable>(keys(tests = ClassGraphResult.Unknown(emptyList())))
         assertIs<ResultCacheLookup.Keys.Unavailable>(keys(others = ClassGraphResult.Unknown(emptyList())))

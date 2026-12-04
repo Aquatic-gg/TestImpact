@@ -7,7 +7,8 @@ package gg.aquatic.testimpact.fallback
  * @property dataFiles whether a documentation or data file in a source tree is left to the seed selection, which runs
  * everything only when a string of the task names it, instead of a full run for its kind alone.
  * @property dataNamed whether a build script the task depends on names the data file at a repo-relative path (a code
- * generator input, a `processResources { from(..) }` directory), see [ScriptNaming]: such a file keeps its full run.
+ * generator input, a `processResources { from(..) }` directory), see [ScriptNaming], or the declared input files and
+ * system property values of the task do, see [InputNaming]: such a file keeps its full run.
  * @property scripts what a changed build script at a repo-relative path means for the task; null keeps every script on
  * the full run.
  */

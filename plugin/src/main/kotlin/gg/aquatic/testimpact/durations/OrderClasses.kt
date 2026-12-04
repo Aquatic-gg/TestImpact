@@ -22,6 +22,7 @@ internal class OrderClasses(
     private val orderFile: Provider<RegularFile>,
     private val ordererJar: Provider<RegularFile>,
     private val service: Provider<SelectionInputsService>,
+    private val taskKey: String,
     private val order: Boolean = true,
     private val autoForks: Boolean = false,
 ) : Action<Task> {
@@ -51,7 +52,7 @@ internal class OrderClasses(
             test.systemProperty(UserOrderer.PROPERTY, ORDERER_CLASS)
             test.systemProperty(ORDER_FILE_PROPERTY, path.toAbsolutePath().toString())
         } catch (e: Exception) {
-            if (service.get().warnOnce("order:${task.path}")) {
+            if (service.get().warnOnce("order:$taskKey")) {
                 logger.warn("TestImpact {}: the class order could not be applied, the classes run unordered ({}: {})", task.path, e.javaClass.name, e.message)
             }
         }
