@@ -91,6 +91,15 @@ class CorpusRecallTest {
                 "the data file a test names did not keep the full run with $UNKNOWN_FILE_TYPE:\n$text",
             )
         }
+        val handed = data.filter { it.observation.mutant.path == INPUT_DATA }
+        assertTrue(handed.isNotEmpty(), "the data file only a test input and a system property hand to the test was not mutated:\n$text")
+        for (quota in handed) {
+            assertTrue(quota.isKilled && quota.outcome == Outcome.CAUGHT, "the data file handed to the test escaped:\n$text")
+            assertTrue(
+                quota.observation.fullFallback && UNKNOWN_FILE_TYPE in quota.observation.fallbackRules,
+                "the data file a test input names did not keep the full run with $UNKNOWN_FILE_TYPE:\n$text",
+            )
+        }
 
         val wide = of(MutantKind.CHANGE_CONSTANT).filter { it.observation.mutant.path.startsWith(WIDE_MODULE) }
         assertEquals(1, wide.size, "the one-module wide constant was not planned exactly once:\n$text")
@@ -138,6 +147,13 @@ class CorpusRecallTest {
 
         /** A data file `core.ExpectedDataTest` reads by its file name and the core build script declares as a test input. */
         const val READ_DATA = "core/src/test/data/expected.json"
+
+        /**
+         * A table that no string of the build or the tests names: the folder reaches the test as an input and a property.
+         * Naming keeps the full run (`unknown-file-type`), which is why this mutant is not narrowed; the functional
+         * tests of the fallback rules show the file that nothing names being narrowed.
+         */
+        const val INPUT_DATA = "api/src/test/tables/quota.csv"
 
         val UNKNOWN_FILE_TYPE = FullRunRule.UNKNOWN_FILE_TYPE.id
 

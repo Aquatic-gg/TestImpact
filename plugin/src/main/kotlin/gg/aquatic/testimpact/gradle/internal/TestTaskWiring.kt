@@ -23,7 +23,6 @@ import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
 import java.io.IOException
 
@@ -136,7 +135,7 @@ internal object TestTaskWiring {
                 task.resultCacheTrust.set(trust)
                 val providers = project.providers
                 val projectDir = project.projectDir.toPath()
-                task.jvmArgs.set(providers.provider { testTask.get().allJvmArgs })
+                task.jvmArgs.set(providers.provider { jvmArguments(testTask.get()) })
                 task.environment.set(providers.provider { addedEnvironment(testTask.get()) })
                 task.workingDir.set(
                     providers.provider { KeyInputs.relativeWorkingDir(projectDir, testTask.get().workingDir.toPath()) },
@@ -150,10 +149,14 @@ internal object TestTaskWiring {
         testTask.configure { test ->
             test.usesService(selectionInputs)
             test.dependsOn(select)
-            test.inputs.file(selection.filter { it.asFile.isFile })
-                .withPropertyName("testImpactSelection")
-                .withPathSensitivity(PathSensitivity.NONE)
-                .optional()
+            // The selection as a property and not as an input file built on the select task's output: such a file makes
+            // test.inputs.files unreadable before the select task ran, which the data file naming of the selection needs.
+            // A file input checked for existence would instead drop the configuration cache entry at the next build,
+            // since the check is recorded at store time. The provider is tied to the select task, so it is read after it.
+            test.inputs.property(
+                "testImpactSelection",
+                selection.map { file -> file.asFile.takeIf { it.isFile }?.readText().orEmpty() },
+            )
             // The file of an earlier build stays on disk when the selection task is excluded; without this marker such
             // a run would look like the partial run that wrote the file.
             val taskKey = TaskKey.of(project.buildTreePath, test.name)
@@ -331,7 +334,7 @@ internal object TestTaskWiring {
         // report task; a transform that captured the task could not be stored.
         return providers.provider {
             ResultCacheRequest(
-                test.allJvmArgs.toList(),
+                jvmArguments(test),
                 addedEnvironment(test),
                 KeyInputs.relativeWorkingDir(projectDir, test.workingDir.toPath()),
                 trust,
@@ -347,6 +350,18 @@ internal object TestTaskWiring {
      */
     private fun addedEnvironment(test: Test): Map<String, String> =
         KeyInputs.addedEnvironment(test.environment.mapValues { it.value.toString() }, ProcessBuilder().environment())
+
+    /**
+     * The JVM arguments of [test] for a result-cache key. An argument provider that throws (or depends on the execution)
+     * must not fail the build while the key is resolved, so its arguments become a marker that leaves the task without keys:
+     * no stored result is reused and none is recorded.
+     */
+    internal fun jvmArguments(test: Test): List<String> = try {
+        test.allJvmArgs.toList()
+    } catch (e: Exception) {
+        test.logger.info("testImpact: the JVM arguments of '{}' cannot be read, the task is not keyed ({})", test.path, e.javaClass.name)
+        listOf(ResultCacheRequest.UNREADABLE_ARGUMENTS)
+    }
 
     /** The file the durations of the Test task [name] are recorded in. */
     internal fun durationsFile(project: Project, name: String): Provider<RegularFile> =
