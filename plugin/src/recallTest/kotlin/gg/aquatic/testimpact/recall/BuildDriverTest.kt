@@ -44,6 +44,47 @@ class BuildDriverTest {
     }
 
     @Test
+    fun `a configuration cache failure after green tasks is named with its problems`() {
+        val output = listOf(
+            "> Task :api:test", "", "FAILURE: Build failed with an exception.", "", "* What went wrong:",
+            "Configuration cache problems found in this build.", "", "2 problems were found storing the configuration cache.",
+            "- Task `:api:test` of type `org.gradle.api.tasks.testing.Test`: cannot serialize Gradle script object references.",
+            "  See https://docs.gradle.org/9.9.1/userguide/configuration_cache_requirements.html", "", "* Try:",
+            "> Run with --stacktrace option to get the stack trace.", "", "BUILD FAILED in 46s",
+        ).joinToString("\r\n")
+        val failure = "Configuration cache problems found in this build. | 2 problems were found storing the configuration cache. | " +
+            "- Task `:api:test` of type `org.gradle.api.tasks.testing.Test`: cannot serialize Gradle script object references."
+        assertEquals(listOf(failure), BuildDriver.buildFailures(output))
+        assertEquals(listOf("build failed: $failure"), BuildDriver.failureNotes(output))
+    }
+
+    @Test
+    fun `failed tasks keep their reasons and only failures no task owns are build failures`() {
+        val output = listOf(
+            "FAILURE: Build completed with 2 failures.", "", "1: Task failed with an exception.", "-----------", "* What went wrong:",
+            "Execution failed for task ':wide:test'.", "> There were failing tests.", "",
+            "==============================================================================", "", "2: Task failed with an exception.",
+            "-----------", "* What went wrong:", "Configuration cache problems found in this build.", "",
+            "==============================================================================", "BUILD FAILED in 1s",
+        ).joinToString("\n")
+        assertEquals(listOf("Configuration cache problems found in this build."), BuildDriver.buildFailures(output))
+        assertEquals(
+            listOf("modules/wide:test failed: There were failing tests.", "build failed: Configuration cache problems found in this build."),
+            BuildDriver.failureNotes(output, mapOf(":wide" to "modules/wide")),
+        )
+    }
+
+    @Test
+    fun `a failure without an explanation is reported by the end of the output`() {
+        val output = (1..10).joinToString("\n") { "line $it" } + "\n\n"
+        assertEquals(emptyList(), BuildDriver.buildFailures(output))
+        assertEquals(
+            listOf("build failed, output ends: line 5 | line 6 | line 7 | line 8 | line 9 | line 10"),
+            BuildDriver.failureNotes(output),
+        )
+    }
+
+    @Test
     fun `a project without a wrapper is refused with a clear message`() {
         val project = Files.createTempDirectory("recall-wrapper")
         try {

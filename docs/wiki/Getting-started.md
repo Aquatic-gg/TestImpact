@@ -78,3 +78,4 @@ Behaviour on these versions:
 - Isolated projects are compatible.
 - The selection is part of the cache key of each `Test` task: a clean build with the same selection restores the task from the build cache, also in another checkout, and a different selection runs it.
 - `testImpactSelect<Task>` and `testImpactReport` are never up to date or cached and run on every build.
+- `testImpactBaseline` publishes the baseline of the base ref for other worktrees of the repository and is never up to date; see [Modes and red runs](Modes-and-red-runs.md). It needs a base ref that resolves locally, and a user task of that name clashes with it.

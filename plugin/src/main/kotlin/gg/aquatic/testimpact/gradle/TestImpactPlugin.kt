@@ -1,6 +1,8 @@
 package gg.aquatic.testimpact.gradle
 
 import gg.aquatic.testimpact.fallback.CachedRunRecorder
+import gg.aquatic.testimpact.gradle.internal.BaselineRunnerService
+import gg.aquatic.testimpact.gradle.internal.BaselineTasks
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
 import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import gg.aquatic.testimpact.report.gradle.ReportTasks
@@ -41,5 +43,9 @@ public class TestImpactPlugin @Inject constructor(
         buildEvents.onTaskCompletion(cachedRun)
         target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun) }
         ReportTasks.register(target, extension, classGraph, selectionInputs)
+        val baselineRunner = sharedServices.registerIfAbsent(ServiceNames.baselineRunner, BaselineRunnerService::class.java) {
+            it.maxParallelUsages.set(1)
+        }
+        BaselineTasks.register(target, extension, baselineRunner)
     }
 }
