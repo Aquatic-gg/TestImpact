@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.SelectionFile
+import gg.aquatic.testimpact.incremental.BaselineLaunch
 import gg.aquatic.testimpact.gradle.internal.TaskSelectionCodec
 import java.io.File
 import java.io.IOException
@@ -188,11 +189,7 @@ internal class BuildDriver(
             if (resultCache && trust.isNotEmpty()) add("-PtestImpact.resultCacheTrust=${trust.joinToString(",")}")
             addAll(listOf("--init-script", initScript.toString()))
         }
-        val runner = GradleRunner.create()
-            .withProjectDir(root.toFile())
-            .withTestKitDir(testKitDir.toFile())
-            .withArguments(arguments)
-        if (external) distribution?.let { runner.withGradleDistribution(it) } else runner.withPluginClasspath()
+        val runner = gradleRunner(root, arguments)
         val started = System.nanoTime()
         val result: BuildResult = try {
             runner.build()
@@ -207,12 +204,42 @@ internal class BuildDriver(
         val reasons = failureReasons(result.output).mapKeys { resultKey(it.key, directories) }
         val unreadable = mutableListOf<String>()
         val lines = IncrementalLine.fromConsole(result.output, unreadable).mapKeys { resultKey(it.key, directories) }
+        return Execution(
+            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable,
+            notesOf(result, directories),
+        )
+    }
+
+    private fun gradleRunner(dir: Path, arguments: List<String>): GradleRunner {
+        val runner = GradleRunner.create()
+            .withProjectDir(dir.toFile())
+            .withTestKitDir(testKitDir.toFile())
+            .withArguments(arguments)
+        if (external) distribution?.let { runner.withGradleDistribution(it) } else runner.withPluginClasspath()
+        return runner
+    }
+
+    private fun notesOf(result: BuildResult, directories: Map<String, String>): List<String> {
         val outcomes = result.tasks.filter { it.path.substringAfterLast(':').contains("test", ignoreCase = true) }
             .map { "${resultKey(it.path, directories)} ${it.outcome}" }
-        val notes = outcomes + SNAPSHOT_NOTE.findAll(result.output).map { it.value.trim() }.toList()
-        return Execution(
-            failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable, notes,
-        )
+        return outcomes + SNAPSHOT_NOTE.findAll(result.output).map { it.value.trim() }.toList()
+    }
+
+    /**
+     * The nested build of the baseline runner: the scratch checkout is built like any other, in this TestKit directory, so the
+     * baseline lands in its Gradle user home. A failed build's notes start with Gradle's explanations, so the fault names its cause.
+     */
+    override fun launcher(): BaselineLaunch = BaselineLaunch { dir, arguments ->
+        val runner = gradleRunner(dir, arguments + listOf("--info", "--init-script", initScript.toString()))
+        val (result, exit) = try {
+            runner.build() to 0
+        } catch (e: UnexpectedBuildFailure) {
+            e.buildResult to 1
+        }
+        val directories = readProjectDirectories()
+        val failures = if (exit == 0) emptyList() else failureNotes(result.output, directories)
+        lastNotes = failures + notesOf(result, directories)
+        exit
     }
 
     private fun readProjectDirectories(): Map<String, String> =
@@ -409,6 +436,39 @@ internal class BuildDriver(
             failedTestTasks.filter { results[it]?.failing.isNullOrEmpty() }
 
         private val FAILED_TASK = Regex("^Execution failed for task '([^']+)'\\.\\s*$")
+        private const val WHAT_WENT_WRONG = "* What went wrong:"
+        private const val MAX_FAILURE_LINES = 6
+
+        /**
+         * Gradle's explanation of each failure of [output] that no task owns, such as configuration cache problems or a broken
+         * build script, its lines joined by ` | `: such a build fails although every task finished green.
+         */
+        fun buildFailures(output: String): List<String> {
+            val lines = output.lines()
+            val failures = mutableListOf<String>()
+            for ((index, line) in lines.withIndex()) {
+                if (line.trim() != WHAT_WENT_WRONG) continue
+                val section = lines.subList(index + 1, lines.size).asSequence()
+                    .takeWhile { !it.startsWith("* ") && !it.startsWith("BUILD FAILED") && !it.startsWith("=====") }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.startsWith("See https://") }
+                    .take(MAX_FAILURE_LINES)
+                    .toList()
+                val first = section.firstOrNull() ?: continue
+                if (FAILED_TASK.matches(first)) continue
+                failures += section.joinToString(" | ") { it.take(MAX_REASON) }
+            }
+            return failures
+        }
+
+        /** Why the build of [output] failed: each failed task's reason and each failure no task owns, else the last lines of the output. */
+        fun failureNotes(output: String, directories: Map<String, String> = emptyMap()): List<String> {
+            val explained = failureReasons(output).map { (task, reason) -> "${resultKey(task, directories)} failed: $reason" } +
+                buildFailures(output).map { "build failed: $it" }
+            if (explained.isNotEmpty()) return explained
+            val tail = output.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(MAX_FAILURE_LINES)
+            return listOf("build failed, output ends: " + tail.joinToString(" | ") { it.take(MAX_REASON) })
+        }
 
         /** The first line of Gradle's explanation for each failed task of [output], keyed by task path. */
         fun failureReasons(output: String): Map<String, String> {

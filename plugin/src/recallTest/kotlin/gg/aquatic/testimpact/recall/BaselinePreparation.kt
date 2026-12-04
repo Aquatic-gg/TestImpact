@@ -1,11 +1,14 @@
 package gg.aquatic.testimpact.recall
 
+import gg.aquatic.testimpact.incremental.BaselineRunResult
+import gg.aquatic.testimpact.incremental.BaselineRunner
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * The state of [BaselineMode]: the project at [commit] has published its baseline from a green full build, and a second work tree
+ * The state of [BaselineMode]: the baseline runner has published the baseline of the project at [commit] from a green full build in
+ * a scratch worktree, as `testImpactBaseline` does for a developer, and a second work tree
  * [root] of the same commit builds the mutants without any history or snapshot of its own, so its selections start from that
  * baseline. Both use a TestKit directory of their own, so the baseline is not seen by the builds of the other modes.
  */
@@ -56,18 +59,21 @@ internal class BaselinePreparation private constructor(
             val kit = source.resolveSibling(source.fileName.toString() + "-baseline-kit")
             val publisher = environment.runs.inKit(source, kit)
                 ?: return unready(source, kit, "this run cannot build with a TestKit directory of its own")
+            val launch = publisher.launcher()
+                ?: return unready(source, kit, "this run cannot start the nested build of the baseline runner")
             val worktree = source.resolveSibling(source.fileName.toString() + "-baseline")
             try {
-                val commit = RecallGit.run(source, "rev-parse", "HEAD").trim()
-                publisher.restoreSnapshots(emptyMap())
-                publisher.recording()
-                publisher.restoreSnapshots(emptyMap())
-                if (!published(kit, commit)) {
-                    val notes = publisher.lastNotes()
-                    val said = if (notes.isEmpty()) "" else ": " + notes.joinToString("; ")
-                    return unready(source, kit, "the priming build left no baseline for $commit$said")
+                val result = BaselineRunner(launch = launch).run(source, kit, null, listOf("test"))
+                val commit = when (result) {
+                    is BaselineRunResult.Failed -> {
+                        val notes = publisher.lastNotes()
+                        val said = if (notes.isEmpty()) "" else " (" + notes.joinToString("; ") + ")"
+                        return unready(source, kit, "the baseline runner failed: ${result.reason}$said")
+                    }
+                    is BaselineRunResult.Published -> result.commit
                 }
-                RecallGit.run(source, "worktree", "add", "-b", BRANCH, worktree.toString(), "HEAD")
+                if (!published(kit, commit)) return unready(source, kit, "the baseline runner left no baseline for $commit")
+                RecallGit.run(source, "worktree", "add", "-b", BRANCH, worktree.toString(), commit)
                 val builds = publisher.forWorktree(worktree) ?: return abandon(source, worktree, kit, "no builds for the second work tree")
                 return BaselinePreparation(worktree, builds, commit, source, kit, null)
             } catch (e: IllegalStateException) {

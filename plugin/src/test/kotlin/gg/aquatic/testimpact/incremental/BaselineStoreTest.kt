@@ -86,6 +86,29 @@ class BaselineStoreTest {
     }
 
     @Test
+    fun `published lists the files of one commit in one repository`() {
+        put(record(task = ":a:test"), Duration.ofHours(1))
+        put(record(task = ":b:test"), Duration.ofHours(1))
+        put(record(commit = commit(2)), Duration.ofHours(1))
+        put(record(repoId = "b".repeat(64)), Duration.ofHours(1))
+
+        val listed = BaselineStore.published(dir, repo, commit(1))
+        assertEquals(2, listed.size)
+        assertTrue(listed.all { it.fileName.toString().endsWith("-${commit(1)}.baseline") && it.startsWith(dir.resolve("v1").resolve(repo)) })
+        assertEquals(1, BaselineStore.published(dir, repo, commit(2)).size)
+        assertTrue(BaselineStore.published(dir, repo, commit(3)).isEmpty())
+    }
+
+    @Test
+    fun `published of an invalid id or an empty store is empty`() {
+        put(record(), Duration.ofHours(1))
+        assertTrue(BaselineStore.published(dir, "../..", commit(1)).isEmpty())
+        assertTrue(BaselineStore.published(dir, repo, "*").isEmpty())
+        assertTrue(BaselineStore.published(dir, repo, "../x").isEmpty())
+        assertTrue(BaselineStore.published(dir.resolve("missing"), repo, commit(1)).isEmpty())
+    }
+
+    @Test
     fun `a damaged file is corrupt`() {
         val file = BaselineStore.path(dir, repo, build, ":test",commit(1))
         Files.createDirectories(file.parent)

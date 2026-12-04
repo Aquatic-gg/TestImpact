@@ -1,6 +1,8 @@
 package gg.aquatic.testimpact.recall
 
+import gg.aquatic.testimpact.gradle.internal.GitCommonDir
 import gg.aquatic.testimpact.gradle.internal.IncrementalOutcome.State
+import gg.aquatic.testimpact.incremental.BaselineLaunch
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -31,29 +33,34 @@ class BaselinePreparationTest {
 
     private fun head(project: Path): String = RecallGit.run(project, "rev-parse", "HEAD").trim()
 
-    /** The builds of one checkout: [publishes] makes the recording build leave a baseline for [project] in its kit. */
+    /**
+     * The builds of one checkout: the nested build of the runner ends with [exit] and, when [publishes], leaves a baseline of the
+     * commit it was started in for the repository of [root] in the kit.
+     */
     private class Builds(
         private val root: Path,
         private val kit: Path?,
         private val publishes: Boolean,
         val events: MutableList<String> = mutableListOf(),
+        private val exit: Int = 0,
     ) : BuildRuns {
         override fun full(): FullRun = FullRun(true, emptyMap())
         override fun selecting(): SelectedRun = SelectedRun(emptyMap(), emptyMap(), emptyList())
 
-        override fun inKit(root: Path, testKitDir: Path): BuildRuns = Builds(root, testKitDir, publishes, events)
+        override fun inKit(root: Path, testKitDir: Path): BuildRuns = Builds(root, testKitDir, publishes, events, exit)
 
-        override fun recording(): SelectedRun {
-            events += "recording:${root.fileName}"
-            val directory = checkNotNull(kit).resolve("caches/testimpact/baseline/v1/repo")
+        override fun launcher(): BaselineLaunch = BaselineLaunch { dir, _ ->
+            events += "launch:${dir.fileName}"
             if (publishes) {
+                val common = checkNotNull(GitCommonDir.find(root)) { "no git directory for $root" }
+                val directory = checkNotNull(kit).resolve("caches/testimpact/baseline/v1").resolve(GitCommonDir.repoId(common))
                 Files.createDirectories(directory)
-                Files.writeString(directory.resolve("task-${RecallGit.run(root, "rev-parse", "HEAD").trim()}.baseline"), "x")
+                Files.writeString(directory.resolve("0123456789abcdef-${RecallGit.run(dir, "rev-parse", "HEAD").trim()}.baseline"), "x")
             }
-            return selecting()
+            exit
         }
 
-        override fun forWorktree(root: Path): BuildRuns = Builds(root, kit, publishes, events)
+        override fun forWorktree(root: Path): BuildRuns = Builds(root, kit, publishes, events, exit)
 
         override fun forget() {
             events += "forget:${root.fileName}"
@@ -76,7 +83,8 @@ class BaselinePreparationTest {
                 assertEquals(worktree, ready.root)
                 assertNotNull(ready.builds)
                 assertEquals(head(project), head(worktree))
-                assertEquals("recording:project", builds.events.first { it.startsWith("recording") })
+                assertEquals(listOf("launch:project.testimpact-baseline"), builds.events.filter { it.startsWith("launch") })
+                assertFalse(Files.exists(temp.resolve("project.testimpact-baseline")), "the runner's scratch worktree is gone")
                 ready.enter()
                 assertTrue("forget:project-baseline" in builds.events, builds.events.toString())
                 assertFalse(ready.touches(Mutant(MutantKind.NEGATE_CONDITION, "A.java", 1)))
@@ -110,6 +118,20 @@ class BaselinePreparationTest {
                 assertNull(ready.root)
             }
             assertFalse(Files.exists(worktree))
+        }
+    }
+
+    @Test
+    fun `a failing nested build is a fault that names the runner and its exit and leaves no work tree`() {
+        val project = project()
+        ModeEnvironment(project, Builds(project, null, publishes = false, exit = 1), "A.java").use { environment ->
+            BaselineMode.prepare(environment).use { ready ->
+                val fault = assertNotNull(ready.fault)
+                assertTrue("baseline runner failed" in fault && "exit 1" in fault, fault)
+                assertNull(ready.root)
+            }
+            assertFalse(Files.exists(worktree))
+            assertFalse(Files.exists(temp.resolve("project.testimpact-baseline")))
         }
     }
 
