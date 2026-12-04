@@ -153,6 +153,30 @@ class BaselineRunnerTest {
     }
 
     @Test
+    fun `a scratch worktree git cannot remove is deleted by hand and no other record is pruned`() = withFixture { fixture ->
+        val foreign = fixture.repo.sibling("foreign-worktree")
+        fixture.repo.git("worktree", "add", "--detach", foreign.toString(), "HEAD")
+        foreign.toFile().deleteRecursively()
+        val locking = BaselineRunner(
+            git = GitRunner(envOverrides = fixture.repo.env),
+            launch = { dir, _ ->
+                fixture.repo.git("worktree", "lock", dir.toString())
+                Files.createDirectories(fixture.store)
+                Files.writeString(fixture.file(), "x")
+                0
+            },
+            checkoutGit = GitRunner(envOverrides = fixture.repo.env),
+            removeAttempts = 2,
+            removeDelay = java.time.Duration.ofMillis(10),
+        )
+
+        assertIs<BaselineRunResult.Published>(fixture.run(locking))
+
+        assertFalse(Files.exists(fixture.scratch))
+        assertTrue(fixture.repo.git("worktree", "list", "--porcelain").contains("foreign-worktree"))
+    }
+
+    @Test
     fun `a failing build leaves no scratch worktree and reports its exit code`() = withFixture { fixture ->
         untouched(fixture) {
             val result = fixture.run(fixture.runner(exit = 1, writes = false))

@@ -4,13 +4,19 @@ import gg.aquatic.testimpact.gradle.GitFixture
 import gg.aquatic.testimpact.gradle.ImpactFixture
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
+import org.gradle.tooling.BuildCancelledException
+import org.gradle.tooling.GradleConnector
+import org.gradle.util.GradleVersion
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import kotlin.io.path.isRegularFile
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -32,7 +38,7 @@ class BaselineRunnerFunctionalTest {
 
     private val scratch: Path get() = temp.resolve("repo.testimpact-baseline")
 
-    private fun project(redInB: Boolean = false): Path {
+    private fun project(redInB: Boolean = false, holdMarker: Path? = null): Path {
         val staging = Path.of(property("testimpact.stagingRepository"))
         val version = property("testimpact.version")
         assertTrue(Files.isDirectory(staging), "the staged repository $staging does not exist; run publishDryRun first")
@@ -68,11 +74,18 @@ class BaselineRunnerFunctionalTest {
                 """.trimIndent() + "\n",
             )
             ImpactFixture.file(root, "$module/src/main/java/app/Calc.java", ImpactFixture.calc(1))
-            val body = if (redInB && module == "b") "org.junit.jupiter.api.Assertions.fail(\"red\");" else "new Calc().add(1, 2);"
+            val body = if (holdMarker != null && module == "a") holdBody(holdMarker) else if (redInB && module == "b") "org.junit.jupiter.api.Assertions.fail(\"red\");" else "new Calc().add(1, 2);"
             ImpactFixture.file(root, "$module/src/test/java/app/CalcTest.java", ImpactFixture.test("CalcTest", body))
         }
         GitFixture.init(root)
         return root
+    }
+
+    /** A test that says it is running, then waits to be killed. */
+    private fun holdBody(marker: Path): String {
+        val path = marker.toString().replace('\\', '/')
+        return "try { java.nio.file.Files.writeString(java.nio.file.Path.of(\"$path\"), \"x\"); Thread.sleep(600000); } " +
+            "catch (InterruptedException | java.io.IOException e) { }"
     }
 
     private fun gradle(root: Path, vararg args: String): GradleRunner =
@@ -163,6 +176,42 @@ class BaselineRunnerFunctionalTest {
         assertTrue(baselines().size < 2, "the red module must not have a baseline: ${baselines()}")
         assertContains(result.output, if (baselines().isEmpty()) "no baseline written" else "kept")
         assertScratchGone(root)
+    }
+
+    @Test
+    fun `cancelling the outer build removes the scratch worktree, unlists it and writes no baseline`() {
+        val marker = temp.resolve("running.marker")
+        val root = project(holdMarker = marker)
+        val source = GradleConnector.newCancellationTokenSource()
+        val output = java.io.ByteArrayOutputStream()
+
+        GradleConnector.newConnector().forProjectDirectory(root.toFile()).useGradleUserHomeDir(testKit.toFile())
+            .useGradleVersion(GradleVersion.current().version)
+            .connect()
+            .use { connection ->
+                val build = CompletableFuture.runAsync {
+                    connection.newBuild().forTasks("testImpactBaseline").withArguments("--no-watch-fs")
+                        .withCancellationToken(source.token()).setStandardOutput(output).setStandardError(output).run()
+                }
+                val deadline = System.nanoTime() + java.time.Duration.ofMinutes(5).toNanos()
+                while (!Files.exists(marker) && !build.isDone && System.nanoTime() < deadline) Thread.sleep(200)
+                assertTrue(Files.exists(marker), "the nested test never started: $output")
+                assertTrue(Files.isDirectory(scratch), "the scratch worktree is there while the nested build runs")
+
+                source.cancel()
+                val failure = assertFailsWith<ExecutionException> { build.get(2, java.util.concurrent.TimeUnit.MINUTES) }
+                assertTrue(failure.cause is BuildCancelledException, "${failure.cause}: $output")
+            }
+
+        // The killed nested build may hold files for a moment on Windows; the runner retries, the test waits for the rest.
+        val gone = System.nanoTime() + java.time.Duration.ofSeconds(60).toNanos()
+        while ((Files.exists(scratch) || worktrees(root).size != 1) && System.nanoTime() < gone) Thread.sleep(500)
+        assertFalse(
+            Files.exists(scratch),
+            "the scratch worktree is still there; worktrees ${worktrees(root)}; build output: $output",
+        )
+        assertScratchGone(root)
+        assertTrue(baselines().isEmpty(), "a cancelled run must not leave a baseline: ${baselines()}")
     }
 
     private fun property(name: String): String =

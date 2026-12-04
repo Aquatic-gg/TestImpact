@@ -20,12 +20,14 @@ import java.time.Duration
 /**
  * Publishes the baseline of the base ref's tip: checks it out in a detached scratch worktree next to the repository, runs
  * the test tasks there through [launch] and verifies that a baseline of that commit landed in the store. The invoking
- * checkout is never touched; the only git commands are worktree add, remove and prune, and nothing is fetched.
+ * checkout is never touched; the only git commands are worktree add, remove and list, and nothing is fetched.
  */
 internal class BaselineRunner(
     private val git: GitRunner = GitRunner(),
     private val launch: BaselineLaunch,
     private val checkoutGit: GitRunner = GitRunner(timeout = Duration.ofMinutes(CHECKOUT_MINUTES)),
+    private val removeAttempts: Int = REMOVE_ATTEMPTS,
+    private val removeDelay: Duration = Duration.ofSeconds(1),
 ) {
     private val repository = GitRepository(git)
 
@@ -158,34 +160,35 @@ internal class BaselineRunner(
     }
 
     private fun cleanup(top: Path, scratch: Path) {
+        // A cancelled build interrupts its task thread, and an interrupted thread makes every git call fail at once: the interrupt waits until the cleanup is done.
+        val interrupted = Thread.interrupted()
         try {
+            // A record git keeps for a deleted scratch directory is replaced by the next run's `worktree add --force`; pruning would touch other worktrees' records.
             removeWorktree(top, scratch)
-            if (listedWorktrees(top).any { same(it, scratch) }) checkoutGit.run(top, listOf("worktree", "prune"))
         } catch (e: GitFailure) {
             logger.warn("TestImpact: the scratch worktree {} could not be removed by git ({})", scratch, e.detail)
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
         }
         if (Files.exists(scratch)) logger.warn("TestImpact: the scratch worktree {} was left behind; delete it by hand", scratch)
     }
 
     private fun removeWorktree(top: Path, scratch: Path) {
         if (!Files.exists(scratch)) return
-        val removed = checkoutGit.run(top, listOf("worktree", "remove", "--force", scratch.toString()))
-        if (removed.exitCode != 0 && Files.exists(scratch)) deleteRecursively(scratch)
-    }
-
-    private fun deleteRecursively(directory: Path) {
-        try {
-            Files.walk(directory).use { paths ->
-                for (path in paths.sorted(Comparator.reverseOrder())) {
-                    try {
-                        Files.deleteIfExists(path)
-                    } catch (_: IOException) {
-                    }
+        // A killed nested build (cancelled outer build) may still hold the folder for a few seconds; git is given that time before the folder is deleted by hand.
+        for (attempt in 1..removeAttempts) {
+            val removed = checkoutGit.run(top, listOf("worktree", "remove", "--force", scratch.toString()))
+            if (removed.exitCode == 0 || !Files.exists(scratch)) return
+            if (attempt < removeAttempts) {
+                try {
+                    Thread.sleep(removeDelay.toMillis())
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
                 }
             }
-        } catch (e: IOException) {
-            logger.info("TestImpact: {} could not be listed for deletion ({})", directory, e.message)
         }
+        ScratchTree.delete(scratch)
     }
 
     private fun listedWorktrees(top: Path): List<Path> {
@@ -227,6 +230,7 @@ internal class BaselineRunner(
 
     private companion object {
         const val CHECKOUT_MINUTES = 10L
+        const val REMOVE_ATTEMPTS = 30
         const val MAX_DETAIL = 500
         const val SCRATCH_SUFFIX = ".testimpact-baseline"
         const val OUTSIDE =
