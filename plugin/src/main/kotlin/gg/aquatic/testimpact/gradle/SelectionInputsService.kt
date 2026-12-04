@@ -99,7 +99,7 @@ internal abstract class SelectionInputsService : BuildService<BuildServiceParame
         LogicScript.of(path, baseScript(where.first, baseRef, path), logic.get(where).texts?.get(path), logic.get(where))
     }
 
-    private val logicNamed =OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
+    private val logicNamed = OncePerKey<Triple<Path, String, String>, Boolean> { (top, rootDir, path) ->
         BuildReach.namedByLogic(logic.get(top to rootDir), path)
     }
 

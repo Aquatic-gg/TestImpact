@@ -5,6 +5,7 @@ package gg.aquatic.testimpact.fallback
  * may reach beyond the projects applying them. A hit keeps every task a full run.
  */
 internal object LogicEscape {
+    // Case-insensitive: plugin DSLs spell the same reach in their own case, such as Kover's `merge { allProjects() }`.
     private val TOKENS: List<Pair<String, Regex>> = listOf(
         "rootProject" to Regex("""\b(?:rootProject|getRootProject)\b"""),
         "parent" to Regex("""\b(?:parent|getParent)\b"""),
@@ -26,7 +27,7 @@ internal object LogicEscape {
         "extra" to Regex("""\b(?:ext|extra|extraProperties|getExtraProperties)\b"""),
         "spread" to Regex("""\*\s*\."""),
         "rootDir" to Regex("""\b(?:rootDir|getRootDir)\b"""),
-    )
+    ).map { (name, pattern) -> name to Regex(pattern.pattern, RegexOption.IGNORE_CASE) }
     private val IMPORT = Regex("""(?m)^[ \t]*(?:import|package)[ \t].*$""")
     private val APPLY = Regex("""\bapply\b""")
     private val PLUGINS_BLOCK = Regex("""\bplugins\s*\{""")
@@ -35,16 +36,21 @@ internal object LogicEscape {
     private val COMPUTED = Regex("""[$+]|\?:""")
     private val FUNCTION = Regex("""\bfun\b([^(\n=]*)\(""")
     private val PROPERTY = Regex("""\b(?:val|var)\b([^=:(\n{]*)""")
-    private val TYPE_OR_DEF = Regex("""\b(?:class|object|interface|typealias|def|trait)\b[ \t]+`?([A-Za-z_]\w*)""")
+    private val TYPE = Regex("""\b(?:class|object|interface|typealias|trait|enum|record)\b[ \t]+`?(?!(?:class|interface)\b)([A-Za-z_]\w*)""")
+    private val TYPE_OR_DEF = Regex("""\b(?:class|object|interface|typealias|trait|enum|record|def)\b[ \t]+`?(?!(?:class|interface)\b)([A-Za-z_]\w*)""")
     private val TYPED_METHOD = Regex(
-        """(?m)^[ \t]*(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)[ \t]+)*""" +
-            """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.]+(?:<[^>\n]*>)?(?:\[\])*[ \t]+([A-Za-z_]\w*)[ \t]*\(""",
+        """(?m)^[ \t]*(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)[ \t]+""" +
+            """|@[\w.]+(?:\([^)\n]*\))?[ \t]+|<[^\n(]*>[ \t]*)*""" +
+            """(?!(?:return|new|else|throw|case|yield|assert)\b)[\w.]+(?:<[^\n(]*>)?(?:\[\])*[ \t]+([A-Za-z_]\w*)[ \t]*\(""",
     )
+    private val REGISTRATION = Regex("""\b(?:extensions|getExtensions\s*\(\s*\))\s*\.\s*(?:create|add|register)\b(?:\s*<[^\n(]*?>)?""")
+    private val NAME_LITERAL = Regex("""["']([A-Za-z_]\w*)["']""")
     private val GENERICS = Regex("""<[^<>]*>""")
     private val WHITESPACE = Regex("""\s+""")
     private val LAST_IDENTIFIER = Regex("""([A-Za-z_]\w*)`?\s*$""")
     private val IDENTIFIER = Regex("""[A-Za-z_]\w*""")
     private val SOURCE_EXTENSIONS = setOf("kt", "java", "groovy")
+    private val SCRIPT_EXTENSIONS = setOf("kts", "gradle")
     private const val MAX_SOURCES = 2000
 
     /**
@@ -71,21 +77,36 @@ internal object LogicEscape {
     private fun tokenOfCode(code: String): String? = TOKENS.firstOrNull { (_, pattern) -> pattern.containsMatchIn(code) }?.first
 
     /**
-     * Follows the calls from the script to the other logic sources, however deep: a source that uses a token, or calls
-     * a name such a source declares, taints the names it declares itself. Names are matched as words, so an overload, a
-     * receiver form or a method of another type with the same name counts too, which only widens the result.
+     * Follows the calls from the script to the other logic sources, however deep: a source that uses a token, or names
+     * a flagged name, is flagged itself. A flagged source flags the names it declares, the extensions it registers and
+     * the logic types it reads, since data written into those steers its reach. Other scripts declare nothing callable,
+     * so they only pass on their extensions and the types they read. Names are matched as words, so an overload, a
+     * receiver form or a method of another type with the same name counts too, which only widens the result. Used names
+     * come from the whole text: an import alias or a static import names the helper only there.
      */
     private fun helperReach(changedPath: String, sides: List<String>, texts: Map<String, String>): String? {
-        val sources = texts.filter { (path, _) -> path != changedPath && path.substringAfterLast('.') in SOURCE_EXTENSIONS }
+        val sources = texts.filter { (path, _) ->
+            path != changedPath && path.substringAfterLast('.').let { it in SOURCE_EXTENSIONS || it in SCRIPT_EXTENSIONS }
+        }
         if (sources.size > MAX_SOURCES) return "the build logic has more than $MAX_SOURCES sources to follow"
         val codes = sources.mapValues { code(it.value) }
-        val words = codes.mapValues { identifiers(it.value) }
+        val words = sources.mapValues { identifiers(it.value) }
+        val types = codes.values.flatMapTo(HashSet()) { code -> TYPE.findAll(code).map { it.groupValues[1] } }
         val reasons = HashMap<String, String>()
         val tainted = HashSet<String>()
-        val taint = { path: String, why: String ->
-            val fresh = tainted.add(path)
-            if (fresh) for (name in declared(path, codes.getValue(path))) reasons.putIfAbsent(name, "$path, which $why")
-            fresh
+        var unnamed: String? = null
+        fun taint(path: String, why: String): Boolean {
+            if (!tainted.add(path)) return false
+            val code = codes.getValue(path)
+            val origin = "$path, which $why"
+            if (path.substringAfterLast('.') in SOURCE_EXTENSIONS) {
+                for (name in declared(path, code)) reasons.putIfAbsent(name, "of $origin")
+            }
+            val registered = registered(code)
+            if (registered == null) unnamed = unnamed ?: origin
+            for (name in registered.orEmpty()) reasons.putIfAbsent(name, "registered by $origin")
+            for (name in words.getValue(path)) if (name in types) reasons.putIfAbsent(name, "read by $origin")
+            return true
         }
         for ((path, text) in codes) tokenOfCode(text)?.let { taint(path, "uses `$it`") }
         var progress = tainted.isNotEmpty()
@@ -94,13 +115,32 @@ internal object LogicEscape {
             for ((path, names) in words) {
                 if (path in tainted) continue
                 val name = names.firstOrNull { it in reasons } ?: continue
-                if (taint(path, "calls `$name`")) progress = true
+                if (taint(path, "names `$name`")) progress = true
             }
         }
+        unnamed?.let { return "the script may use an extension registered under a computed name by $it" }
         if (reasons.isEmpty()) return null
-        val used = sides.flatMapTo(HashSet()) { identifiers(code(it)) }
+        val used = sides.flatMapTo(HashSet()) { identifiers(it) }
         val name = reasons.keys.filter { it in used }.minOrNull() ?: return null
-        return "the script calls `$name` of ${reasons.getValue(name)}"
+        return "the script uses `$name` ${reasons.getValue(name)}"
+    }
+
+    /** The names a source registers extensions under, null when one of them is not a literal. */
+    private fun registered(code: String): Set<String>? {
+        val names = HashSet<String>()
+        for (match in REGISTRATION.findAll(code)) {
+            var index = match.range.last + 1
+            while (index < code.length && (code[index] == ' ' || code[index] == '\t')) index++
+            val arguments = if (index < code.length && code[index] == '(') {
+                code.substring(index + 1, closing(code, index))
+            } else {
+                code.substring(index, lineEnd(code, index))
+            }
+            val found = NAME_LITERAL.findAll(arguments).map { it.groupValues[1] }.toList()
+            if (found.isEmpty() || COMPUTED.containsMatchIn(arguments)) return null
+            names += found
+        }
+        return names
     }
 
     private fun identifiers(code: String): Set<String> = IDENTIFIER.findAll(code).mapTo(HashSet()) { it.value }

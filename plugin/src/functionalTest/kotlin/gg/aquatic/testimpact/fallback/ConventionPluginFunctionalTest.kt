@@ -43,7 +43,7 @@ class ConventionPluginFunctionalTest {
             Files.delete(projectDir.resolve(script))
             Files.delete(projectDir.resolve("build-logic/src/main/groovy/conv.outer.gradle"))
             ImpactFixture.file(projectDir, ".gitignore", ".gradle/\nbuild/\n.kotlin/\n")
-            ImpactFixture.file(projectDir, "build-logic/settings.gradle.kts","rootProject.name = \"build-logic\"\n")
+            ImpactFixture.file(projectDir, "build-logic/settings.gradle.kts", "rootProject.name = \"build-logic\"\n")
             ImpactFixture.file(projectDir, "build-logic/build.gradle.kts", "plugins { `kotlin-dsl` }\n\nrepositories { mavenCentral() }\n")
             ImpactFixture.file(
                 projectDir, kotlinScript,
@@ -87,6 +87,35 @@ class ConventionPluginFunctionalTest {
     fun `a plugin that reaches into other projects keeps every task full`() {
         writeFixture {
             ImpactFixture.file(projectDir, script, "allprojects { tasks.withType(Test).configureEach { systemProperty 'conv.flag', 'on' } }\n")
+        }
+        change(script, "'on'", "'enabled'")
+
+        val tasks = report()
+
+        for (path in listOf(":a:test", ":b:test", ":c:test")) assertEquals("full", tasks.getValue(path)["result"], path)
+    }
+
+    @Test
+    fun `a plugin that writes into the extension of a reaching plugin class keeps every task full`() {
+        writeFixture {
+            ImpactFixture.file(
+                projectDir, "build-logic/build.gradle",
+                "plugins { id 'groovy-gradle-plugin' }\n\n" +
+                    "gradlePlugin { plugins { align { id = 'conv.align'; implementationClass = 'conv.AlignPlugin' } } }\n",
+            )
+            ImpactFixture.file(
+                projectDir, "build-logic/src/main/groovy/conv/AlignPlugin.groovy",
+                "package conv\n\nimport org.gradle.api.Plugin\nimport org.gradle.api.Project\n\n" +
+                    "class AlignPlugin implements Plugin<Project> {\n    void apply(Project target) {\n" +
+                    "        AlignExtension settingsOf = target.extensions.create('align', AlignExtension)\n" +
+                    "        target.afterEvaluate {\n            settingsOf.targets.each { target.rootProject.project(it).ext.aligned = true }\n        }\n" +
+                    "    }\n}\n",
+            )
+            ImpactFixture.file(projectDir, "build-logic/src/main/groovy/conv/AlignExtension.groovy", "package conv\n\nclass AlignExtension {\n    List<String> targets = []\n}\n")
+            ImpactFixture.file(
+                projectDir, script,
+                "plugins { id 'conv.align' }\n\ntasks.withType(Test).configureEach { systemProperty 'conv.flag', 'on' }\n\nalign { targets.add(':b') }\n",
+            )
         }
         change(script, "'on'", "'enabled'")
 

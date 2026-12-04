@@ -1,10 +1,10 @@
 package gg.aquatic.testimpact.fallback
 
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class LogicEscapeTest {
 
@@ -58,7 +58,7 @@ class LogicEscapeTest {
         val helper = "build-logic/src/main/kotlin/gg/Helper.kt" to "package gg\n\nfun reachAll(p: Any) = p.rootProject\n"
         val text = "$clean\nreachAll(this)\n"
 
-        assertTrue(escapes(text, text, logic(helper))!!.contains("reachAll"))
+        assertContains(assertNotNull(escapes(text, text, logic(helper))), "reachAll")
         assertNull(escapes(clean, clean, logic(helper)))
     }
 
@@ -78,9 +78,9 @@ class LogicEscapeTest {
             "package gg\n\nimport org.gradle.api.Project\n\nfun Project.alignTests() = rootProject.subprojects { }\n"
         val text = "$clean\nalignTests()\n"
 
-        assertTrue(escapes(text, text, logic(helper))!!.contains("alignTests"))
+        assertContains(assertNotNull(escapes(text, text, logic(helper))), "alignTests")
         val property = "build-logic/src/main/kotlin/gg/Props.kt" to "package gg\n\nval Project.everything get() = rootProject\n"
-        assertTrue(escapes(clean, "$clean\neverything\n", logic(property))!!.contains("everything"))
+        assertContains(assertNotNull(escapes(clean, "$clean\neverything\n", logic(property))), "everything")
     }
 
     @Test
@@ -91,7 +91,7 @@ class LogicEscapeTest {
             "package gg\n\nclass Wide {\n    static String spread(Object p) {\n        p.allprojects { }\n    }\n}\n"
 
         assertNotNull(escapes(clean, "$clean\nAlign.run(this)\n", logic(java)))
-        assertTrue(escapes(clean, "$clean\nspread(this)\n", logic(groovy))!!.contains("spread"))
+        assertContains(assertNotNull(escapes(clean, "$clean\nspread(this)\n", logic(groovy))), "spread")
         assertNull(escapes(clean, "$clean\nrun(this)\n", logic("build-logic/src/main/java/gg/Quiet.java" to "package gg;\n\npublic class Quiet {\n    void other() { }\n}\n")))
     }
 
@@ -102,14 +102,110 @@ class LogicEscapeTest {
         val inner = "build-logic/src/main/kotlin/gg/Inner.kt" to "package gg\n\nfun inner() = rootProject\n"
         val text = "$clean\nouter()\n"
 
-        assertTrue(escapes(text, text, logic(outer, middle, inner))!!.contains("outer"))
+        assertContains(assertNotNull(escapes(text, text, logic(outer, middle, inner))), "outer")
 
         val ping = "build-logic/src/main/kotlin/gg/Ping.kt" to "package gg\n\nfun ping() = pong()\n"
         val pong = "build-logic/src/main/kotlin/gg/Pong.kt" to "package gg\n\nfun pong() = ping()\n"
         val cyclic = "$clean\nping()\n"
         assertNull(escapes(cyclic, cyclic, logic(ping, pong)))
         val reaching = "build-logic/src/main/kotlin/gg/Pong.kt" to "package gg\n\nfun pong() = ping() + inner()\n"
-        assertTrue(escapes(cyclic, cyclic, logic(ping, reaching, inner))!!.contains("ping"))
+        assertContains(assertNotNull(escapes(cyclic, cyclic, logic(ping, reaching, inner))), "ping")
+    }
+
+    @Test
+    fun `an extension a reaching logic class registers flags the script that writes into it`() {
+        val plugin = "build-logic/src/main/kotlin/gg/AlignPlugin.kt" to
+            "package gg\n\nclass AlignPlugin : Plugin<Project> {\n    override fun apply(project: Project) {\n" +
+            "        val ext = project.extensions.create(\"align\", AlignExtension::class.java)\n" +
+            "        project.afterEvaluate { ext.targets.get().forEach { project.rootProject.project(it) } }\n    }\n}\n"
+        val extension = "build-logic/src/main/kotlin/gg/AlignExtension.kt" to
+            "package gg\n\nabstract class AlignExtension {\n    abstract val targets: ListProperty<String>\n}\n"
+        val text = "$clean\nalign { targets.add(\":c\") }\n"
+
+        assertEquals(
+            "the script uses `align` registered by build-logic/src/main/kotlin/gg/AlignPlugin.kt, which uses `rootProject`",
+            escapes(text, text, logic(plugin, extension)),
+        )
+        val typed = "$clean\nthe<AlignExtension>().targets.add(\":c\")\n"
+        assertContains(assertNotNull(escapes(typed, typed, logic(plugin, extension))), "AlignExtension")
+        val bare = "$clean\nconfigure<AlignExtension> { }\n"
+        assertNotNull(escapes(bare, bare, logic(plugin, extension)))
+        val quiet = "build-logic/src/main/kotlin/gg/AlignPlugin.kt" to
+            "package gg\n\nclass AlignPlugin : Plugin<Project> {\n    override fun apply(project: Project) {\n" +
+            "        project.extensions.create(\"align\", AlignExtension::class.java)\n    }\n}\n"
+        assertNull(escapes(text, text, logic(quiet, extension)))
+    }
+
+    @Test
+    fun `extension registrations are read in their other forms, and a computed name escapes`() {
+        val forms = listOf(
+            "extensions.create<AlignExtension>(\"align\")", "getExtensions().add(AlignExtension::class.java, \"align\", ext)",
+            "extensions.register 'align', AlignExtension",
+        )
+        for (form in forms) {
+            val plugin = "build-logic/src/main/groovy/gg/AlignPlugin.groovy" to "package gg\n\nclass AlignPlugin {\n    void wire() {\n        $form\n        rootProject\n    }\n}\n"
+            assertContains(assertNotNull(escapes(clean, "$clean\nalign { }\n", logic(plugin)), form), "`align`", message = form)
+        }
+        for (argument in listOf("name", "prefix + \"align\"", "\"\${prefix}align\"")) {
+            val wire = "build-logic/src/main/kotlin/gg/Wire.kt" to "package gg\n\nfun wire() { extensions.create($argument, X::class.java); rootProject }\n"
+            assertContains(assertNotNull(escapes(clean, clean, logic(wire)), argument), "computed name", message = argument)
+        }
+        val quiet = "build-logic/src/main/kotlin/gg/Wire.kt" to "package gg\n\nfun wire() { extensions.create(name, X::class.java) }\n"
+        assertNull(escapes(clean, clean, logic(quiet)))
+    }
+
+    @Test
+    fun `an extension registered by another convention script that reaches across projects flags the script`() {
+        val other = "build-logic/src/main/kotlin/align.gradle.kts" to
+            "val ext = extensions.create(\"align\", AlignExtension::class.java)\nafterEvaluate { ext.targets.get().forEach { rootProject.project(it) } }\n"
+        val text = "$clean\nalign { targets.add(\":c\") }\n"
+
+        assertContains(assertNotNull(escapes(text, text, logic(other))), "registered by build-logic/src/main/kotlin/align.gradle.kts")
+        val declaring = "build-logic/src/main/kotlin/wide.gradle.kts" to "val everything = rootProject\n"
+        assertNull(escapes("$clean\neverything\n", "$clean\neverything\n", logic(declaring)))
+    }
+
+    @Test
+    fun `an import alias or a static import names the helper`() {
+        val helper = "build-logic/src/main/kotlin/gg/Helper.kt" to "package gg\n\nfun alignTests(p: Any) = p.rootProject\n"
+        val aliased = "import gg.alignTests as align\n$clean\nalign(this)\n"
+        assertContains(assertNotNull(escapes(aliased, aliased, logic(helper))), "alignTests")
+
+        val conf = "build-logic/src/main/java/gg/Conf.java" to
+            "package gg;\n\npublic class Conf {\n    public static void alignAll(Object p) {\n        ((Project) p).getRootProject();\n    }\n}\n"
+        val imported = "import gg.Conf.alignAll\n$clean\nalignAll(project)\n"
+        assertContains(assertNotNull(escapes(imported, imported, logic(conf))), "gg/Conf.java")
+        val groovyAlias = "import static gg.Conf.alignAll as line\n$clean\nline(project)\n"
+        assertContains(assertNotNull(escapes(groovyAlias, groovyAlias, logic(conf))), "gg/Conf.java")
+
+        val outer = "build-logic/src/main/kotlin/gg/Outer.kt" to "package gg\n\nimport gg.alignTests as hidden\n\nfun outer(p: Any) = hidden(p)\n"
+        val text = "$clean\nouter(this)\n"
+        assertContains(assertNotNull(escapes(text, text, logic(helper, outer))), "outer")
+    }
+
+    @Test
+    fun `typed methods with type parameters, nested generics or an annotation are found under their names`() {
+        val bodies = listOf(
+            "    public static <T> T pick(T p) {\n",
+            "    public static <T extends Comparable<T>> List<T> pick(Object p) {\n",
+            "    public static Map<String, List<String>> pick(Object p) {\n",
+            "    @Deprecated public static void pick(Object p) {\n",
+            "    @SuppressWarnings(\"unchecked\") static <T> Map<String, T> pick(Object p) {\n",
+        )
+        for (body in bodies) {
+            val java = "build-logic/src/main/java/gg/Tools.java" to "package gg;\n\npublic class Tools {\n$body        p.getRootProject();\n    }\n}\n"
+            val text = "$clean\npick(this)\n"
+            assertContains(assertNotNull(escapes(text, text, logic(java)), body), "`pick`", message = body)
+        }
+        val groovy = "build-logic/src/main/groovy/gg/Tools.groovy" to "package gg\n\nclass Tools {\n    static <T> T pick(T p) {\n        p.allprojects { }\n    }\n}\n"
+        assertContains(assertNotNull(escapes(clean, "$clean\npick(this)\n", logic(groovy))), "`pick`")
+    }
+
+    @Test
+    fun `cross-project tokens match in any case`() {
+        for (token in listOf("merge { allProjects() }", "getAllProjects()", "subProjects { }", "RootProject", "project.getRootproject()")) {
+            assertNotNull(escapes(clean, "$clean$token\n"), token)
+        }
     }
 
     @Test
