@@ -158,7 +158,8 @@ internal class RecallHarness(
     private fun requireGreen(baseline: FullRun) {
         require(baseline.compiled) { "The unmodified project does not compile, so no mutant can be measured" }
         require(!baseline.inconclusive) {
-            "The build of the unmodified project failed or timed out without a test verdict, so no mutant can be measured"
+            "The build of the unmodified project failed or timed out without a test verdict, so no mutant can be measured" +
+                baseline.notes.joinToString("") { "; $it" }
         }
         require(baseline.results.isNotEmpty()) { "The build of the unmodified project ran no tests, so no mutant can be measured" }
     }
