@@ -99,7 +99,18 @@ A source set is test-like when it is named `test` or `jmh`, or its name ends in 
 - Inside a plugin jar the roots must cover what the server loads. A class of a plugin jar that the server, or a library outside the classpath, loads by a name it computes or reads from data, while no descriptor, resource, pattern or reached class names it, is not a root, and a change that reaches only it answers `unreached`. Add a pattern for it. A changed class that the classpath holds answers `skip` in this case only: it sits in a plugin jar and no root reaches it.
 - The classpath must hold every project output the smoke JVM loads. A changed class of an output that is left out is seen when it is main-like code (`outside-graph`), or when a class, a literal or a resource of the classpath names it. A test class of another project that the harness reaches only through a second class that is left out as well answers `unreached`.
 - Every class of an element that is no plugin jar is a root, and the dynamic-loading veto looks at every class the roots reach. A harness that loads classes by a computed name, or a test framework jar on the classpath (class loaders, service contributors), puts such a class below the roots, and then every change of a class of the classpath answers `run`. Keep jars of external dependencies off the classpath: none of them holds a changed class, so nothing is lost. A plugin's class directory on the classpath counts as harness, which only costs runs; put the plugin jar on it instead.
+- A jar nested in a plugin jar is not scanned. Waves ships its classes as `META-INF/waves/implementation.jar` inside the plugin jar; the seed scanner reads a file under `META-INF/` as a descriptor, and one over its size limit (8 MiB) is a problem, so on the Waves plugin jar the whole graph is unknown and every change answers `run` (`graph-unknown`), a test-only change and a document included. The answer is safe; the skip is not reachable on Waves until the nested jar is scanned (TIA-54).
 - Precision is not complete: a no-op edit (an added unused constant, for example) may still answer `run`, and a source of an included build or a `compileOnly` constant answers `run` as `build-input` or `outside-graph`.
+
+## Measured on Waves
+
+Replayed on the Waves history (December 2026, the build wiring laid over every commit so older ones have the task; the plugin of this change):
+
+- The last 20 merged pull requests: 20 answered `run` (`build-input` 12, `resource` 4, `graph-unknown` 2, `unknown-file` 2), none `skip`, none unavailable.
+- Every smoke run that failed in the recorded task history (57 tested commits): none answered `skip`. 36 answered `run` (`build-input` 32, `unknown-file` 3, `graph-unknown` 1) and 21 were `unavailable` (the Gradle build of that old commit failed before a report), which the workspace treats as `run`.
+- A change only in a test, and one only in a document, on the Waves master of the time: `run` (`graph-unknown`), see the nested jar under Known gaps.
+
+So the decision never skipped a run that failed, and on Waves it does not skip at all until the nested implementation jar is scanned (TIA-54). The skip itself is proven by the recall corpus below.
 
 ## Recall
 
