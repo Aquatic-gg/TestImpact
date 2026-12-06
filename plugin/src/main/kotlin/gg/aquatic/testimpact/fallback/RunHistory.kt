@@ -16,6 +16,9 @@ import java.nio.file.Path
 internal object RunHistory {
     private const val HEADER = "format=1"
     private const val TOOLCHAIN_KEY = "toolchain="
+    private const val CLASSPATH_KEY = "classpath="
+    private const val CONFIG_KEY = "config="
+    private const val DIGEST_LENGTH = 64
     private const val MAX_BYTES = 4096
     private const val MAX_TOOLCHAIN = 200
 
@@ -31,9 +34,13 @@ internal object RunHistory {
     /** @return false when the marker could not be written. Never throws. */
     fun write(file: Path, record: RunRecord): Boolean = try {
         val toolchain = record.toolchain?.takeIf(::valid)
+        val classpath = record.classpath?.takeIf(::digest)
+        val config = record.config?.takeIf(::digest)
         AtomicFile.write(file, buildString {
             append(HEADER).append('\n')
             if (toolchain != null) append(TOOLCHAIN_KEY).append(toolchain).append('\n')
+            if (classpath != null) append(CLASSPATH_KEY).append(classpath).append('\n')
+            if (config != null) append(CONFIG_KEY).append(config).append('\n')
         })
         true
     } catch (_: IOException) {
@@ -54,10 +61,16 @@ internal object RunHistory {
         }
         val lines = text.lines()
         if (lines.firstOrNull() != HEADER) return null
-        val value = lines.drop(1).firstOrNull { it.startsWith(TOOLCHAIN_KEY) }?.removePrefix(TOOLCHAIN_KEY)
-        if (value == null) return RunRecord(null)
-        return if (valid(value)) RunRecord(value) else null
+        val body = lines.drop(1)
+        val value = body.firstOrNull { it.startsWith(TOOLCHAIN_KEY) }?.removePrefix(TOOLCHAIN_KEY)
+        if (value != null && !valid(value)) return null
+        // A fingerprint that is not a digest counts as none: the marker stays readable, the narrowing is refused.
+        val classpath = body.firstOrNull { it.startsWith(CLASSPATH_KEY) }?.removePrefix(CLASSPATH_KEY)?.takeIf(::digest)
+        val config = body.firstOrNull { it.startsWith(CONFIG_KEY) }?.removePrefix(CONFIG_KEY)?.takeIf(::digest)
+        return RunRecord(value, classpath, config)
     }
+
+    private fun digest(value: String): Boolean = value.length == DIGEST_LENGTH && value.all { it in '0'..'9' || it in 'a'..'f' }
 
     private fun valid(toolchain: String): Boolean =
         toolchain.isNotEmpty() && toolchain.length <= MAX_TOOLCHAIN && toolchain.none(Char::isISOControl)

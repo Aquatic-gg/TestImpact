@@ -172,6 +172,10 @@ internal class BuildDriver(
         val notes: List<String> = emptyList(),
     )
 
+    /** The paired run keeps rules broad in every build, the baseline publication too: the baseline is valid only for the settings that recorded it. */
+    private fun broadRulesArguments(): List<String> =
+        System.getenv("TESTIMPACT_RECALL_BROAD_RULES")?.takeIf { it.isNotBlank() }?.let { listOf("-Pcorpus.broadRules=$it") }.orEmpty()
+
     private fun execute(
         mode: String,
         buildCache: Boolean = true,
@@ -182,7 +186,7 @@ internal class BuildDriver(
         val arguments = buildList {
             addAll(listOf("test", "--continue", if (buildCache) "--build-cache" else "--no-build-cache", "--console=plain"))
             if (incremental) add("--info")
-            System.getenv("TESTIMPACT_RECALL_BROAD_RULES")?.takeIf { it.isNotBlank() }?.let { add("-Pcorpus.broadRules=$it") }
+            addAll(broadRulesArguments())
             add("-PtestImpact=$mode")
             if (incremental) add("-PtestImpact.incremental=true")
             if (resultCache) add("-PtestImpact.resultCache=true")
@@ -230,7 +234,7 @@ internal class BuildDriver(
      * baseline lands in its Gradle user home. A failed build's notes start with Gradle's explanations, so the fault names its cause.
      */
     override fun launcher(): BaselineLaunch = BaselineLaunch { dir, arguments ->
-        val runner = gradleRunner(dir, arguments + listOf("--info", "--init-script", initScript.toString()))
+        val runner = gradleRunner(dir, arguments + broadRulesArguments() + listOf("--info", "--init-script", initScript.toString()))
         val (result, exit) = try {
             runner.build() to 0
         } catch (e: UnexpectedBuildFailure) {

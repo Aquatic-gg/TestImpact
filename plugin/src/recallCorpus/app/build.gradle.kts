@@ -5,7 +5,8 @@ plugins {
 
 dependencies {
     implementation(project(":api"))
-    implementation(project(":core"))
+    compileOnly(project(":core"))
+    testRuntimeOnly(project(":core")) // recall-mutant-dependency: the service provider the lookup test needs at run time
     testImplementation(testFixtures(project(":api")))
 }
 

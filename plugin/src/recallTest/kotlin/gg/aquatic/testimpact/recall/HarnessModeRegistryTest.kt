@@ -165,7 +165,8 @@ class HarnessModeRegistryTest {
     }
 
     private fun mutants(): List<Mutant> {
-        val kinds = MutantKind.entries - MutantKind.CHANGE_BUILD_SCRIPT - MutantKind.CHANGE_CONVENTION_PLUGIN
+        val kinds = MutantKind.entries - MutantKind.CHANGE_BUILD_SCRIPT - MutantKind.CHANGE_BUILD_DEPENDENCY -
+            MutantKind.CHANGE_CONVENTION_PLUGIN
         return (1..30).map { Mutant(kinds[it % kinds.size], if (it % 3 == 1) "a/src/main/kotlin/P.kt" else "b/src/main/kotlin/Q$it.kt", it) }
     }
 

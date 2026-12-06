@@ -75,7 +75,7 @@ class SelectionSettingsTest {
 
     @Test
     fun `an unknown broad rule is rejected and the valid ids are named`() {
-        for (id in listOf("resource-change", "toolchain-change")) {
+        for (id in listOf("resource-change", "toolchain-change", "dependency-change")) {
             val message = problem { SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf(id)) }
             assertTrue(message.contains("broadRules"), message)
             assertTrue(message.contains("'$id'"), message)

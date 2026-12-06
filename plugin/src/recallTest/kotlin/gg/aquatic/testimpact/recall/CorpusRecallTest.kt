@@ -39,7 +39,7 @@ class CorpusRecallTest {
             assertTrue(gate.isEmpty(), "the recall gate failed:\n${gate.joinToString("\n")}\n$text")
             assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree, or a harness fault was recorded:\n$text")
             assertTrue(!run.partial && run.measured == run.planned, "the corpus run stopped early:\n$text")
-            assertTrue(total.mutants in 35..70, "the corpus should offer 35 to 70 mutants, got ${total.mutants}:\n$text")
+            assertTrue(total.mutants in 35..71, "the corpus should offer 35 to 71 mutants, got ${total.mutants}:\n$text")
             assertEquals(0, total.escaped, "escaped mutants:\n$text")
             assertEquals(0, total.flaky, "flaky mutants:\n$text")
             assertEquals(1.0, total.recall, "recall below 100 %:\n$text")
@@ -57,6 +57,7 @@ class CorpusRecallTest {
                 assertConventionBroad(run.score.results, text)
             } else {
                 assertConventionNarrowing(run.score.results, text)
+                assertModuleScripts(run.score.results, text)
                 assertReadmeFigures(total)
             }
             for ((kind, metrics) in run.score.perKind) {
@@ -154,6 +155,39 @@ class CorpusRecallTest {
         return "full tasks by rule: " + counts.entries.joinToString(", ") { "${it.key}=${it.value}" } + "\n"
     }
 
+    /**
+     * A script change that is more than coordinates keeps the `build-logic` full run; the removed dependency of one module is
+     * narrowed to the task whose classpath declares it, so the tasks of the modules that do not reach it do not run.
+     */
+    private fun assertModuleScripts(results: List<ClassifiedMutant>, text: String) {
+        fun of(kind: MutantKind) = results.filter { it.observation.mutant.kind == kind }
+
+        val scripts = of(MutantKind.CHANGE_BUILD_SCRIPT)
+        assertTrue(scripts.isNotEmpty(), "no build script mutant was planned:\n$text")
+        for (script in scripts) {
+            assertTrue(script.isKilled && script.outcome == Outcome.CAUGHT, "the build script mutant escaped:\n$text")
+            assertTrue(
+                script.observation.fullFallback && BUILD_LOGIC in script.observation.fallbackRules,
+                "the build script mutant did not keep the $BUILD_LOGIC full run:\n$text",
+            )
+        }
+
+        val dependencies = of(MutantKind.CHANGE_BUILD_DEPENDENCY)
+        assertEquals(1, dependencies.size, "the marked dependency was not planned exactly once:\n$text")
+        val removed = dependencies.single()
+        assertTrue(removed.isKilled, "the removed dependency was not killed:\n$text")
+        assertTrue(removed.outcome == Outcome.CAUGHT, "the removed dependency escaped:\n$text")
+        assertTrue(removed.observation.executed.contains(DEPENDENCY_OWNER_TEST), "the task declaring the dependency did not run:\n$text")
+        assertTrue(
+            removed.observation.executed.size < removed.observation.candidates,
+            "the removed dependency ran every candidate, no task was left out:\n$text",
+        )
+        assertTrue(
+            removed.observation.executed.none { it.startsWith("wide.") || it.startsWith("api.") },
+            "a task that does not reach the dependency ran with it:\n$text",
+        )
+    }
+
     private fun assertReadmeFigures(total: KindMetrics) {
         val docsRoot = Path.of(requireNotNull(System.getProperty("testimpact.docsRoot")) { "testimpact.docsRoot is not set" })
         val readme = Files.readString(docsRoot.resolve("docs/wiki/Recall-and-validation.md"))
@@ -214,9 +248,21 @@ class CorpusRecallTest {
         /** When set (an id list, e.g. `build-logic`) the corpus runs with those rules kept broad; the figures of the page are not checked. */
         val broadBuildLogic: Boolean = System.getenv("TESTIMPACT_RECALL_BROAD_RULES")?.split(',')?.contains("build-logic") == true
 
-        /** Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. */
+
+        /** The test class that needs the module's service provider at run time. */
+        const val DEPENDENCY_OWNER_TEST = "app.GreeterLookupTest"
+
+        /**
+         * Kinds whose mutants no selection can narrow: a full-run rule decides them, so only recall is asserted. The removed
+         * dependency runs its own task in full and is judged by [assertModuleScripts], a convention plugin by
+         * [assertConventionNarrowing].
+         */
         val FULL_BY_RULE = setOf(
-            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE, MutantKind.CHANGE_CONVENTION_PLUGIN,
+            MutantKind.CHANGE_RESOURCE,
+            MutantKind.CHANGE_BUILD_SCRIPT,
+            MutantKind.CHANGE_BUILD_DEPENDENCY,
+            MutantKind.CHANGE_DATA_FILE,
+            MutantKind.CHANGE_CONVENTION_PLUGIN,
         )
     }
 }

@@ -174,6 +174,18 @@ class SourceMutatorTest {
     }
 
     @Test
+    fun `a marked dependency line becomes a comment and is no value mutant`() {
+        val path = "app/build.gradle.kts"
+        val script = "dependencies {\n    testRuntimeOnly(project(\":core\")) // recall-mutant-dependency\n}\n"
+        val mutants = SourceMutator.enumerate(path, script)
+        assertEquals(listOf(MutantKind.CHANGE_BUILD_DEPENDENCY), mutants.map { it.kind })
+        assertEquals(listOf(2), mutants.map { it.line })
+        assertEquals("    // recall-mutant-dependency: removed", applied(script, MutantKind.CHANGE_BUILD_DEPENDENCY, path, 2))
+        assertNull(SourceMutator.apply(script, mutant(MutantKind.CHANGE_BUILD_SCRIPT, path, 2)))
+        assertNull(SourceMutator.apply(script, mutant(MutantKind.CHANGE_BUILD_DEPENDENCY, path, 1)))
+    }
+
+    @Test
     fun `a script without the marker is not mutated and a plain gradle file is not a script`() {
         assertEquals(emptyList(), SourceMutator.enumerate("core/build.gradle.kts", "val x = \"y\"\n"))
         assertEquals(emptyList(), SourceMutator.enumerate("core/build.gradle", "val x = \"y\" // recall-mutant\n"))

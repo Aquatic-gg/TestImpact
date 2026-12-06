@@ -19,10 +19,10 @@ import javax.inject.Inject
  */
 public class TestImpactPlugin @Inject constructor(
     private val buildEvents: BuildEventsListenerRegistry,
-    private val buildFeatures: BuildFeatures,
+    private val features: BuildFeatures,
 ) : Plugin<Project> {
     override fun apply(target: Project) {
-        AppliedPlugins.record(target, buildFeatures)
+        AppliedPlugins.record(target, features)
         val extension = target.extensions.create("testImpact", TestImpactExtension::class.java)
         extension.mode.convention("auto")
         extension.incremental.convention(false)
@@ -42,11 +42,19 @@ public class TestImpactPlugin @Inject constructor(
             )
             spec.parameters.settingsDirectory.set(target.layout.settingsDirectory)
         }
-        val selectionInputs = sharedServices.registerIfAbsent(ServiceNames.selectionInputs, SelectionInputsService::class.java) {}
+        // The layout is read from every project, which isolated projects forbid; where that cannot be told, it is unknown.
+        val isolated = features.isolatedProjects.active.getOrElse(true)
+        val selectionInputs = sharedServices.registerIfAbsent(ServiceNames.selectionInputs, SelectionInputsService::class.java) { spec ->
+            spec.parameters.layout.set(
+                target.providers.provider<Map<String, String>> {
+                    if (isolated) null else target.gradle.rootProject.allprojects.associate { it.path to it.projectDir.absolutePath }
+                },
+            )
+        }
         val cachedRun = sharedServices.registerIfAbsent(ServiceNames.cachedRun, CachedRunRecorder::class.java) {}
         buildEvents.onTaskCompletion(cachedRun)
-        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun, buildFeatures) }
-        ReportTasks.register(target, extension, classGraph, selectionInputs, buildFeatures)
+        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun, features) }
+        ReportTasks.register(target, extension, classGraph, selectionInputs, features)
         val baselineRunner = sharedServices.registerIfAbsent(ServiceNames.baselineRunner, BaselineRunnerService::class.java) {
             it.maxParallelUsages.set(1)
         }
