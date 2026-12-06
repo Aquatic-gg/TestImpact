@@ -14,7 +14,9 @@ import java.nio.file.Path
  * memoised results with the Test tasks.
  *
  * @property universe class directories and jars the smoke server loads: its plugin jars and the harness classpath; empty
- * when smoke reach is not configured.
+ * when smoke reach is not configured. The nested implementation jars of its plugin jars are expanded into it.
+ * @property nested each expanded nested jar of the universe to the jar that holds it.
+ * @property nestedProblems nested jars that could not be expanded; any of them leaves the reach unknown.
  * @property patterns the `roots` class name patterns, same syntax as `alwaysRun`.
  * @property red the memory of the project's Test tasks; a red or owed task forces a run.
  * @property rules the user's dynamic packages; its `alwaysRun` does not apply to roots.
@@ -29,4 +31,6 @@ internal class SmokeRequest(
     val seedScan: (List<Path>) -> SeedResult = { SeedScanner.scan(it, emptyList()) },
     val entryScan: (List<Path>) -> SeedResult = { SeedScanner.scan(it, emptyList(), entriesOnly = true) },
     val descriptors: (List<Path>) -> DescriptorRoots = SmokeRoots::read,
+    val nested: Map<Path, Path> = emptyMap(),
+    val nestedProblems: List<String> = emptyList(),
 )

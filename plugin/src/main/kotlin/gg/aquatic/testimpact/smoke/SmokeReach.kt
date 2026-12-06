@@ -41,6 +41,7 @@ internal object SmokeReach {
         detection as ChangeDetection.Known
         redMemory(request.red)?.let { return it }
         changeFiles(detection)?.let { return it }
+        if (request.nestedProblems.isNotEmpty()) return run(SmokeReason.GRAPH_UNKNOWN, shown(request.nestedProblems))
 
         val scanned = when (val result = request.scan(request.universe)) {
             is ClassGraphResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))

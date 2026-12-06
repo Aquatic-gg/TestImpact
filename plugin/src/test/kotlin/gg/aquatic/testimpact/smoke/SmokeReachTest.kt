@@ -390,6 +390,18 @@ class SmokeReachTest {
     }
 
     @Test
+    fun `a nested jar that could not be expanded is a run before the graph is read`() {
+        val request = SmokeRequest(
+            universe(), emptyList(), SmokeFixtures.known(main(appMain)), RedState.NONE,
+            scan = { error("the graph must not be read") },
+            nestedProblems = listOf("plugin.jar!/META-INF/waves/implementation.jar is not a readable jar"),
+        )
+        val decision = SmokeReach.decide(request)
+        assertEquals(SmokeReason.GRAPH_UNKNOWN, decision.reason)
+        assertContains(decision.detail, "implementation.jar")
+    }
+
+    @Test
     fun `a source whose classes cannot be resolved is not mapped`() {
         val snapshot = FileSnapshot("plugin/src/main/kotlin/Alias.kt", FileKind.SOURCE, classesResolved = false)
         val file = ChangedFile(ChangeStatus.MODIFIED, snapshot, snapshot)
