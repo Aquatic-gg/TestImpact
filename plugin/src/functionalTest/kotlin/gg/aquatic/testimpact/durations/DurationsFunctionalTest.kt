@@ -133,6 +133,7 @@ class DurationsFunctionalTest {
         assertEquals("green", classes.getValue("app.SlowTest")[2])
         assertTrue(classes.getValue("app.SlowTest")[1].toLong() >= 500, lines.toString())
 
+        history()
         runner("testImpactReport").build()
 
         @Suppress("UNCHECKED_CAST")
@@ -151,6 +152,7 @@ class DurationsFunctionalTest {
         fixture()
         runner("-PtestImpact=full", "test").buildAndFail()
         val before = executed()
+        history()
 
         again("-PtestImpact=full", "-PtestImpact.order=true", "test")
 
@@ -162,6 +164,7 @@ class DurationsFunctionalTest {
     fun `a reused configuration cache entry writes the jar again after the build directory was cleaned`() {
         fixture()
         runner("-PtestImpact=full", "test").buildAndFail()
+        history()
         val args = arrayOf("-PtestImpact=full", "-PtestImpact.order=true", "test")
         again(*args)
         deleteOrderer()
