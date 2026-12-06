@@ -85,6 +85,49 @@ class ModeEnvironmentTest {
         assertFalse(RecallGit.run(project, "branch", "--list").contains(heads.single()), "the branch of the work tree must be deleted")
     }
 
+    private class UnusablePrime(private val run: FullRun) : BuildRuns {
+        override fun full(): FullRun = FullRun(true, emptyMap())
+        override fun prime(): FullRun = run
+        override fun selecting(): SelectedRun = SelectedRun(emptyMap(), emptyMap(), emptyList())
+    }
+
+    @Test
+    fun `a work tree whose first build is inconclusive is removed and says why`() {
+        val project = project(repository = true)
+        val prime = FullRun(true, emptyMap(), inconclusive = true, notes = listOf("build failed: Configuration cache problems"))
+        ModeEnvironment(project, Builds(UnusablePrime(prime)), "A.java").use { environment ->
+            assertEquals(emptyMap(), environment.snapshotsInWorktree("W"))
+            assertEquals(listOf("build failed: Configuration cache problems"), environment.primeNotes("W", worktree = true))
+            assertFalse(Files.exists(sibling))
+        }
+    }
+
+    @Test
+    fun `a work tree that does not compile is removed and says so`() {
+        val project = project(repository = true)
+        ModeEnvironment(project, Builds(UnusablePrime(FullRun(false, emptyMap()))), "A.java").use { environment ->
+            assertEquals(emptyMap(), environment.snapshotsInWorktree("W"))
+            assertEquals(listOf("the work tree does not compile"), environment.primeNotes("W", worktree = true))
+            assertFalse(Files.exists(sibling))
+        }
+    }
+
+    private class FailedRecording : BuildRuns {
+        override fun full(): FullRun = FullRun(true, emptyMap())
+        override fun selecting(): SelectedRun = SelectedRun(emptyMap(), emptyMap(), emptyList())
+        override fun recording(): SelectedRun = SelectedRun(emptyMap(), emptyMap(), listOf("build failed: broken script"))
+        override fun snapshots(): Map<String, ByteArray> = mapOf("m/build/x.snapshot" to byteArrayOf(1))
+    }
+
+    @Test
+    fun `the snapshots of a recording build that failed are not kept as the prior and the problems are the notes`() {
+        val project = project(repository = true)
+        ModeEnvironment(project, FailedRecording(), "A.java").use { environment ->
+            assertEquals(emptyMap(), environment.snapshotsAt("A"))
+            assertEquals(listOf("build failed: broken script"), environment.primeNotes("A", worktree = false))
+        }
+    }
+
     @Test
     fun `a project whose builds cannot make a second work tree creates nothing`() {
         val project = project(repository = true)

@@ -206,6 +206,7 @@ internal class RecallHarness(
         fromScratch: Boolean = false,
     ): MutantObservation {
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
+        full.notes.forEach { mismatches += "${mutant.id}: harness fault, $it" }
         if (!fromScratch) {
             selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
                 mismatches += "${mutant.id}: harness fault, $it ran on the first-run fallback because the baseline recorded no run history"
