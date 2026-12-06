@@ -168,6 +168,7 @@ class DurationsFunctionalTest {
         val args = arrayOf("-PtestImpact=full", "-PtestImpact.order=true", "test")
         again(*args)
         deleteOrderer()
+        history()
 
         val second = again(*args)
 
@@ -175,6 +176,8 @@ class DurationsFunctionalTest {
         assertEquals(TaskOutcome.SUCCESS, second.task(jarTask)?.outcome, second.output)
         assertEquals(listOf("RedTest", "FastTest", "SlowTest"), order())
         assertTrue(Files.list(orderer).use { files -> files.anyMatch { it.fileName.toString().startsWith("testimpact-orderer-") } })
+
+        history()
 
         val third = again(*args)
 
