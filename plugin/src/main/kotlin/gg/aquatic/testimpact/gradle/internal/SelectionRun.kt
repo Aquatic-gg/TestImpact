@@ -5,6 +5,7 @@ import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.DetectionInput
 import gg.aquatic.testimpact.change.FileKind
+import gg.aquatic.testimpact.change.FileSnapshot
 import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedState
@@ -15,8 +16,12 @@ import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackFacts
 import gg.aquatic.testimpact.fallback.FallbackRules
 import gg.aquatic.testimpact.fallback.FullRunRule
-import gg.aquatic.testimpact.fallback.ModuleReach
 import gg.aquatic.testimpact.fallback.InputNaming
+import gg.aquatic.testimpact.fallback.LogicEscape
+import gg.aquatic.testimpact.fallback.LogicReach
+import gg.aquatic.testimpact.fallback.LogicScript
+import gg.aquatic.testimpact.fallback.LogicVerdict
+import gg.aquatic.testimpact.fallback.ModuleReach
 import gg.aquatic.testimpact.fallback.RunRecord
 import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.fallback.ScriptReach
@@ -47,6 +52,7 @@ import gg.aquatic.testimpact.select.TestTaskInput
 import gg.aquatic.testimpact.select.gradle.TestTaskCapture
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
+import org.gradle.api.configuration.BuildFeatures
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.logging.Logging
@@ -93,11 +99,20 @@ internal class SelectionRun private constructor(
     private val baselineDir: File,
     private val buildTreePath: String,
     private val gradleUserHome: File,
+    private val projectPath: String,
+    /** The plugins each project of the build applied, see [AppliedPlugins]; absent when the model cannot be trusted. */
+    private val applied: Provider<Map<String, Pair<String, List<String>>>>,
     /** The input files and system property values of the task, which name a data file the test reads. */
     private val testInputs: TestInputCapture,
 ) {
 
     val taskPath: String get() = capture.taskPath
+
+    // Not a lazy delegate: the configuration cache would serialize it and so read the inputs while the entry is stored.
+    @Transient
+    private var inputsRead: TestInputCapture.Captured? = null
+
+    private fun testInputsRead(): TestInputCapture.Captured = inputsRead ?: testInputs.read().also { inputsRead = it }
 
     /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
     val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
@@ -178,7 +193,7 @@ internal class SelectionRun private constructor(
         val red = RedStateFile.read(stateFile.toPath())
         val local = candidate?.let { SnapshotFile.readWithId(snapshotFile.toPath()) }
         val lookup = candidate?.let { baselineLookup(it, detection.files, fallback.facts(), local, red, inputs) }
-        val reach = reachOf(settings, inputs, detection, input)
+        val reach = reachOf(settings, inputs, detection, input, resolved)
         FallbackRules.beforeSelection(detection, lookup?.facts ?: fallback.facts(), reach)?.let { verdict ->
             val decision = SelectionDecision.fallback(taskPath, mode, verdict, detection, millisSince(started))
             return reuse(
@@ -191,8 +206,7 @@ internal class SelectionRun private constructor(
                 ),
             )
         }
-        val seeded = withoutUnreachedScripts(detection, reach)
-        val seeds = Seeds.from(seeded)
+        val seeds = Seeds.from(withoutClearedScripts(detection, reach))
         val select = { from: SeedSet ->
             TestSelector.select(
                 input,
@@ -218,7 +232,7 @@ internal class SelectionRun private constructor(
             lookup?.snapshot ?: local,
             red,
             { delta ->
-                val narrowSeeds = Seeds.from(withoutUnreachedScripts(detection.copy(files = delta), reach))
+                val narrowSeeds = Seeds.from(withoutClearedScripts(detection.copy(files = delta), reach))
                 narrowSeeds to select(narrowSeeds)
             },
             decide,
@@ -238,14 +252,14 @@ internal class SelectionRun private constructor(
     }
 
     /**
-     * [detection] without the build scripts that [reach] judged unreached by this task: the change rules let them pass, so
-     * the seed mapping must not force the task for them again.
+     * [detection] without the build-logic files and build scripts that [reach] clears for this task: the change rules let
+     * them pass, so the seed mapping must not force the task for them again.
      */
-    private fun withoutUnreachedScripts(detection: ChangeDetection, reach: TaskReach): ChangeDetection {
+    private fun withoutClearedScripts(detection: ChangeDetection, reach: TaskReach): ChangeDetection {
         if (detection !is ChangeDetection.Known) return detection
         val kept = detection.files.filterNot { file ->
             val sides = listOfNotNull(file.before, file.after)
-            sides.isNotEmpty() && sides.all { it.kind == FileKind.BUILD_LOGIC && reach.scripts(it.path) == ScriptReach.Unreached }
+            sides.isNotEmpty() && sides.all { it.kind == FileKind.BUILD_LOGIC && reach.cleared(it) }
         }
         return if (kept.size == detection.files.size) detection else detection.copy(files = kept)
     }
@@ -376,19 +390,25 @@ internal class SelectionRun private constructor(
      * setting keeps `unknown-file-type` broad, and the build script of a module whose change is coordinate-only, unless
      * the setting keeps `build-logic` broad. A data file stays a full run when the Test inputs, a system property
      * value, an argument provider or an added environment variable of the task names it, or a build script does. Build
-     * scripts are read from the worktree, each once.
+     * scripts are read from the worktree, each once. The convention-plugin verdict (whether the task applies a changed
+     * plugin) is built in both cases, as long as one of the two is narrowed.
      */
     private fun reachOf(
         settings: SelectionSettings,
         inputs: SelectionInputsService,
         detection: ChangeDetection,
         input: TestTaskInput,
+        resolved: TestTaskCapture.Resolved,
     ): TaskReach {
         val data = !settings.isBroad(FullRunRule.UNKNOWN_FILE_TYPE)
         val scripts = !settings.isBroad(FullRunRule.BUILD_LOGIC) && detection is ChangeDetection.Known
         if (!data && !scripts) return TaskReach.NONE
         val top = inputs.topLevel(projectDir.toPath())
         val paths = RepoPaths(top)
+        val rootDir = paths.relativize(settingsDir.toPath())
+        val buildLogic = buildLogicOf(settings, inputs, resolved, top, rootDir)
+        val moduleScripts = if (scripts) moduleScripts(settings, inputs, detection as ChangeDetection.Known, input, top) else null
+        if (!data) return TaskReach(false, buildLogic, scripts = moduleScripts)
         val texts = HashMap<String, ScriptText>()
         val ownScripts = scriptFiles.map { paths.relativize(it.toPath()) }
         val textOf = { script: String ->
@@ -409,12 +429,11 @@ internal class SelectionRun private constructor(
                 text.exists && (text.content == null || test(script, text.content))
             }
         }
-        val rootDir = paths.relativize(settingsDir.toPath())
         // A data file is named by an input of the Test task or the value of a property it sets, by a script above it or
         // of the task's project, by a script one of those applies, or by the build logic, which may run for any
         // project; build logic that cannot be read names everything. The inputs are read when the first data file asks.
         val inputNaming by lazy {
-            val given = testInputs.read()
+            val given = testInputsRead()
             given.unreadable?.let {
                 Logging.getLogger(SelectionRun::class.java)
                     .info("TestImpact {}: the Test inputs could not be read ({}), every data file counts as named", taskPath, it)
@@ -428,8 +447,33 @@ internal class SelectionRun private constructor(
                     (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
             } || rootDir == null || inputs.namedByLogic(top, rootDir, path)
         }
-        val moduleScripts = if (scripts) moduleScripts(settings, inputs, detection as ChangeDetection.Known, input, top) else null
-        return TaskReach(data, if (data) dataNamed else { _ -> false }, moduleScripts)
+        return TaskReach(true, buildLogic, dataNamed, moduleScripts)
+    }
+
+    /**
+     * What a changed precompiled script plugin means for this task, judged once per file; a file that is not one, a
+     * change that [LogicEscape] flags (judged once per build, see [LogicScript]) and every failure to read the model are unresolved. Off when `build-logic` is broad.
+     */
+    private fun buildLogicOf(
+        settings: SelectionSettings,
+        inputs: SelectionInputsService,
+        resolved: TestTaskCapture.Resolved,
+        top: Path,
+        rootDir: String?,
+    ): (FileSnapshot) -> LogicVerdict {
+        if (settings.isBroad(FullRunRule.BUILD_LOGIC) || rootDir == null) return { LogicVerdict.Unresolved("not judged") }
+        val verdicts = HashMap<String, LogicVerdict>()
+        return { side ->
+            verdicts.getOrPut(side.path) {
+                val verdict = try {
+                    logicVerdict(side.path, settings, inputs, resolved, top, rootDir)
+                } catch (e: RuntimeException) {
+                    LogicVerdict.Unresolved("${e.javaClass.simpleName}: ${e.message}")
+                }
+                Logging.getLogger(SelectionRun::class.java).info("TestImpact build-logic change {} judged for {}: {}", side.path, projectPath, verdict)
+                verdict
+            }
+        }
     }
 
     /**
@@ -464,6 +508,35 @@ internal class SelectionRun private constructor(
                 }
             }
         }
+    }
+
+    private fun logicVerdict(
+        path: String,
+        settings: SelectionSettings,
+        inputs: SelectionInputsService,
+        resolved: TestTaskCapture.Resolved,
+        top: Path,
+        rootDir: String,
+    ): LogicVerdict {
+        val logic = inputs.logicSources(top, rootDir)
+        val script = inputs.logicScript(top, rootDir, settings.baseRef, path)
+        script.unresolved?.let { return LogicVerdict.Unresolved(it) }
+        val ids = script.ids
+        val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
+        val given = testInputsRead()
+        given.unreadable?.let { return LogicVerdict.Unresolved("the inputs of the Test task could not be read ($it)") }
+        if (given.workingDir.isBlank()) return LogicVerdict.Unresolved("the working directory of the Test task is not known")
+        val inputPaths = InputNaming.resolvedPaths(given.inputFiles, given.propertyValues, given.workingDir)
+        val repository = top.toAbsolutePath().normalize()
+        val descriptors = inputs.pluginDescriptors(
+            PluginDescriptors.locations(snapshot.values.flatMap { it.second }).filter { it.toAbsolutePath().normalize().startsWith(repository) },
+            logic.roots.map(top::resolve),
+        )
+        val pathEntries = resolved.onPath.map { it.absolutePath } +
+            (resolved.input.testRoots + resolved.input.otherRoots).map { it.toAbsolutePath().normalize().toString() }
+        return LogicReach.decide(
+            ids, snapshot, descriptors, projectPath, pathEntries, inputPaths, top.toAbsolutePath().normalize(),
+        )
     }
 
     private fun judgeScript(
@@ -518,7 +591,7 @@ internal class SelectionRun private constructor(
             throw InvalidUserDataException("testImpact: ${e.message}", e)
         }
 
-        fun of(project: Project, test: Test): SelectionRun {
+        fun of(project: Project, test: Test, features: BuildFeatures? = null): SelectionRun {
             val capture = TestTaskCapture.of(test, project.providers, project.objects, project.gradle.gradleUserHomeDir)
             val sourceSets = project.extensions.findByType(SourceSetContainer::class.java)
             val objects = project.objects
@@ -539,6 +612,8 @@ internal class SelectionRun private constructor(
                 baselineDirectory(project.gradle.gradleUserHomeDir),
                 project.buildTreePath,
                 project.gradle.gradleUserHomeDir,
+                project.path,
+                project.providers.provider { AppliedPlugins.snapshot(project.gradle, features) },
                 TestInputCapture.of(project, test),
             )
         }

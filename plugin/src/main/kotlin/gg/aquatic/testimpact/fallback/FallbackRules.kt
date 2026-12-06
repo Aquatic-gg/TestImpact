@@ -148,9 +148,13 @@ internal object FallbackRules {
                 Hit(FullRunRule.DEPENDENCY_CHANGE)
             name in TOOLCHAIN_NAMES || TOOLCHAIN_PATHS.any { path == it || path.endsWith("/$it") } ->
                 Hit(FullRunRule.TOOLCHAIN_CHANGE)
-            side.kind == FileKind.BUILD_LOGIC -> when (val script = reach.scripts(path)) {
-                ScriptReach.Unreached -> null
-                is ScriptReach.Full -> Hit(FullRunRule.BUILD_LOGIC, script.perTask, script.detail.takeIf { it.isNotEmpty() })
+            side.kind == FileKind.BUILD_LOGIC -> when (reach.buildLogic(side)) {
+                LogicVerdict.NotApplied -> null
+                LogicVerdict.Applied -> Hit(FullRunRule.BUILD_LOGIC, perTask = true)
+                is LogicVerdict.Unresolved -> when (val script = reach.scripts(path)) {
+                    ScriptReach.Unreached -> null
+                    is ScriptReach.Full -> Hit(FullRunRule.BUILD_LOGIC, script.perTask, script.detail.takeIf { it.isNotEmpty() })
+                }
             }
             side.kind == FileKind.RESOURCE && side.resourcePath.isNullOrEmpty() -> Hit(FullRunRule.RESOURCE_CHANGE)
             side.kind == FileKind.OTHER && reach.dataFiles && DataFiles.isNarrowed(side) ->

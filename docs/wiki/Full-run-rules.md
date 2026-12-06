@@ -8,7 +8,7 @@ A task runs in full, and the console line says `full: <id>`, in these cases. The
 | `no-base` | the changes cannot be compared with a base commit: not a repository, no git, a shallow clone, no commit, a detached HEAD without `baseRef`, an unknown `baseRef` |
 | `dependency-change` | a version catalog (`*.versions.toml`), a lock file (`*.lockfile`, such as `gradle.lockfile`) or a `verification-metadata.xml` changed, also on the old side of a rename |
 | `toolchain-change` | `gradle/wrapper/gradle-wrapper.properties`, `gradle/wrapper/gradle-wrapper.jar`, `gradlew`, `gradlew.bat`, `gradle/gradle-daemon-jvm.properties`, `.java-version`, `.tool-versions`, `.sdkmanrc`, `mise.toml` or `.mise.toml` changed, or the Java launcher of the test task differs from the one of the last full run |
-| `build-logic` | a build script, `buildSrc`, `build-logic` or another file of the build logic changed. A script of one module (`build.gradle`, `build.gradle.kts`, `gradle.properties`) runs every task as well, unless it only changed dependency coordinates and the reach can be shown, see [Module scripts](#module-scripts) |
+| `build-logic` | a build script, `buildSrc`, `build-logic` or another file of the build logic changed. A script of one module (`build.gradle`, `build.gradle.kts`, `gradle.properties`) runs every task as well, unless it only changed dependency coordinates and the reach can be shown, see [Module scripts](#module-scripts). A precompiled script plugin is narrowed to the tasks it reaches, see [Precompiled convention plugins](#precompiled-convention-plugins) |
 | `unknown-file-type` | a changed file inside a `src/<set>/` tree is not Java, Kotlin or a resource, for example `.proto`, or a `.java`, `.kt`, `.groovy` or `.scala` file lies outside every source root. A documentation or data file (`md`, `adoc`, `rst`, `txt`, and `json`, `csv` in a known test set) in a source tree runs the task only when a string of the task may name it; see [Data files](#data-files) |
 | `resource-change` | a resource file changed and the classes that read it cannot be told: a resource is narrowed to its readers only when it lies on a root of the test task (layout roots incl. split roots, `compileOnly` roots) in a directory that is a package of a scanned class, and the classes that name it are known; a resource of a module that is not on the task's roots, a text or descriptor too large to read, or any string of the task that may name the file, a directory above it or a pattern it matches without a known reader runs the task in full. A resource that is gone (deleted, renamed, moved away) runs in full as well, see [Known gaps](Known-gaps.md) for what reading does not see |
 | `no-index` | a changed source file resolves to no class, or an archive or a classpath root could not be read into the class graph (also more than 512 MiB read from one root, or a descriptor over 8 MiB: then every selection of the build runs in full), or the seed scan could not read a class file whose name cannot be derived from its path (`module-info.class`); a single unreadable class file does not cause it, see [How tests are selected](How-tests-are-selected.md) |
@@ -29,7 +29,29 @@ A test that reads a file outside every `src/<set>/` tree through its path is nev
 
 ## Narrowed rules
 
-Two rules are narrower than their first form. Each narrowing applies only when the reach can be shown; when it cannot, the older, wider rule stays. The ids in the console line and in the report are the same as before. The `broadRules` setting brings the old behaviour back, see [Configuration](Configuration.md). A changed build script of one module is narrowed only for a change of dependency coordinates, see [Module scripts](#module-scripts); every other build logic file runs every task in full with `build-logic`.
+Three rules are narrower than their first form. Each narrowing applies only when the reach can be shown; when it cannot, the older, wider rule stays. The ids in the console line and in the report are the same as before. The `broadRules` setting brings the old behaviour back, see [Configuration](Configuration.md). A changed build script of one module is narrowed only for a change of dependency coordinates, see [Module scripts](#module-scripts); a precompiled script plugin is narrowed as described next; every other build logic file runs every task in full with `build-logic`.
+
+### Precompiled convention plugins
+
+A changed precompiled script plugin of `buildSrc/`, `build-logic/` or another included build of the repository (`src/main/groovy/<id>.gradle`, `src/main/kotlin/<id>.gradle.kts`) runs in full, as `build-logic`, only the tasks it can reach:
+
+- a task of a project that applies the plugin, also through another convention plugin that applies it (the plugins of every project of the build are recorded while it is configured, whether the project applies TestImpact or not);
+- a task that consumes the output of such a project: the build directory of an applier on its test runtime path, among its declared input files, or in a system property value (a relative value is resolved against the working directory of the test, and a list value is read entry by entry).
+
+Every other task is selected as if the file had not changed, and the file does not reach the seed selection as an unknown change. The plugin id is derived from the file name and its `package` line, and must appear in the plugin descriptors (`META-INF/gradle-plugins`) of the logic build; an id that cannot be derived or found keeps the full run.
+
+What stays a full run with `build-logic`, for every task:
+
+- a plugin class, a helper source, a logic build script, a settings or init plugin, a script applied by file (`apply(from = ...)`) and a changed `plugins {}` entry of the script;
+- a script that uses cross-project or global-state calls (`allprojects`, `subprojects`, `rootProject`, `childProjects`, `parent`, `gradle.`, `project(...)`, `tasks.getByPath(...)`, reflection and the like, also in their getter form such as `getRootProject()`, in any letter case such as Kover's `allProjects()`), or that calls build logic that does, however many helpers deep (an extension function, a Java or Groovy method, a property are found under their own names, also through an import alias or a static import, and any helper of the same name counts);
+- a script that writes into what such build logic reads: an extension it registers (`extensions.create("align", ...)`, also from another convention script) or a type of the build logic it reads, so `align { targets.add(":c") }` keeps the full run when the class registering `align` reaches other projects; such logic that registers an extension under a computed name keeps the full run for every script;
+- a script that applies a plugin by a value it computes (`apply(plugin = id)`), or whose multi-line `apply` changed;
+- a build with isolated projects, because the record of applied plugins reads other projects;
+- an entry of a task's path under no known build directory, inside the repository, or a transformed artifact (`.transforms`) in a build directory, whose origin is not known: the owner of a path is never guessed from a directory;
+- a plugin whose implementation class no project applied: it is not cleared, because a class name the record does not match would clear every task;
+- a state the model cannot read (a plugin record that is missing, input files that cannot be listed).
+
+`broadRules = ["build-logic"]` brings the old behaviour back for every build-logic change. The result cache still refuses for such a change. What the narrowing does not see is on [Known gaps](Known-gaps.md).
 
 ### Data files
 

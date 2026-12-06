@@ -24,6 +24,7 @@ internal object BuildLogicReader {
     private val EXTENSIONS = setOf("gradle", "kts", "kt", "java", "groovy")
     private val SKIPPED = setOf("build", "out", "node_modules")
     private const val SOURCES = "src"
+    private const val SCRIPT_DIRECTORY = "gradle"
     private val INCLUDE = Regex("""\bincludeBuild\b""")
     private val INCLUDE_LITERAL = Regex("""\bincludeBuild\s*\(?\s*(["'])([^"'$\\\r\n]+)\1""")
     private const val MAX_FILES = 2000
@@ -87,7 +88,10 @@ internal object BuildLogicReader {
                     override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = throw Unreadable()
                 })
             }
-            return LogicSources(texts)
+            val roots = directories.filter { directory ->
+                Files.isDirectory(top.resolve(directory)) && top.resolve(directory) != root.resolve(SCRIPT_DIRECTORY)
+            }
+            return LogicSources(texts, roots)
         } catch (_: IOException) {
             return LogicSources(null)
         } catch (_: RuntimeException) {

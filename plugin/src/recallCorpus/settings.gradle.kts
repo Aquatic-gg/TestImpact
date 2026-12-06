@@ -1,3 +1,5 @@
+pluginManagement { includeBuild("build-logic") }
+
 rootProject.name = "recall-corpus"
 
 dependencyResolutionManagement { repositories { mavenCentral() } }

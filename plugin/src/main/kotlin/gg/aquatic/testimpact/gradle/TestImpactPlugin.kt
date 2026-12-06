@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.gradle
 
 import gg.aquatic.testimpact.fallback.CachedRunRecorder
+import gg.aquatic.testimpact.gradle.internal.AppliedPlugins
 import gg.aquatic.testimpact.gradle.internal.BaselineRunnerService
 import gg.aquatic.testimpact.gradle.internal.BaselineTasks
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
@@ -22,6 +23,7 @@ public class TestImpactPlugin @Inject constructor(
     private val features: BuildFeatures,
 ) : Plugin<Project> {
     override fun apply(target: Project) {
+        AppliedPlugins.record(target, features)
         val extension = target.extensions.create("testImpact", TestImpactExtension::class.java)
         extension.mode.convention("auto")
         extension.incremental.convention(false)
@@ -52,8 +54,8 @@ public class TestImpactPlugin @Inject constructor(
         }
         val cachedRun = sharedServices.registerIfAbsent(ServiceNames.cachedRun, CachedRunRecorder::class.java) {}
         buildEvents.onTaskCompletion(cachedRun)
-        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun) }
-        ReportTasks.register(target, extension, classGraph, selectionInputs)
+        target.afterEvaluate { TestTaskWiring.wire(target, extension, classGraph, selectionInputs, cachedRun, features) }
+        ReportTasks.register(target, extension, classGraph, selectionInputs, features)
         val baselineRunner = sharedServices.registerIfAbsent(ServiceNames.baselineRunner, BaselineRunnerService::class.java) {
             it.maxParallelUsages.set(1)
         }

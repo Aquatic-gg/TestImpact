@@ -33,7 +33,7 @@ internal object ChangeDetector {
     fun readGit(input: DetectionInput, envOverrides: Map<String, String> = emptyMap()): GitRead =
         try {
             GitRepository(GitRunner(input.gitExecutable, input.gitTimeout, envOverrides))
-                .read(input.projectDir, input.baseRef) { _, path -> path.endsWith(".kt") || path.endsWith(".java") }
+                .read(input.projectDir, input.baseRef) { _, path -> path.endsWith(".kt") || path.endsWith(".java") || path.endsWith(".gradle") || path.endsWith(".gradle.kts") }
         } catch (e: Exception) {
             GitRead.Failed(failure(e))
         }
