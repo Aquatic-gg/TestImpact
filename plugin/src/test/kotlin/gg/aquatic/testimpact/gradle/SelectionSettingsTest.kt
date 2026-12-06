@@ -75,11 +75,11 @@ class SelectionSettingsTest {
 
     @Test
     fun `an unknown broad rule is rejected and the valid ids are named`() {
-        for (id in listOf("resource-change", "build-logic")) {
+        for (id in listOf("resource-change", "dependency-change")) {
             val message = problem { SelectionSettings.of(null, 60, 12, emptyList(), emptyList(), false, listOf(id)) }
             assertTrue(message.contains("broadRules"), message)
             assertTrue(message.contains("'$id'"), message)
-            assertTrue(message.endsWith("expected unknown-file-type, wide-change"), message)
+            assertTrue(message.endsWith("expected unknown-file-type, wide-change, build-logic"), message)
         }
     }
 
