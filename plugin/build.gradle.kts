@@ -77,6 +77,16 @@ class RecallCorpusArgumentProvider(
     override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.recallCorpus=${directory.asFile.absolutePath}")
 }
 
+val smokeCorpusDir: Directory = layout.projectDirectory.dir("src/smokeCorpus")
+val smokeCorpusFiles: FileCollection = fileTree(smokeCorpusDir)
+
+class SmokeCorpusArgumentProvider(
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) val corpus: FileCollection,
+    @get:Internal val directory: Directory,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Dtestimpact.smokeCorpus=${directory.asFile.absolutePath}")
+}
+
 class ResolveAgainst(private val base: java.io.File) : Transformer<String, String> {
     override fun transform(path: String): String = base.resolve(path).absolutePath
 }
@@ -149,6 +159,7 @@ testing {
                     systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
                     systemProperty("testimpact.junitVersion", libs.versions.junit.get())
                     jvmArgumentProviders.add(RecallCorpusArgumentProvider(recallCorpusFiles, recallCorpusDir))
+                    jvmArgumentProviders.add(SmokeCorpusArgumentProvider(smokeCorpusFiles, smokeCorpusDir))
                     jvmArgumentProviders.add(DocumentationArgumentProvider(documentationFiles, repositoryRoot))
                     testJavaVersion?.let { systemProperty("testimpact.testJava", it) }
                 }
@@ -223,6 +234,18 @@ val recallUnit = tasks.register<Test>("recallUnit") {
     testClassesDirs = sourceSets["recallTest"].output.classesDirs
     classpath = sourceSets["recallTest"].runtimeClasspath
     useJUnitPlatform { excludeTags("corpus") }
+    shouldRunAfter(tasks.test)
+}
+
+val smokeCorpusTest = tasks.register<Test>("smokeCorpusTest") {
+    description = "Builds the smoke corpus with TestKit and runs its smoke reach task and smoke harness; a real multi-project build."
+    group = "verification"
+    testClassesDirs = sourceSets["recallTest"].output.classesDirs
+    classpath = sourceSets["recallTest"].runtimeClasspath
+    useJUnitPlatform { includeTags("smokeCorpus") }
+    systemProperty("testimpact.kotlinVersion", libs.versions.kotlin.get())
+    systemProperty("testimpact.junitVersion", libs.versions.junit.get())
+    jvmArgumentProviders.add(SmokeCorpusArgumentProvider(smokeCorpusFiles, smokeCorpusDir))
     shouldRunAfter(tasks.test)
 }
 

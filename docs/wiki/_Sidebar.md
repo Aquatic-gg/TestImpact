@@ -9,6 +9,7 @@
 - [Result cache](Result-cache.md)
 - [Analysis cache](Analysis-cache.md)
 - [Recall and validation](Recall-and-validation.md)
+- [Smoke reach](Smoke-reach.md)
 - [Known gaps](Known-gaps.md)
 - [Troubleshooting](Troubleshooting.md)
 

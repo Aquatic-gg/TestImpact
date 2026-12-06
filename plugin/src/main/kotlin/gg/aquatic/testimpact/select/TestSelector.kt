@@ -73,11 +73,41 @@ internal object TestSelector {
     ): Selection {
         seeds.forced?.let { return unknown(input, it.reason, it.detail) }
         unsupported(input)?.let { return it }
-        return try {
-            analyse(input, seeds, scan, rules, seedScan, entryScan)
-        } catch (e: Exception) {
-            unknown(input, SelectionUnknownReason.ANALYSIS_ERROR, "${e.javaClass.name}: ${e.message}")
-        }
+        return guarded(input, seeds, scan, rules, seedScan, entryScan, TestCandidates::find, roots = false)
+    }
+
+    /**
+     * Walks from the changed classes to the given root classes instead of to the tests of a task: the same seed
+     * mapping and links as [select], with [candidates] naming the roots (and no engine, global-extension or
+     * `alwaysRun` rule, which only apply to tests). The roots of [input] are all in [TestTaskInput.otherRoots]. A
+     * [Selection.Known] lists the roots that a change reaches, none for a change that cannot reach any of them.
+     */
+    fun reachRoots(
+        input: TestTaskInput,
+        seeds: SeedSet,
+        scan: (List<Path>) -> ClassGraphResult,
+        rules: SeedRules,
+        entryScan: (List<Path>) -> SeedResult,
+        seedScan: (List<Path>) -> SeedResult,
+        candidates: (DependencyGraph, Collection<String>) -> TestCandidates,
+    ): Selection {
+        seeds.forced?.let { return unknown(input, it.reason, it.detail) }
+        return guarded(input, seeds, scan, rules, seedScan, entryScan, candidates, roots = true)
+    }
+
+    private fun guarded(
+        input: TestTaskInput,
+        seeds: SeedSet,
+        scan: (List<Path>) -> ClassGraphResult,
+        rules: SeedRules,
+        seedScan: (List<Path>) -> SeedResult,
+        entryScan: (List<Path>) -> SeedResult,
+        candidates: (DependencyGraph, Collection<String>) -> TestCandidates,
+        roots: Boolean,
+    ): Selection = try {
+        analyse(input, seeds, scan, rules, seedScan, entryScan, candidates, roots)
+    } catch (e: Exception) {
+        unknown(input, SelectionUnknownReason.ANALYSIS_ERROR, "${e.javaClass.name}: ${e.message}")
     }
 
     /**
@@ -131,6 +161,8 @@ internal object TestSelector {
         rules: SeedRules,
         seedScan: (List<Path>) -> SeedResult,
         entryScan: (List<Path>) -> SeedResult,
+        findCandidates: (DependencyGraph, Collection<String>) -> TestCandidates,
+        roots: Boolean,
     ): Selection {
         val tests = scan(input.testRoots)
         val others = scan(input.otherRoots)
@@ -146,11 +178,11 @@ internal object TestSelector {
         // The seed facts only add links to walk from a changed class, so with nothing changed, or only existing files that match no
         // entry of a root, they are not read at all.
         var seedUnreadable = emptyList<UnreadableClass>()
-        val roots = input.testRoots + input.otherRoots
+        val scanRoots = input.testRoots + input.otherRoots
         // A changed file of this build can only become an entry of the build's own outputs, never of an external module.
         var copied = emptyList<Seed>()
         if (seeds.others.isNotEmpty()) {
-            when (val entries = entryScan(roots.filter { it !in input.externalRoots })) {
+            when (val entries = entryScan(scanRoots.filter { it !in input.externalRoots })) {
                 is SeedResult.Unknown -> return unknown(
                     input,
                     SelectionUnknownReason.GRAPH_UNKNOWN,
@@ -161,7 +193,7 @@ internal object TestSelector {
             }
         }
         val needFacts = seeds.seeds.isNotEmpty() || copied.isNotEmpty() || seeds.data.isNotEmpty()
-        val seedInputs = if (!needFacts) SeedInputs(emptyList(), emptyList()) else when (val scanned = seedScan(roots)) {
+        val seedInputs = if (!needFacts) SeedInputs(emptyList(), emptyList()) else when (val scanned = seedScan(scanRoots)) {
             is SeedResult.Unknown -> return unknown(
                 input,
                 SelectionUnknownReason.GRAPH_UNKNOWN,
@@ -213,7 +245,7 @@ internal object TestSelector {
             return unknown(input, SelectionUnknownReason.RESOURCE_NOT_MAPPED, it)
         }
 
-        val candidates = TestCandidates.find(graph, testGraph.classes + testKnown.unreadable.map { it.name })
+        val candidates = findCandidates(graph, testGraph.classes + testKnown.unreadable.map { it.name })
 
         val candidateNames = candidates.names.toSet()
         val real = ReverseReach.reach(graph, reachable, candidateNames, seedGraph)
@@ -228,13 +260,13 @@ internal object TestSelector {
         val wholePackage = packageWide(reachable, unreadable) ?: foldedConstants(reachable, unreadable, graph)
         val covered = HashSet(real.selected)
         stubs?.let { covered.addAll(it.selected) }
-        val global = if (wholePackage == null && covered.size < candidates.names.size) {
+        val global = if (!roots && wholePackage == null && covered.size < candidates.names.size) {
             val stubNames = if (stubs == null) emptyList() else unreadable.filter { it.name !in known }.map { it.name }
             reachedGlobal(input, graph, listOfNotNull(real, stubs), stubNames)
         } else {
             null
         }
-        val always = rules.alwaysRun(candidates.names).toSet()
+        val always = if (roots) emptySet() else rules.alwaysRun(candidates.names).toSet()
 
         val selected = candidates.names.mapNotNull { name ->
             val recognised = candidates.isRecognised(name)

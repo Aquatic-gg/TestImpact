@@ -18,5 +18,6 @@ Early development. Every Test task of a project that applies the plugin runs onl
 - [Report and JSON schema](Report-and-JSON-schema.md): `testImpactReport` and the layout of `report.json`
 - [Analysis cache](Analysis-cache.md): the class file cache and its limits
 - [Recall and validation](Recall-and-validation.md): measuring that the selection never drops a failing test
+- [Smoke reach](Smoke-reach.md): whether a change can reach a class the smoke server loads
 - [Known gaps](Known-gaps.md): what the selection can miss
 - [Troubleshooting](Troubleshooting.md): flaky tests, CI running everything, why a task ran in full

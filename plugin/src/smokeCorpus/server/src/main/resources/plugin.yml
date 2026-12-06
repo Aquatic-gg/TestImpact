@@ -1,0 +1,4 @@
+name: SmokeServer
+version: 1.0
+main: server.Main
+modules: server.mod.Extra

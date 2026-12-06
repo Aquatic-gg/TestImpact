@@ -28,6 +28,9 @@ internal class TestCandidates private constructor(
         private const val EXCLUDED =
             ACC_INTERFACE or ACC_ABSTRACT or ACC_SYNTHETIC or ACC_ANNOTATION or ACC_ENUM or ACC_MODULE
 
+        /** Exactly [names] as candidates, none of them recognised: the classes a walk is asked to reach. */
+        fun of(names: Collection<String>): TestCandidates = TestCandidates(names.distinct().sorted(), emptySet())
+
         /**
          * @param testRootClasses every class name scanned from the test roots, nested classes included.
          */

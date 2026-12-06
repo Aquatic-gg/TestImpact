@@ -1,0 +1,3 @@
+name: SmokeDyn
+version: 1.0
+main: dyn.Main

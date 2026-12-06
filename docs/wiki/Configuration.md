@@ -31,4 +31,6 @@ testImpact {
 - `dynamicPackages`: packages whose classes are loaded or called by name in ways bytecode cannot show. A class counts as reflecting when it calls `Class.forName` or another `Class` or `ClassLoader` lookup by name, `ServiceLoader`, `MethodHandles.Lookup`, `java.lang.reflect` (except `Array`), `kotlin.reflect.full` / `kotlin.reflect.jvm`, or `call` / `callBy` on any `kotlin.reflect` type. Such a class is assumed to reach its own package and the packages below it. A change in a listed package, or below it, reaches every class that uses reflection, wherever it lives.
 - `alwaysRun`: test classes that run whatever changed. A pattern is made of letters, digits, `_`, `$`, `.` and `*`, where `*` matches any sequence including dots. A pattern without a dot matches the simple class name.
 
+- `smoke { classpath; roots }`: opt-in; what a smoke run loads, read by `testImpactSmokeReach`, see [Smoke reach](Smoke-reach.md#configuration).
+
 `dynamicPackages`, `alwaysRun` and `resultCacheTrust` accept at most 1000 entries of at most 512 characters. Invalid values of any property fail the build with a message naming the property and the value.

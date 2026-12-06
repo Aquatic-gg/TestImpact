@@ -6,6 +6,7 @@ import gg.aquatic.testimpact.gradle.internal.BaselineTasks
 import gg.aquatic.testimpact.gradle.internal.ServiceNames
 import gg.aquatic.testimpact.gradle.internal.TestTaskWiring
 import gg.aquatic.testimpact.report.gradle.ReportTasks
+import gg.aquatic.testimpact.smoke.gradle.SmokeReachTasks
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.configuration.BuildFeatures
@@ -57,5 +58,6 @@ public class TestImpactPlugin @Inject constructor(
             it.maxParallelUsages.set(1)
         }
         BaselineTasks.register(target, extension, baselineRunner)
+        SmokeReachTasks.register(target, extension, classGraph, selectionInputs)
     }
 }
