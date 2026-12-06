@@ -417,6 +417,14 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `an applied build logic file stays a per task run when the module script is not reached`() {
+        val reach = TaskReach(true, buildLogic = { LogicVerdict.Applied }, scripts = { ScriptReach.Unreached })
+        val verdict = verdictOf(reach, file(plugin, FileKind.BUILD_LOGIC))
+        assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)
+        assertFalse(verdict?.changeWide ?: true)
+    }
+
+    @Test
     fun `an unresolved build logic file stays a change wide build-logic run`() {
         val verdict = verdictOf(logicReach(LogicVerdict.Unresolved("why")), file(plugin, FileKind.BUILD_LOGIC))
         assertEquals(FullRunRule.BUILD_LOGIC, verdict?.rule)

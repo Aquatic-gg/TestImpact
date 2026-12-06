@@ -390,7 +390,8 @@ internal class SelectionRun private constructor(
      * setting keeps `unknown-file-type` broad, and the build script of a module whose change is coordinate-only, unless
      * the setting keeps `build-logic` broad. A data file stays a full run when the Test inputs, a system property
      * value, an argument provider or an added environment variable of the task names it, or a build script does. Build
-     * scripts are read from the worktree, each once.
+     * scripts are read from the worktree, each once. The convention-plugin verdict (whether the task applies a changed
+     * plugin) is built in both cases, as long as one of the two is narrowed.
      */
     private fun reachOf(
         settings: SelectionSettings,
