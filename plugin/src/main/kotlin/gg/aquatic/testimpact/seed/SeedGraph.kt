@@ -129,6 +129,19 @@ internal class SeedGraph private constructor(
         return found.map { SeedEdge(it.key, node, it.value) }.sortedWith(compareBy({ it.from }, { it.kind }))
     }
 
+    /**
+     * The nested class names below [name] (`name$...`) that a literal, a service file or a descriptor holds, sorted.
+     * A change lists only top-level classes, so a deleted class is looked up through the names it nested.
+     */
+    fun nestedNamesOf(name: String): List<String> {
+        val prefix = name + "$"
+        val found = sortedSetOf<String>()
+        holders.keys.filterTo(found) { it.startsWith(prefix) }
+        providedBy.keys.filterTo(found) { it.startsWith(prefix) }
+        tokenResources.keys.filterTo(found) { it.startsWith(prefix) }
+        return found.toList()
+    }
+
     private fun classDependents(name: String, found: MutableMap<String, SeedKind>) {
         val packages = PackageNames.withAncestors(PackageNames.of(name))
         providedBy[name]?.forEach { found.keep(it, SeedKind.SERVICE) }
