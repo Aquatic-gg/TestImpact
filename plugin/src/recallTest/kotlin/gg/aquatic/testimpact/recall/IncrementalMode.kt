@@ -13,7 +13,7 @@ internal class IncrementalMode(val scenario: IncrementalScenario) : HarnessMode 
      * and it is measured by the git-diff mode, where it is decided like any other full run.
      */
     override fun sample(planned: List<Mutant>): List<Mutant> {
-        val measurable = planned.filter { it.kind != MutantKind.CHANGE_BUILD_SCRIPT }
+        val measurable = planned.filter { it.kind != MutantKind.CHANGE_BUILD_SCRIPT && it.kind != MutantKind.CHANGE_BUILD_DEPENDENCY }
         val prior = HarnessModes.priorFile(measurable) ?: return measurable.take(SAMPLE)
         val head = measurable.take(SAMPLE)
         return head + measurable.drop(SAMPLE).filter { it.path == prior }.take(IN_PRIOR)

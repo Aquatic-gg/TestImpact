@@ -35,6 +35,7 @@ internal object SourceMutator {
     private val NOT_A_RETURN_TYPE = setOf("return", "new", "else", "throw", "case", "assert", "yield")
     private const val CONTINUATION_ENDS = "(,[&|+-*/=?:.<>"
     private const val MARKER = "recall-mutant"
+    private const val DEPENDENCY_MARKER = "recall-mutant-dependency"
 
     /** Every mutant [content] of the file at [path] (relative, `/` or `\` separated) offers, in line then kind order. */
     fun enumerate(path: String, content: String): List<Mutant> {
@@ -61,7 +62,11 @@ internal object SourceMutator {
 
     private fun mutate(file: SourceText, index: Int, kind: MutantKind): String? {
         if (file.language == Language.GRADLE) {
-            return if (kind == MutantKind.CHANGE_BUILD_SCRIPT) changeBuildScript(file, index) else null
+            return when (kind) {
+                MutantKind.CHANGE_BUILD_SCRIPT -> changeBuildScript(file, index)
+                MutantKind.CHANGE_BUILD_DEPENDENCY -> removeDependency(file, index)
+                else -> null
+            }
         }
         if (!file.language.isCode) {
             val own = if (file.isDataFile) MutantKind.CHANGE_DATA_FILE else MutantKind.CHANGE_RESOURCE
@@ -74,15 +79,25 @@ internal object SourceMutator {
                 if (isOverride(file, index)) negateCondition(file, index) ?: returnDefault(file, index) else null
             MutantKind.REMOVE_CALL -> removeCall(file, index)
             MutantKind.CHANGE_CONSTANT -> changeConstant(file, index)
-            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_DATA_FILE -> null
+            MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_BUILD_DEPENDENCY,
+            MutantKind.CHANGE_DATA_FILE -> null
         }
+    }
+
+    /** A line marked `recall-mutant-dependency` becomes a comment: the build still configures, the declared dependency is gone. */
+    private fun removeDependency(file: SourceText, index: Int): String? {
+        val line = file.lines[index]
+        val commentAt = line.indexOf("//")
+        if (commentAt < 0 || DEPENDENCY_MARKER !in line.substring(commentAt) || line.substring(0, commentAt).isBlank()) return null
+        return line.substring(0, line.length - line.trimStart().length) + "// $DEPENDENCY_MARKER: removed"
     }
 
     /** The last quoted value, else the last integer, of a script line carrying the marker; the marker comment itself is kept. */
     private fun changeBuildScript(file: SourceText, index: Int): String? {
         val line = file.lines[index]
         val commentAt = line.indexOf("//")
-        if (commentAt < 0 || MARKER !in line.substring(commentAt)) return null
+        val comment = line.substring(commentAt.coerceAtLeast(0))
+        if (commentAt < 0 || MARKER !in comment || DEPENDENCY_MARKER in comment) return null
         val code = line.substring(0, commentAt)
         val quoted = QUOTED.findAll(code).lastOrNull()
         if (quoted != null) {

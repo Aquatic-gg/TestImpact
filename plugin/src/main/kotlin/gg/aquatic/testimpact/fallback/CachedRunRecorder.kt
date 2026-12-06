@@ -19,12 +19,14 @@ import java.util.concurrent.ConcurrentHashMap
  * other: a marker for the wrong build would hide tests.
  */
 internal abstract class CachedRunRecorder : BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
-    private class Plan(val historyFile: Path, val toolchain: String?, val ambiguous: Boolean)
+    private class Plan(val historyFile: Path, val record: RunRecord, val ambiguous: Boolean)
 
     private val plans = ConcurrentHashMap<String, Plan>()
 
-    fun plan(taskPath: String, historyFile: Path, toolchain: String?) {
-        plans.merge(taskPath, Plan(historyFile, toolchain, false)) { first, _ -> Plan(first.historyFile, first.toolchain, true) }
+    fun plan(taskPath: String, historyFile: Path, toolchain: String?, classpath: String? = null, config: String? = null) {
+        plans.merge(taskPath, Plan(historyFile, RunRecord(toolchain, classpath, config), false)) { first, _ ->
+            Plan(first.historyFile, first.record, true)
+        }
     }
 
     override fun onFinish(event: FinishEvent) {
@@ -33,7 +35,7 @@ internal abstract class CachedRunRecorder : BuildService<BuildServiceParameters.
             val plan = plans.remove(finished.descriptor.taskPath) ?: return
             val result = finished.result
             if (plan.ambiguous || result !is TaskSuccessResult || !result.isFromCache) return
-            if (!RunHistory.write(plan.historyFile, RunRecord(plan.toolchain))) {
+            if (!RunHistory.write(plan.historyFile, plan.record)) {
                 Logging.getLogger(CachedRunRecorder::class.java)
                     .warn("TestImpact {}: the history could not be written to {}, the next run is a full run", finished.descriptor.taskPath, plan.historyFile)
             }

@@ -51,6 +51,15 @@ internal class CachedRunRecorderTest {
     }
 
     @Test
+    fun `a planned task restored from the cache keeps the fingerprints of its model`() {
+        val classpath = "a".repeat(64)
+        val config = "b".repeat(64)
+        recorder.plan(":test", file(), "17|x|1", classpath, config)
+        recorder.onFinish(event(":test", success(fromCache = true)))
+        assertEquals(RunRecord("17|x|1", classpath, config), RunHistory.read(file()))
+    }
+
+    @Test
     fun `a task that executed writes nothing`() {
         recorder.plan(":test", file(), null)
         recorder.onFinish(event(":test", success(fromCache = false)))
