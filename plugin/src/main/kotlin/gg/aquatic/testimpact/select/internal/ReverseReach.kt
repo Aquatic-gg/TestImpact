@@ -22,7 +22,8 @@ internal object ReverseReach {
      * Seeds expand to the class itself, the classes nested in it and every class compiled from the same source file.
      * A seed class name that was not scanned (a deleted class) is skipped without [extra]; with it, the name and the
      * nested names a literal or service file holds become nodes after the classes, so whatever still names the class
-     * is reached. With [extra] every dequeued node also follows the links bytecode does not show (names in constants,
+     * is reached. For a class that was scanned, the nested names that were not scanned (a nested class removed from a
+     * file that keeps its outer class) become nodes the same way. With [extra] every dequeued node also follows the links bytecode does not show (names in constants,
      * service files, resources, reflection); a resource reached that way gets a node after the classes, and its hop
      * is recorded as a reference edge plus its seed kind.
      */
@@ -91,8 +92,9 @@ internal object ReverseReach {
             }
             if (extra == null) continue
             for (name in seed.classes) {
-                if (graph.facts(name) != null) continue
-                for (gone in listOf(name) + extra.nestedNamesOf(name)) {
+                val unscanned = extra.nestedNamesOf(name).filter { classes.binarySearch(it) < 0 }
+                val names = if (graph.facts(name) == null) listOf(name) + unscanned else unscanned
+                for (gone in names) {
                     val index = resourceIndexOf(gone)
                     if (parent[index] == ReachResult.UNVISITED) enqueue(index, ReachResult.ROOT, 0, seedIndex)
                 }

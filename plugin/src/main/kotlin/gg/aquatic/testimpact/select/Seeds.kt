@@ -99,17 +99,20 @@ internal object Seeds {
     private fun sourceSeed(file: ChangedFile): Seed? {
         val before = file.before?.takeIf { it.kind == FileKind.SOURCE }
         val after = file.after?.takeIf { it.kind == FileKind.SOURCE }
-        val sides = if (before != null && after != null && !before.classesResolved && after.classesResolved) {
-            listOf(after)
-        } else {
-            listOfNotNull(before, after)
-        }
+        val sides = listOfNotNull(before, after)
         // A side without classes (package-info, a file of typealiases only, an emptied file) changes meaning without
-        // any class to start the walk from.
+        // any class to start the walk from; a side whose classes are unknown (a base blob too large or unreadable)
+        // cannot tell which class the change removed.
         if (sides.isEmpty() || sides.any { !it.classesResolved || it.classes.isEmpty() }) return null
         val classes = sides.flatMap { it.classes }.distinct().sorted()
         val keys = sides.mapNotNull { sourceKey(it) }.distinct().sorted()
-        return Seed(file.path, classes, keys, sides.any { !it.classesCompiled })
+        val kept = after?.classes.orEmpty().toSet()
+        val removed = if (before != null) {
+            before.classes.filter { it !in kept }.distinct().sorted()
+        } else {
+            emptyList()
+        }
+        return Seed(file.path, classes, keys, sides.any { !it.classesCompiled }, removed = removed)
     }
 
     private fun sourceKey(side: FileSnapshot): String? {

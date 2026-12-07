@@ -245,7 +245,7 @@ class SmokeReachTest {
         val unknown = ChangedFile(ChangeStatus.MODIFIED, test.before?.copy(classes = emptyList(), classesResolved = false), test.after)
         val decision = decide(universe(), unknown)
         assertTrue(!decision.skip, decision.detail)
-        assertEquals(SmokeReason.OUTSIDE_GRAPH, decision.reason, decision.detail)
+        assertEquals(SmokeReason.CHANGE_NOT_MAPPED, decision.reason, decision.detail)
     }
 
     @Test

@@ -107,6 +107,11 @@ internal object ChangeDetector {
             return ChangedFile(entry.status, before, after)
         }
 
+        /**
+         * The base side is never checked against the classpath, which is built from the changed tree and cannot show
+         * where a removed class lived: its classes count as compiled, and the selector walks the ones the change
+         * removes by name whatever module declared them (TIA-61).
+         */
         fun before(path: String): FileSnapshot {
             val snapshot = classifier.classify(path)
             if (snapshot.kind != FileKind.SOURCE) return snapshot
