@@ -16,7 +16,7 @@ class DataFilesTest {
 
     @Test
     fun `a file named like a dump elsewhere is not narrowed`() {
-        for (path in listOf("api.api", "core/src/main/api/x.api", "core/docs/x.api", "core/api/deep/er/x.api", "core/api/x.json")) {
+        for (path in listOf("api.api", "core/src/main/api/x.api", "core/Src/test/api/x.api", "core/docs/x.api", "core/api/deep/er/x.api", "core/api/x.json")) {
             assertFalse(DataFiles.isNarrowed(path), path)
         }
     }

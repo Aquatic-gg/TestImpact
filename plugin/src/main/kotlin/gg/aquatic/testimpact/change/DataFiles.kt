@@ -17,8 +17,8 @@ internal object DataFiles {
      * known test set (`test`, `jmh`, `integrationTest`, `functionalTest` or a name ending in `Test`). The set is the
      * segment after the last `src/<set>/`, so a module nested under `src` is read as its own; a file below a main set
      * (`main`, or a `*Main` such as `commonMain`) stays in it even when a folder named `src` follows. Every other set
-     * (Android variants such as `debug`, custom names) is production and keeps the full run. An API dump (see the path overload) is narrowed wherever it
-     * lies, since the ABI check reads it by convention and no string names it.
+     * (Android variants such as `debug`, custom names) is production and keeps the full run. An API dump (see the path overload) lies outside `src` and is narrowed there
+     * unless a configured source folder holds it, since the ABI check reads it by convention and no string names it.
      */
     fun isNarrowed(side: FileSnapshot): Boolean = !side.inSourceRoot && isNarrowed(side.path)
 
@@ -40,7 +40,7 @@ internal object DataFiles {
 
     private fun isAbiDump(path: String): Boolean {
         val segments = path.split('/')
-        if (segments.size < 2 || SRC in segments || !segments.last().lowercase().endsWith(ABI_SUFFIX)) return false
+        if (segments.size < 2 || segments.any { it.equals(SRC, ignoreCase = true) } || !segments.last().lowercase().endsWith(ABI_SUFFIX)) return false
         val folders = segments.dropLast(1).takeLast(2)
         return folders.any { it.lowercase() == ABI_FOLDER }
     }

@@ -49,7 +49,7 @@ The first rung that applies wins. Every rung but the last answers `run`.
 | `red-memory` | a test task of the project is red, or a green run of every class is owed |
 | `build-input` | a dependency, toolchain or build script changed |
 | `resource` | a resource file changed, in any source set |
-| `unknown-file` | a changed file of a kind the analysis does not know (documents such as `*.md`, `docs/**` and `.github/**` are not), and a data file that a build script or the build logic names, or that lies in a smoke source set; a data file nothing names, an API dump (`<module>/api/*.api`) or a `src/jmh` file is narrowed, see below |
+| `unknown-file` | a changed file of a kind the analysis does not know (documents such as `*.md`, `docs/**` and `.github/**` are not), and a data file that a build script or the build logic names, or that lies in a smoke source set; a data file nothing names, an API dump (`<module>/api/*.api`) or a document or `json`/`csv` file of a `src/jmh` set outside a code folder is narrowed, see below |
 | `graph-unknown` | the graph is incomplete: an archive or a root of the classpath cannot be read, a nested implementation jar included (unreadable, over 256 MiB, or not a regular entry) (a single class file that cannot be read does not cause it, see `dynamic-loading`) |
 | `change-not-mapped` | a changed source cannot be mapped to classes |
 | `resource-not-mapped` | a changed resource cannot be mapped to classes |
