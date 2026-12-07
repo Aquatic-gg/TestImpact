@@ -7,7 +7,8 @@ import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 /**
  * Proves, per call site, that a class-by-name lookup takes a compile-time constant: the name is pushed by an `ldc`
  * that feeds the call through one of a few fixed shapes, and no instruction from that `ldc` to the call is the target
- * of a jump, a switch or an exception handler, so no other value can reach the call. Any other shape is not confined.
+ * of a jump, a switch or an exception handler, so no other value can reach the call. Member lookups by name and method
+ * enumerations are proven the same way, by their name or their receiver. Any other shape is not confined.
  */
 internal object ConstantLookupWalker {
 
@@ -154,22 +155,40 @@ internal object ConstantLookupWalker {
         /**
          * True when the `String` argument of a member lookup is an `ldc` constant that is no class loading method: the
          * stack is walked back over the arguments after it, through a fixed set of instructions whose effect is known,
-         * and no instruction from the `ldc` to the call is a jump target.
+         * to the instruction that pushes the name, which must be that `ldc` itself (a value computed from constants, a
+         * concatenation or a format, is no proof), and no instruction from the `ldc` to the call is a jump target. A
+         * lookup without a `String` parameter is a method enumeration (see [enumerationConfined]).
          */
         private fun memberConfined(call: Int, descriptor: String): Boolean {
             val params = ParameterTypes.of(descriptor)
             val nameAt = params.indexOf(STRING_TYPE)
-            if (nameAt < 0) return false
-            var need = params.size - nameAt
+            if (nameAt < 0) return enumerationConfined(call)
+            // Depth of the name below the top of the stack after instruction i, counted from 1.
+            var depth = params.size - nameAt
             for (i in call - 1 downTo 0) {
-                val effect = stackEffect(i) ?: return false
-                need += effect.first - effect.second
-                if (need > 0) continue
-                val name = need == 0 && effect == PUSH_ONE && (ops[i] == LDC || ops[i] == LDC_W) && pool.tag(args[i]) == STRING &&
+                val (pops, pushes) = stackEffect(i) ?: return false
+                if (depth > pushes) {
+                    depth += pops - pushes
+                    continue
+                }
+                val name = (ops[i] == LDC || ops[i] == LDC_W) && pool.tag(args[i]) == STRING &&
                     pool.stringValue(args[i]) !in SeedApis.classLoadingNames
                 return name && (i + 1..call).none { targets[starts[it]] }
             }
             return false
+        }
+
+        /**
+         * True when a method enumeration runs on an `ldc` class constant (for Kotlin wrapped in `getOrCreateKotlinClass`)
+         * whose methods load no class: a method picked from the list by a computed name then acts on that class only.
+         * Any other receiver, a class loading type or a jump target from the `ldc` to the call is not confined.
+         */
+        private fun enumerationConfined(call: Int): Boolean {
+            val wrapped = call >= 1 && ops[call - 1] == INVOKESTATIC && isMember(args[call - 1], KOTLIN_REFLECTION, KOTLIN_CLASS_OF)
+            val receiver = if (wrapped) call - 2 else call - 1
+            if (receiver < 0 || ops[receiver] != LDC && ops[receiver] != LDC_W || pool.tag(args[receiver]) != CLASS) return false
+            val type = pool.className(args[receiver]) ?: return false
+            return !SeedApis.loadsClasses(type) && (receiver + 1..call).none { targets[starts[it]] }
         }
 
         /** Values popped and pushed by instruction [i], or null for an instruction outside the set the walk understands. */
@@ -254,4 +273,6 @@ internal object ConstantLookupWalker {
 
     private const val STRING_ONLY = "(Ljava/lang/String;)Ljava/lang/Class;"
     private const val FOR_NAME = "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;"
+    private const val KOTLIN_REFLECTION = "kotlin.jvm.internal.Reflection"
+    private const val KOTLIN_CLASS_OF = "getOrCreateKotlinClass"
 }

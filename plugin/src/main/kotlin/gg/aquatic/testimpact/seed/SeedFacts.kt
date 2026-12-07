@@ -24,7 +24,8 @@ package gg.aquatic.testimpact.seed
  *   library class), proven per call site; a `ServiceLoader` never counts. True for a class that turns bytes into a class
  *   (`defineClass`), which selection does not see. Selection keeps using [dynamic].
  * - [unboundedLoad]: the class may load a class the graph does not reach from it: `defineClass`, a `ServiceLoader`, a
- *   `Lookup` call that is no member lookup, or a lookup by a name that is not a proven constant. False for member
+ *   `Lookup` call that is no member lookup, a lookup by a name that is not a proven constant (a class or a member), or a
+ *   method enumeration whose receiver is not a class constant of a type that loads no class. False for member
  *   reflection and constant-name lookups alone, which act only on classes the graph or the literals name.
  */
 internal data class SeedFacts(

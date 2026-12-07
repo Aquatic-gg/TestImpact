@@ -187,7 +187,8 @@ internal object SeedFactsReader {
 
     /**
      * The reflection and resource flags of the calls, and what they read outside the class's inputs. [sites] are the
-     * pool entries (to their descriptor) of class-by-name lookups; [memberDynamic] is set by any other dynamic call.
+     * pool entries (to their descriptor) of class-by-name lookups; [memberDynamic] is set by any other dynamic call;
+     * [members] are the member lookups by name and the method enumerations, whose name or receiver the walker proves.
      */
     private class Calls(
         val flags: Int,
@@ -200,7 +201,8 @@ internal object SeedFactsReader {
 
     /**
      * True when every class-by-name lookup of the class has a constant name that the class records as a literal
-     * (proven per call site), every member lookup by name has a constant name, and none is passed on as a method handle. A class
+     * (proven per call site), every member lookup by name has a constant name, every method enumeration runs on a class
+     * constant whose methods load no class, and none is passed on as a method handle. A class
      * whose code cannot be walked is not confined; it stays readable and dynamic. It moves the [cursor].
      */
     private fun sitesConfined(calls: Calls, cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, access: Int): Boolean {
@@ -250,7 +252,9 @@ internal object SeedFactsReader {
                 } else if (classified and SeedApis.DYNAMIC != 0) {
                     memberDynamic = true
                     val descriptor = pool.nameAndTypeDescriptor(nameAndType)
-                    if (SeedApis.namedMember(owner, name, descriptor)) members[index] = descriptor
+                    if (SeedApis.namedMember(owner, name, descriptor) || SeedApis.enumeratesMembers(owner, name)) {
+                        members[index] = descriptor
+                    }
                 }
                 val bits = NondeterministicApis.classify(owner, name, pool.nameAndTypeDescriptor(nameAndType))
                 if (bits and NondeterministicApis.SEEDED != 0) seeded = true

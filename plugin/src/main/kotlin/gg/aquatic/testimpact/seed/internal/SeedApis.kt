@@ -24,9 +24,32 @@ internal object SeedApis {
     private val byNameMethods = setOf("forName", "loadClass", "findClass")
     private val namedClassMembers = setOf("getMethod", "getDeclaredMethod", "getField", "getDeclaredField")
 
-    /** Method names that load a class from a name or bytes: a string constant that holds one of them is reflection onto the loader. */
+    private val javaMemberLists = setOf("getMethods", "getDeclaredMethods")
+    private const val KOTLIN_CLASSES = "kotlin.reflect.full.KClasses"
+    private const val KOTLIN_CLASS = "kotlin.reflect.KClass"
+    private val kotlinMemberLists = setOf(
+        "getFunctions", "getMemberFunctions", "getDeclaredFunctions", "getDeclaredMemberFunctions", "getStaticFunctions",
+        "getMemberExtensionFunctions", "getDeclaredMemberExtensionFunctions", "getDeclaredMembers",
+    )
+
+    /**
+     * Method names that load a class from a name, bytes, a descriptor, a stream or metadata, or that look a method up
+     * or list methods (called reflectively they take a computed name or list the loader's methods): a string constant
+     * that holds one of them is reflection onto the loader.
+     */
     val classLoadingNames = setOf(
         "forName", "loadClass", "findClass", "findSystemClass", "defineClass", "defineHiddenClass", "load", "loadInstalled",
+        "fromMethodDescriptorString", "getPermittedSubclasses", "readObject", "readUnshared",
+        "getMethod", "getDeclaredMethod", "findStatic", "findVirtual", "findSpecial", "getMembers",
+    ) + javaMemberLists + kotlinMemberLists
+
+    /**
+     * Types whose methods load classes or reach the members of any class, so that a method picked from them by a
+     * computed name may be a loader.
+     */
+    private val loadingTypes = setOf(
+        SERVICE_LOADER, LOOKUP, METHOD_TYPE, "java.lang.invoke.MethodHandles", "java.lang.ModuleLayer",
+        "java.io.ObjectInputStream", "java.beans.XMLDecoder", KOTLIN_CLASSES, KOTLIN_CLASS,
     )
 
     private val classReflection = setOf(
@@ -106,6 +129,20 @@ internal object SeedApis {
     }
 
     /**
+     * True for a call that lists the methods of a class (`Class.getMethods`, Kotlin `KClass.functions`, `KClass.members`):
+     * a method picked from the list by a computed name is a member lookup by that name, bounded only by the receiver.
+     */
+    fun enumeratesMembers(owner: String, name: String): Boolean = when (owner) {
+        "java.lang.Class" -> name in javaMemberLists
+        KOTLIN_CLASSES -> name in kotlinMemberLists
+        KOTLIN_CLASS -> name == "getMembers"
+        else -> false
+    }
+
+    /** True when a method of [type] (a binary name) may load a class: a method listed from it is no bound. */
+    fun loadsClasses(type: String): Boolean = isClassLoading(type) || type in loadingTypes
+
+    /**
      * Javac names the static receiver type as owner, so `URLClassLoader.loadClass` is not `ClassLoader.loadClass`.
      * Name-only matching is therefore limited to the known JDK class and class loader types and to any owner whose
      * simple name ends with `ClassLoader`; a common name such as `call` or `newInstance` on other owners never counts.
@@ -125,6 +162,7 @@ internal object SeedApis {
         owner == METHOD_TYPE -> name == "fromMethodDescriptorString"
         owner == REFLECT_ARRAY -> false
         owner.startsWith(KOTLIN_REFLECT) && name in kotlinCalls -> true
+        owner == KOTLIN_CLASS -> name == "getMembers"
         else -> dynamicPrefixes.any(owner::startsWith)
     }
 }
