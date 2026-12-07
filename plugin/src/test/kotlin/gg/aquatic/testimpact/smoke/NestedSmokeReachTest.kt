@@ -50,6 +50,7 @@ class NestedSmokeReachTest {
         entrypoint: String? = name("app.Main"),
         nestedBytes: ByteArray? = null,
         nestedExtra: Map<String, ByteArray> = emptyMap(),
+        manifest: String? = entrypoint?.let { "waves-loader-manifest 1\nentrypoint $it\n" },
     ): Path {
         val content = SmokeFixtures.universe(directory.resolve("content"), null).single()
         val loader = directory.resolve("loader")
@@ -62,7 +63,7 @@ class NestedSmokeReachTest {
         val extra = LinkedHashMap<String, ByteArray>()
         extra["plugin.yml"] = "name: Nested\nmain: ${name("dyn.DynMain")}\n".toByteArray()
         extra[NestedJars.IMPLEMENTATION_ENTRY] = nested
-        if (entrypoint != null) extra["META-INF/waves/loader-manifest.txt"] = "entrypoint $entrypoint\n".toByteArray()
+        if (manifest != null) extra["META-INF/waves/loader-manifest.txt"] = manifest.toByteArray()
         return pack(loader, directory.resolve("plugin.jar"), extra)
     }
 
@@ -118,6 +119,61 @@ class NestedSmokeReachTest {
     fun `a nested jar whose entrypoint no resource names keeps the loader as a dynamic veto`() {
         val decision = decide(pluginJar(entrypoint = null), main(name("app.Main")))
         assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+    }
+
+    private fun assertRefused(manifest: String) {
+        val decision = decide(pluginJar(manifest = manifest), main(name("app.Main")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+    }
+
+    private val entry get() = name("app.Main")
+
+    @Test
+    fun `a manifest without a header hands nothing over`() {
+        assertRefused("entrypoint $entry\n")
+    }
+
+    @Test
+    fun `a manifest of a version this reader does not know hands nothing over`() {
+        assertRefused("waves-loader-manifest 4\nentrypoint $entry\n")
+    }
+
+    @Test
+    fun `a manifest with an unknown directive hands nothing over`() {
+        assertRefused("waves-loader-manifest 1\nentrypoint $entry\nspawn $entry\n")
+    }
+
+    @Test
+    fun `a manifest with two entrypoints hands nothing over`() {
+        assertRefused("waves-loader-manifest 1\nentrypoint $entry\nentrypoint $entry\n")
+    }
+
+    @Test
+    fun `a manifest with an export before version 2 hands nothing over`() {
+        assertRefused("waves-loader-manifest 1\nentrypoint $entry\nexport a.b.\n")
+    }
+
+    @Test
+    fun `a manifest with an entrypoint without a value hands nothing over`() {
+        assertRefused("waves-loader-manifest 1\nentrypoint\n")
+    }
+
+    @Test
+    fun `a manifest without an entrypoint hands nothing over`() {
+        assertRefused("waves-loader-manifest 1\nrepository https://example.org/\n")
+    }
+
+    @Test
+    fun `an entrypoint outside the nested jar hands nothing over`() {
+        val decision = decide(pluginJar(entrypoint = name("dyn.Loader")), main(name("app.Main")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+    }
+
+    @Test
+    fun `a manifest with comments and the newer directives still hands over`() {
+        val manifest = "# built\nwaves-loader-manifest 3\n\nentrypoint ${name("app.Main")}\nexport a.b.\nrepository https://example.org/\n"
+        val decision = decide(pluginJar(manifest = manifest), main(name("app.Main")))
+        assertEquals(SmokeReason.REACHED, decision.reason, decision.detail)
     }
 
     @Test

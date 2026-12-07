@@ -466,6 +466,24 @@ class SmokeReachTest {
     }
 
     @Test
+    fun `a load by constant name vetoes only a change inside its packages`() {
+        val universe = universe(main = name("dyn.ConstMain"))
+        val inside = decide(universe, main(name("dyn.Island")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, inside.reason, inside.detail)
+        assertContains(inside.detail, name("dyn.ConstMain"))
+        assertContains(inside.detail, "package ${name("dyn")}")
+        val outside = decide(universe, main(name("lib.Deep")))
+        assertEquals(SmokeReason.UNREACHED, outside.reason, outside.detail)
+        assertTrue(outside.skip)
+    }
+
+    @Test
+    fun `a load by a computed name vetoes a change outside its packages too`() {
+        val decision = decide(universe(main = name("dyn.DynMain")), main(name("lib.Deep")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+    }
+
+    @Test
     fun `a dynamic class no root reaches does not veto`() {
         val universe = universe(main = appMain)
         assertTrue(name("dyn.Quiet") in SmokeFixtures.classNames)

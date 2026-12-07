@@ -49,7 +49,7 @@ internal object SmokeReachFixture {
             """.trimIndent(),
         )
         ImpactFixture.file(root, "src/loader/resources/plugin.yml", "name: Nested\nversion: 1.0\nmain: loader.Loader\n")
-        ImpactFixture.file(root, "src/loader/resources/META-INF/waves/loader-manifest.txt", "entrypoint app.Calc\n")
+        ImpactFixture.file(root, "src/loader/resources/META-INF/waves/loader-manifest.txt", "waves-loader-manifest 1\nentrypoint app.Calc\n")
         ImpactFixture.file(
             root, "src/loader/java/loader/Loader.java",
             "package loader;\n\npublic class Loader {\n    public Object enable(String name) throws Exception {\n" +

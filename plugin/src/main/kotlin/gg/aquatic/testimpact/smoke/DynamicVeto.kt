@@ -6,19 +6,22 @@ import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.seed.internal.PackageNames
 
 /**
- * Finds the first class a smoke root reaches that loads classes by a name the bytecode graph cannot show: the class
- * graph and the seed graph follow what a constant names, but a class that reflects, loads services, looks classes up
- * or is a class loader itself may load any class of the classpath. The seed facts only say that a class calls such an
- * API, not with what argument, so any such class vetoes; the cost is precision, never recall.
+ * Finds the classes a smoke root reaches that load classes by a name the bytecode graph cannot show: the class
+ * graph and the seed graph follow what a constant names, but a class that loads by a computed name, loads services,
+ * defines classes or is a class loader itself may load any class of the classpath ([DynamicScope.All]). A class that
+ * only reflects on members or loads by constant names acts on what the graph reaches from it and on its own package
+ * and the packages its constants name ([DynamicScope.Packages]). The list ends at the first [DynamicScope.All] hit;
+ * the cost is precision, never recall.
  *
  * The walk goes forward from the roots: references and supertypes of the class graph, and the classes and packages a
  * class names in a string constant. A class file that cannot be read has no facts, so a root that reaches it (by a
  * reference of a readable class, or as a root itself) vetoes: what it loads is unknown.
  *
- * [loaderClasses] are the classes of a plugin jar whose nested jar holds a root that a resource of the plugin jar names: the loader hands
- * over to that known class, so the loader does not veto by what it reflects; the walk still goes through it.
+ * [loaderClasses] are the classes of a plugin jar whose nested jar holds the entry point its loader manifest names: the
+ * loader hands over to that known class, so the loader does not veto by what it reflects; the walk still goes through it.
  */
 internal object DynamicVeto {
+    private const val MAX_HITS = 256
 
     fun find(
         graph: DependencyGraph,
@@ -27,7 +30,8 @@ internal object DynamicVeto {
         roots: Collection<String>,
         unreadable: Set<String>,
         loaderClasses: Set<String> = emptySet(),
-    ): DynamicHit? {
+    ): List<DynamicHit> {
+        val hits = ArrayList<DynamicHit>()
         val facts = inputs.classes.groupBy { it.name }
         val inPackage = HashMap<String, MutableList<String>>()
         for (name in graph.classes) {
@@ -60,11 +64,29 @@ internal object DynamicVeto {
             val name = queue.removeFirst()
             val marked = rules.marksDynamic(PackageNames.of(name))
             val exempt = name in loaderClasses && !marked
+            val own = facts[name].orEmpty()
             if (!exempt) {
-                why(name, graph, facts[name].orEmpty().any { it.dynamic } || marked, unreadable)
-                    ?.let { return DynamicHit(name, it, chainOf(name)) }
+                val all = why(name, graph, own.any { it.unboundedLoad } || marked, unreadable)
+                if (all != null) {
+                    hits.add(DynamicHit(name, all, chainOf(name)))
+                    return hits
+                }
+                if (own.any { it.dynamic }) {
+                    if (hits.size == MAX_HITS) {
+                        hits.add(DynamicHit(name, "more than $MAX_HITS classes reflect or load by name", chainOf(name)))
+                        return hits
+                    }
+                    val packages = HashSet<String>()
+                    packages.add(PackageNames.of(name))
+                    for (literal in own.flatMap { it.literals }) {
+                        val named = literal.removePrefix("/").removeSuffix(".")
+                        if (named in graph.classes) packages.add(PackageNames.of(named)) else if (named in inPackage) packages.add(named)
+                    }
+                    hits.add(DynamicHit(name, "reflects or loads by constant name", chainOf(name), DynamicScope.Packages(packages)))
+                }
             } else if (name in unreadable) {
-                return DynamicHit(name, "class file cannot be read", chainOf(name))
+                hits.add(DynamicHit(name, "class file cannot be read", chainOf(name)))
+                return hits
             }
             val owner = graph.owner(name)
             if (owner != name) visit(owner, name)
@@ -76,7 +98,7 @@ internal object DynamicVeto {
                 inPackage[named]?.forEach { visit(it, name) }
             }
         }
-        return null
+        return hits
     }
 
     private fun why(name: String, graph: DependencyGraph, dynamic: Boolean, unreadable: Set<String>): String? = when {
