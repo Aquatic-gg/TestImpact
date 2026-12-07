@@ -95,7 +95,8 @@ internal object SmokeFixtures {
         detection: ChangeDetection,
         patterns: Collection<String> = emptyList(),
         red: RedState = RedState.NONE,
-    ) = SmokeRequest(universe, patterns, detection, red)
+        dataNamed: (String) -> Boolean = { true },
+    ) = SmokeRequest(universe, patterns, detection, red, dataNamed = dataNamed)
 
     /** What a class reaches going forward through the class graph: the oracle for which changes can matter. */
     fun forward(graph: DependencyGraph, root: String): Set<String> {

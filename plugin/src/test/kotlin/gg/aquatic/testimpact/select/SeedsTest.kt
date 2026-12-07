@@ -239,4 +239,12 @@ class SeedsTest {
         val intoSource = ChangedFile(ChangeStatus.RENAMED, source("p/A.kt", "p.A"), resource("r/A.kt", "A.kt"))
         assertEquals(SelectionUnknownReason.RESOURCE_NOT_MAPPED, Seeds.from(known(intoSource)).forced?.reason)
     }
+
+    @Test
+    fun `an API dump change lands in data and others`() {
+        val set = Seeds.from(known(modified(FileSnapshot("core/api/core.api", FileKind.OTHER))))
+        assertNull(set.forced)
+        assertEquals(listOf("core/api/core.api"), set.data.map { it.origin })
+        assertEquals(listOf("core/api/core.api"), set.others.map { it.origin })
+    }
 }

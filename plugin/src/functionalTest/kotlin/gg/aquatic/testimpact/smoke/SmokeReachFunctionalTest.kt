@@ -161,6 +161,32 @@ class SmokeReachFunctionalTest {
         assertEquals("unreached", SmokeReachFixture.json(projectDir)["reason"])
     }
 
+    @Test
+    fun `an API dump the smoke project script names runs as an unknown file`() {
+        SmokeReachFixture.configuredModule(projectDir)
+        val script = projectDir.resolve("build.gradle.kts")
+        Files.writeString(script, Files.readString(script) + "\nval dump = \"api/core.api\"\n")
+        GitFixture.init(projectDir)
+        ImpactFixture.file(projectDir, "api/core.api", "public final class app/Calc {\n}\n")
+
+        val result = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+
+        assertContains(result.output, "TestImpact smoke: run (unknown-file)")
+        val detail = SmokeReachFixture.json(projectDir).toString()
+        assertContains(detail, "api/core.api is named by a build script or the build logic")
+    }
+
+    @Test
+    fun `an API dump no script names is no unknown file`() {
+        SmokeReachFixture.configuredModule(projectDir)
+        GitFixture.init(projectDir)
+        ImpactFixture.file(projectDir, "api/core.api", "public final class app/Calc {\n}\n")
+
+        val result = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+
+        assertFalse(result.output.contains("unknown-file"), result.output)
+    }
+
     private companion object {
         const val UTIL = "b/src/main/java/b/Util.java"
     }
