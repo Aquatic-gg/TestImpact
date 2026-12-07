@@ -131,6 +131,9 @@ internal object SmokeReach {
             return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
         }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
+        if (!roots.everything && inGraph.isNotEmpty()) {
+            unrootedEntrypoint(request, roots.names)?.let { return run(SmokeReason.DYNAMIC_LOADING, it) }
+        }
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
             dynamicVeto(DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable, loaderClasses(request, roots.names)), inGraph)
                 ?.let { return run(SmokeReason.DYNAMIC_LOADING, it) }
@@ -149,6 +152,30 @@ internal object SmokeReach {
             }
         }
         return SmokeDecision(SmokeReason.UNREACHED, "no changed class reaches a smoke root")
+    }
+
+    /**
+     * Why a plugin jar with a nested jar starts a class no walk starts from, as a sentence; null when the loader manifest
+     * of every such jar names a smoke root of its nested jar. The Waves loader loads the manifest entry point of every
+     * plugin by name (its own and each dependant's, from code of the Waves jar), so an entry point that is missing,
+     * cannot be parsed strictly, lies outside the nested jar or is no root (a name without a package, for one, is no
+     * root) starts code that nothing the walk reaches accounts for. This holds whether or not the loader is exempt.
+     */
+    private fun unrootedEntrypoint(request: SmokeRequest, roots: Collection<String>): String? {
+        val rootSet = roots.toHashSet()
+        for ((nested, outer) in request.nested.entries.sortedBy { it.value.toString() }) {
+            val jar = outer.fileName
+            val entrypoint = LoaderManifest.entrypoint(outer)
+                ?: return "$jar: its loader manifest names no entry point that can be trusted, and the Waves loader loads the entry point of every plugin by name"
+            val inside = (request.scan(listOf(nested)) as? ClassGraphResult.Known)?.graph?.classes
+            if (inside == null || entrypoint !in inside) {
+                return "$jar: the entry point $entrypoint of its loader manifest is no class of its nested jar, and the Waves loader loads it by name"
+            }
+            if (entrypoint !in rootSet) {
+                return "$jar: the entry point $entrypoint of its loader manifest is no smoke root, and the Waves loader loads it by name"
+            }
+        }
+        return null
     }
 
     /**

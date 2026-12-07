@@ -130,9 +130,77 @@ class SeedApisTest {
     }
 
     @Test
-    fun `resource bundle lookups are loaders`() {
-        assertEquals(SeedApis.LOADER, SeedApis.classify("java.util.ResourceBundle", "getBundle"))
+    fun `resource bundle lookups are loaders that may load a class bundle by a computed name`() {
+        assertEquals(
+            SeedApis.LOADER or SeedApis.DYNAMIC or SeedApis.UNBOUNDED,
+            SeedApis.classify("java.util.ResourceBundle", "getBundle"),
+        )
         assertEquals(0, SeedApis.classify("java.util.ResourceBundle", "getString"))
+    }
+
+    @Test
+    fun `every ObjectInput and any owner named like ObjectInputStream is a deserializer`() {
+        val both = SeedApis.DYNAMIC or SeedApis.UNBOUNDED
+        assertEquals(both, SeedApis.classify("java.io.ObjectInput", "readObject"))
+        assertEquals(both, SeedApis.classify("org.bukkit.util.io.BukkitObjectInputStream", "readObject"))
+        assertEquals(both, SeedApis.classify("a.B\$SafeObjectInputStream", "<init>"))
+        assertEquals(0, SeedApis.classify("java.io.ObjectOutputStream", "writeObject"))
+        assertEquals(0, SeedApis.classify("java.io.DataInput", "readInt"))
+        for (type in listOf("java.io.ObjectInput", "org.bukkit.util.io.BukkitObjectInputStream")) {
+            assertEquals(true, SeedApis.loadsClasses(type), type)
+        }
+    }
+
+    @Test
+    fun `loader calls outside reflection are dynamic and unbounded`() {
+        val both = SeedApis.DYNAMIC or SeedApis.UNBOUNDED
+        val calls = listOf(
+            "java.beans.Introspector" to "getBeanInfo",
+            "java.beans.BeanInfo" to "getMethodDescriptors",
+            "java.beans.MethodDescriptor" to "getMethod",
+            "java.beans.Beans" to "instantiate",
+            "java.beans.Statement" to "<init>",
+            "java.beans.Statement" to "execute",
+            "java.beans.Expression" to "getValue",
+            "java.beans.EventHandler" to "create",
+            "java.lang.constant.ClassDesc" to "resolveConstantDesc",
+            "java.lang.constant.MethodTypeDesc" to "resolveConstantDesc",
+            "javax.management.MBeanServer" to "instantiate",
+            "javax.management.MBeanServer" to "createMBean",
+            "javax.script.ScriptEngine" to "eval",
+            "java.lang.System" to "load",
+            "java.lang.System" to "loadLibrary",
+            "java.lang.Runtime" to "loadLibrary",
+            "java.lang.instrument.Instrumentation" to "redefineClasses",
+            "java.lang.instrument.Instrumentation" to "retransformClasses",
+            "java.lang.instrument.Instrumentation" to "appendToSystemClassLoaderSearch",
+            "java.lang.instrument.Instrumentation" to "appendToBootstrapClassLoaderSearch",
+        )
+        for ((owner, name) in calls) {
+            assertEquals(both, SeedApis.classify(owner, name), "$owner.$name")
+            assertEquals(true, SeedApis.loadsClasses(owner), owner)
+            assertEquals(true, name == "<init>" || name in SeedApis.classLoadingNames, name)
+        }
+        assertEquals(0, SeedApis.classify("java.beans.Introspector", "decapitalize"))
+        assertEquals(0, SeedApis.classify("java.lang.System", "currentTimeMillis"))
+        assertEquals(0, SeedApis.classify("javax.management.MBeanServer", "getAttribute"))
+    }
+
+    @Test
+    fun `a javax xml factory made from a class name and a class loader is unbounded, the default factory is not`() {
+        val both = SeedApis.DYNAMIC or SeedApis.UNBOUNDED
+        val named = "(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljavax/xml/transform/TransformerFactory;"
+        assertEquals(both, SeedApis.classify("javax.xml.transform.TransformerFactory", "newInstance", named))
+        assertEquals(both, SeedApis.classify("javax.xml.parsers.DocumentBuilderFactory", "newFactory", named.replace("transform/Transformer", "parsers/DocumentBuilder")))
+        assertEquals(0, SeedApis.classify("javax.xml.parsers.DocumentBuilderFactory", "newInstance", "()Ljavax/xml/parsers/DocumentBuilderFactory;"))
+        assertEquals(0, SeedApis.classify("javax.xml.parsers.DocumentBuilderFactory", "newDocumentBuilder", "()Ljavax/xml/parsers/DocumentBuilder;"))
+    }
+
+    @Test
+    fun `reflection names of the bound handle, the hidden class with data and the bean descriptors count as class loading`() {
+        for (name in listOf("bind", "defineHiddenClassWithClassData", "getBeanInfo", "getMethodDescriptors")) {
+            assertEquals(true, name in SeedApis.classLoadingNames, name)
+        }
     }
 
     @Test

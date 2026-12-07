@@ -3,6 +3,7 @@ package gg.aquatic.testimpact.smoke
 import gg.aquatic.testimpact.change.ChangedFile
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.escalation.state.RedState
+import gg.aquatic.testimpact.graph.internal.classfile.ClassBytes
 import gg.aquatic.testimpact.seed.SeedScanner
 import gg.aquatic.testimpact.smoke.SmokeFixtures.main
 import gg.aquatic.testimpact.smoke.SmokeFixtures.name
@@ -187,6 +188,79 @@ class NestedSmokeReachTest {
     fun `a nested entrypoint that loads by name is still a veto`() {
         val decision = decide(pluginJar(entrypoint = name("dyn.ServiceMain")), main(name("app.Main")), main(name("dyn.ServiceMain")))
         assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+    }
+
+    private fun classBytes(internalName: String, superName: String = "java/lang/Object"): ByteArray {
+        val bytes = ClassBytes()
+        val self = bytes.classRef(internalName)
+        return bytes.classFile(self, bytes.classRef(superName))
+    }
+
+    private fun jar(target: Path, entries: Map<String, ByteArray>): Path {
+        JarOutputStream(Files.newOutputStream(target)).use { out ->
+            for ((entry, bytes) in entries) {
+                out.putNextEntry(JarEntry(entry))
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+        return target
+    }
+
+    /**
+     * A plugin that depends on the loader plugin: its outer jar holds only an empty bootstrap, its nested jar the
+     * [entrypoint] its loader manifest names, which extends `b.Impl`. The loader of the other plugin loads it by name.
+     */
+    private fun dependantJar(entrypoint: String): Path {
+        val internal = entrypoint.replace('.', '/')
+        val nested = jar(
+            directory.resolve("dependant-implementation.jar"),
+            mapOf("$internal.class" to classBytes(internal, "b/Impl"), "b/Impl.class" to classBytes("b/Impl")),
+        )
+        return jar(
+            directory.resolve("dependant.jar"),
+            mapOf(
+                "plugin.yml" to "name: Dependant\nmain: dep.Boot\n".toByteArray(),
+                "dep/Boot.class" to classBytes("dep/Boot"),
+                "META-INF/waves/loader-manifest.txt" to "waves-loader-manifest 1\nentrypoint $entrypoint\n".toByteArray(),
+                NestedJars.IMPLEMENTATION_ENTRY to nested.readBytes(),
+            ),
+        )
+    }
+
+    private fun decideBoth(dependant: Path, vararg files: ChangedFile): SmokeDecision {
+        val expanded = NestedJars.expand(listOf(pluginJar(), dependant), directory.resolve("work"))
+        assertEquals(2, expanded.nestedIn.size, expanded.problems.toString())
+        return SmokeReach.decide(
+            SmokeRequest(
+                universe = expanded.elements,
+                patterns = emptyList(),
+                detection = SmokeFixtures.known(*files),
+                red = RedState.NONE,
+                seedScan = { SeedScanner.scan(it, emptyList(), nestedJars = true) },
+                nested = expanded.nestedIn,
+                nestedProblems = expanded.problems,
+            ),
+        )
+    }
+
+    @Test
+    fun `a dependant whose entry point has no package runs, though the loader plugin is exempt`() {
+        val decision = decideBoth(dependantJar("Entry"), main("b.Impl"))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+        assertContains(decision.detail, "dependant.jar: the entry point Entry of its loader manifest is no smoke root")
+    }
+
+    @Test
+    fun `a dependant whose entry point is a root of its nested jar is reached as before`() {
+        val decision = decideBoth(dependantJar("c.Entry"), main("b.Impl"))
+        assertEquals(SmokeReason.REACHED, decision.reason, decision.detail)
+    }
+
+    @Test
+    fun `a dependant change no entry point reaches stays unreached when every entry point is a root`() {
+        val decision = decideBoth(dependantJar("c.Entry"), main(name("lib.Deep")))
+        assertEquals(SmokeReason.UNREACHED, decision.reason, decision.detail)
     }
 
     @Test

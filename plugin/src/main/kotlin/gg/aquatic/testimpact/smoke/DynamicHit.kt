@@ -14,7 +14,7 @@ internal data class DynamicHit(
     val chain: List<String>,
     val scope: DynamicScope = DynamicScope.All,
 ) {
-    fun describe(): String = "$className ($why) via ${chain.joinToString(" -> ")}"
+    fun describe(): String = "$className ($why, scope ${scope.describe()}) via ${chain.joinToString(" -> ")}"
 
     /** [describe] for a change in [packageName], which a [DynamicScope.Packages] scope names. */
     fun describeFor(packageName: String): String =

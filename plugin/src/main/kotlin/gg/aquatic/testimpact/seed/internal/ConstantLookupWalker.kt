@@ -6,7 +6,7 @@ import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 
 /**
  * Proves, per call site, that a class-by-name lookup takes a compile-time constant: the name is pushed by an `ldc`
- * that feeds the call through one of a few fixed shapes, and no instruction from that `ldc` to the call is the target
+ * that the stack, walked back over the later arguments by their known stack effect, carries to the call, and no instruction from that `ldc` to the call is the target
  * of a jump, a switch or an exception handler, so no other value can reach the call. Member lookups by name and method
  * enumerations are proven the same way, by their name or their receiver. Any other shape is not confined.
  */
@@ -138,18 +138,18 @@ internal object ConstantLookupWalker {
             targets[pc] = true
         }
 
+        /**
+         * True when the name of a class lookup (`forName(String)`, `loadClass(String)`, `forName(String, boolean,
+         * ClassLoader)`) is pushed by an `ldc` that the seed graph links. The arguments after the name (the flag and the
+         * class loader, whatever expression yields it) are walked over by their stack effect: they cannot change a value
+         * already on the stack, and the loader only picks where the named class comes from, not which name is loaded.
+         */
         private fun siteConfined(call: Int, descriptor: String): Boolean {
-            val name = when (descriptor) {
-                STRING_ONLY -> call - 1
-                FOR_NAME -> loaderStart(call)
-                    .let { if (it >= 2 && ops[it - 1] in ICONST_0..ICONST_1) it - 2 else -1 }
-                else -> -1
-            }
-            if (name < 0) return false
-            if (ops[name] != LDC && ops[name] != LDC_W || pool.tag(args[name]) != STRING) return false
+            if (descriptor != STRING_ONLY && descriptor != FOR_NAME) return false
+            val name = producer(call, ParameterTypes.of(descriptor).size)
+            if (name < 0 || ops[name] != LDC && ops[name] != LDC_W || pool.tag(args[name]) != STRING) return false
             if (!isLinked(pool.stringValue(args[name]))) return false
-            for (i in name + 1..call) if (targets[starts[i]]) return false
-            return true
+            return (name + 1..call).none { targets[starts[it]] }
         }
 
         /**
@@ -163,19 +163,26 @@ internal object ConstantLookupWalker {
             val params = ParameterTypes.of(descriptor)
             val nameAt = params.indexOf(STRING_TYPE)
             if (nameAt < 0) return enumerationConfined(call)
-            // Depth of the name below the top of the stack after instruction i, counted from 1.
-            var depth = params.size - nameAt
+            val i = producer(call, params.size - nameAt)
+            if (i < 0) return false
+            val name = (ops[i] == LDC || ops[i] == LDC_W) && pool.tag(args[i]) == STRING &&
+                pool.stringValue(args[i]) !in SeedApis.classLoadingNames
+            return name && (i + 1..call).none { targets[starts[it]] }
+        }
+
+        /**
+         * Index of the instruction that pushes the value [depth] places below the top of the stack right before [call]
+         * (1 is the top), walking back through instructions whose stack effect is known; -1 at any other instruction.
+         * The caller proves that no instruction from the result to [call] is a jump target, so the walk is straight code.
+         */
+        private fun producer(call: Int, depth: Int): Int {
+            var below = depth
             for (i in call - 1 downTo 0) {
-                val (pops, pushes) = stackEffect(i) ?: return false
-                if (depth > pushes) {
-                    depth += pops - pushes
-                    continue
-                }
-                val name = (ops[i] == LDC || ops[i] == LDC_W) && pool.tag(args[i]) == STRING &&
-                    pool.stringValue(args[i]) !in SeedApis.classLoadingNames
-                return name && (i + 1..call).none { targets[starts[it]] }
+                val (pops, pushes) = stackEffect(i) ?: return -1
+                if (below <= pushes) return i
+                below += pops - pushes
             }
-            return false
+            return -1
         }
 
         /**
@@ -205,22 +212,6 @@ internal object ConstantLookupWalker {
             else -> null
         }
 
-        /** Index of the first instruction of the class loader argument that ends right before [call], or -1. */
-        private fun loaderStart(call: Int): Int {
-            if (call < 1) return -1
-            val last = call - 1
-            if (ops[last] == ALOAD || ops[last] in ALOAD_0..ALOAD_3 || ops[last] == GETSTATIC) return last
-            if (last < 1 || ops[last] != INVOKEVIRTUAL) return -1
-            val before = last - 1
-            return when {
-                isMember(args[last], "java.lang.Thread", "getContextClassLoader") &&
-                    ops[before] == INVOKESTATIC && isMember(args[before], "java.lang.Thread", "currentThread") -> before
-                isMember(args[last], "java.lang.Class", "getClassLoader") &&
-                    (ops[before] == LDC || ops[before] == LDC_W) && pool.tag(args[before]) == CLASS -> before
-                else -> -1
-            }
-        }
-
         private fun isMember(index: Int, owner: String, name: String): Boolean =
             pool.className(pool.memberClassIndex(index)) == owner && pool.nameAndTypeName(pool.memberNameAndTypeIndex(index)) == name
     }
@@ -237,8 +228,6 @@ internal object ConstantLookupWalker {
     private const val MAX_CODE = 65535L
     private const val CLASS = ConstantPool.CLASS
     private const val STRING = ConstantPool.STRING
-    private const val ICONST_0 = 0x03
-    private const val ICONST_1 = 0x04
     private const val LDC = 0x12
     private const val LDC_W = 0x13
     private const val ALOAD = 0x19

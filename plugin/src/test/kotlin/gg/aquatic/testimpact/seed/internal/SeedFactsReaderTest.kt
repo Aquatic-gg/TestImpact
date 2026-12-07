@@ -8,11 +8,29 @@ import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
 import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
 import gg.aquatic.testimpact.seed.lookupfixture.ArrayArgumentMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.BeanStatement
+import gg.aquatic.testimpact.seed.lookupfixture.BundleClass
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantDescResolution
+import gg.aquatic.testimpact.seed.lookupfixture.InstrumentedRedefinition
+import gg.aquatic.testimpact.seed.lookupfixture.IntrospectedMethods
+import gg.aquatic.testimpact.seed.lookupfixture.MBeanInstantiation
+import gg.aquatic.testimpact.seed.lookupfixture.NativeLibrary
+import gg.aquatic.testimpact.seed.lookupfixture.ObjectInputRead
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveBind
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveHiddenClassData
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveLoadLibrary
+import gg.aquatic.testimpact.seed.lookupfixture.ScriptEval
+import gg.aquatic.testimpact.seed.lookupfixture.SubclassObjectInputRead
+import gg.aquatic.testimpact.seed.lookupfixture.XmlDefaultFactory
+import gg.aquatic.testimpact.seed.lookupfixture.XmlFactoryByName
 import gg.aquatic.testimpact.seed.lookupfixture.BranchedMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedDriverForName
 import gg.aquatic.testimpact.seed.lookupfixture.ComputedForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantDriverForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConcatMemberName
 import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedClassMethods
 import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedConstantMethods
+import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedDeserializerMethods
 import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedPassedInMethods
 import gg.aquatic.testimpact.seed.lookupfixture.FormatMemberName
 import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveDescriptor
@@ -53,6 +71,7 @@ import gg.aquatic.testimpact.seed.fixture.random.SeededRandom
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -551,6 +570,47 @@ class SeedFactsReaderTest {
         )) {
             assertTrue(compiled(type).unboundedLoad, type.simpleName)
         }
+    }
+
+    @Test
+    fun `a constant name loaded through a class loader from a call and then instantiated is bounded`() {
+        val facts = compiled(ConstantDriverForName::class.java)
+        assertTrue(facts.dynamic)
+        assertTrue(facts.cacheDynamic, "the constructor reflection still counts for the result cache")
+        assertFalse(facts.unboundedLoad)
+        assertContains(facts.literals, ConstantDriverForName.DATA_SOURCE)
+    }
+
+    @Test
+    fun `a constant member name that binds a handle or defines a hidden class with data is unbounded`() {
+        for (type in listOf(ReflectiveBind::class.java, ReflectiveHiddenClassData::class.java, ReflectiveLoadLibrary::class.java)) {
+            val facts = compiled(type)
+            assertTrue(facts.dynamic, type.simpleName)
+            assertTrue(facts.unboundedLoad, type.simpleName)
+        }
+    }
+
+    @Test
+    fun `bean introspection, deserializers and loader calls outside reflection are dynamic and unbounded`() {
+        for (type in listOf(
+            IntrospectedMethods::class.java, ObjectInputRead::class.java, SubclassObjectInputRead::class.java,
+            BeanStatement::class.java, BundleClass::class.java, ConstantDescResolution::class.java,
+            XmlFactoryByName::class.java, MBeanInstantiation::class.java, ScriptEval::class.java,
+            NativeLibrary::class.java, InstrumentedRedefinition::class.java,
+        )) {
+            val facts = compiled(type)
+            assertTrue(facts.dynamic, type.simpleName)
+            assertTrue(facts.unboundedLoad, type.simpleName)
+        }
+        assertFalse(compiled(XmlDefaultFactory::class.java).dynamic, "the default factory takes no class name")
+        assertTrue(compiled(EnumeratedDeserializerMethods::class.java).unboundedLoad, "the methods of an ObjectInputStream subtype load classes")
+    }
+
+    @Test
+    fun `a computed name loaded through a class loader from a call is unbounded`() {
+        val facts = compiled(ComputedDriverForName::class.java)
+        assertTrue(facts.dynamic)
+        assertTrue(facts.unboundedLoad)
     }
 
     @Test

@@ -56,6 +56,25 @@ class DynamicVetoTest {
     }
 
     @Test
+    fun `a constant name loaded through a class loader from a call and instantiated is scoped to the named package`() {
+        val hit = assertNotNull(find("dyn.DriverMain"))
+        assertEquals(name("dyn.DriverMain"), hit.className)
+        val scope = assertIs<DynamicScope.Packages>(hit.scope)
+        assertEquals(setOf(name("dyn"), name("drv")), scope.names)
+        assertFalse(scope.covers(name("app")))
+        assertFalse(scope.covers(name("lib")))
+        assertContains(hit.describe(), "scope packages ${name("drv")}, ${name("dyn")}) via ${name("dyn.DriverMain")}")
+    }
+
+    @Test
+    fun `the scope in the description is bounded and names the default package`() {
+        assertEquals("all", DynamicScope.All.describe())
+        assertEquals("packages (default package), a.b", DynamicScope.Packages(setOf("a.b", "")).describe())
+        val many = DynamicScope.Packages((1..7).map { "p$it" }.toSet())
+        assertEquals("packages p1, p2, p3, p4, p5 and 2 more", many.describe())
+    }
+
+    @Test
     fun `a load by a computed name, a service load, a lookup and a class loader are scoped to every class`() {
         for (root in listOf("dyn.DynMain", "dyn.ServiceMain", "dyn.LookupMain", "dyn.LoaderMain")) {
             val hit = assertNotNull(find(root), root)
