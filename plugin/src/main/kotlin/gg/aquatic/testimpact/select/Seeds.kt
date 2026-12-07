@@ -107,7 +107,7 @@ internal object Seeds {
         val classes = sides.flatMap { it.classes }.distinct().sorted()
         val keys = sides.mapNotNull { sourceKey(it) }.distinct().sorted()
         val kept = after?.classes.orEmpty().toSet()
-        val removed = if (before != null && before.classesResolved) {
+        val removed = if (before != null) {
             before.classes.filter { it !in kept }.distinct().sorted()
         } else {
             emptyList()

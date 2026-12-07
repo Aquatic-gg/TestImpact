@@ -452,6 +452,18 @@ class TestSelectorTest {
     }
 
     @Test
+    fun `a nested class removed from a class that stays selects only the test naming it`() {
+        val tests = graph(facts("t.T", references = listOf(jupiterTest)), facts("t.Other", references = listOf(jupiterTest)))
+        val seedScan = { _: List<Path> ->
+            SeedResult.Known(SeedInputs(listOf(SeedFacts("t.T", listOf("m.Outer\$Impl"), dynamic = false, loadsResources = false, provides = emptyList())), emptyList()))
+        }
+        val result = known(TestSelector.select(input(), seedsOf("m.Outer"), scanner(tests, graph(facts("m.Outer"))), SeedRules.NONE, seedScan))
+        val selected = result.tests.single()
+        assertEquals("t.T", selected.className)
+        assertEquals("m.Outer\$Impl", selected.path.start)
+    }
+
+    @Test
     fun `a deleted class that no test names selects nothing`() {
         val tests = graph(facts("t.T", references = listOf(jupiterTest)))
         val seedScan = { _: List<Path> -> SeedResult.Known(SeedInputs(emptyList(), emptyList())) }
