@@ -39,6 +39,13 @@ class SmokeCorpusTest {
             assertEquals(TaskOutcome.SUCCESS, dyn.task(":harness:smokeTest")?.outcome)
             assertTrue("dyn.Hidden" in corpus.loaded(), "the class named by a computed string was not loaded")
             assertEquals(true, corpus.report()["configured"])
+
+            val nested = corpus.run("nested")
+            assertEquals(TaskOutcome.SUCCESS, nested.task(":harness:smokeTest")?.outcome)
+            assertEquals("skip", corpus.report()["decision"], "an unmutated tree changes nothing a smoke run loads")
+            val inside = corpus.loaded()
+            for (name in listOf("nested.Loader", "nested.ImplLoader", "impl.Entry", "impl.Used")) assertTrue(name in inside, "$name was not loaded: $inside")
+            assertFalse("impl.Dead" in inside, "an unreached nested class was loaded")
         }
     }
 }

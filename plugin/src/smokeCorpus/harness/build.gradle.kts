@@ -3,9 +3,10 @@ plugins {
     id("gg.aquatic.testimpact")
 }
 
-// -Psmoke.variant=dyn boots the plugin that loads a class by a computed name instead of the one that names its modules.
+// -Psmoke.variant=dyn boots the plugin that loads a class by a computed name instead of the one that names its modules;
+// nested boots the plugin whose implementation is a jar inside its jar.
 val variant: String = providers.gradleProperty("smoke.variant").getOrElse("plain")
-require(variant == "plain" || variant == "dyn") { "smoke.variant must be plain or dyn, got '$variant'" }
+require(variant == "plain" || variant == "dyn" || variant == "nested") { "smoke.variant must be plain, dyn or nested, got '$variant'" }
 
 val smokePlugins: Configuration = configurations.create("smokePlugins") {
     isTransitive = false
@@ -24,7 +25,12 @@ val smokeHelpers: Configuration = configurations.create("smokeHelpers") {
 }
 
 dependencies {
-    smokePlugins(project(path = if (variant == "dyn") ":dyn" else ":server", configuration = "runtimeElements"))
+    val pluginProject = when (variant) {
+        "dyn" -> ":dyn"
+        "nested" -> ":nestedplugin"
+        else -> ":server"
+    }
+    smokePlugins(project(path = pluginProject, configuration = "runtimeElements"))
     smokeHelpers(project(path = ":testonly", configuration = "runtimeElements"))
 }
 
