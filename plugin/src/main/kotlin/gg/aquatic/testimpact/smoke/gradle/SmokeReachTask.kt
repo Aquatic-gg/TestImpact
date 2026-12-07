@@ -2,8 +2,11 @@ package gg.aquatic.testimpact.smoke.gradle
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.DetectionInput
+import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RedStateFile
+import gg.aquatic.testimpact.fallback.ScriptDataNaming
+import gg.aquatic.testimpact.fallback.ScriptNaming
 import gg.aquatic.testimpact.gradle.ClassGraphService
 import gg.aquatic.testimpact.gradle.SelectionInputsService
 import gg.aquatic.testimpact.gradle.internal.AtomicFile
@@ -114,6 +117,7 @@ internal abstract class SmokeReachTask : DefaultTask() {
         val service = selectionInputs.get()
         val graphs = classGraph.get()
         val settingsRoot = settingsDir.get().asFile.toPath()
+        val naming by lazy { scriptNaming(service, settingsRoot) }
         var detection: ChangeDetection? = null
         val decision = try {
             val detected = service.changes(detection(universe, settingsRoot))
@@ -131,6 +135,7 @@ internal abstract class SmokeReachTask : DefaultTask() {
                     entryScan = service::entries,
                     nested = expanded.nestedIn,
                     nestedProblems = expanded.problems,
+                    dataNamed = { path -> naming.names(path) },
                 ),
             )
         } catch (e: Exception) {
@@ -149,6 +154,25 @@ internal abstract class SmokeReachTask : DefaultTask() {
             SmokeReachJson.render(project, decision, detection) { scrubber.scrub(it.replace('\\', '/')) },
         )
         logger.lifecycle("TestImpact smoke: ${if (decision.skip) "skip" else "run"} (${decision.reason.id})")
+    }
+
+    /**
+     * What the scripts of the smoke project and every directory above it, and the build logic, name; read when the first
+     * narrowed data file asks.
+     */
+    private fun scriptNaming(service: SelectionInputsService, settingsRoot: Path): ScriptDataNaming {
+        val top = service.topLevel(projectDirectory.get().asFile.toPath())
+        val paths = RepoPaths(top)
+        val project = paths.relativize(projectDirectory.get().asFile.toPath())
+        val own = project?.let { ScriptNaming.scriptsAbove(if (it.isEmpty()) "x" else "$it/x") }
+        return ScriptDataNaming(
+            top,
+            paths.relativize(settingsRoot),
+            own ?: listOf(null),
+            { script -> service.scriptContent(top, script) },
+            { root -> service.logicSources(top, root) },
+            { root, path -> service.namedByLogic(top, root, path) },
+        )
     }
 
     private fun detection(universe: List<Path>, settingsRoot: Path): DetectionInput {

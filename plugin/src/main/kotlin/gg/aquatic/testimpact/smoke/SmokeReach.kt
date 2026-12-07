@@ -2,6 +2,7 @@ package gg.aquatic.testimpact.smoke
 
 import gg.aquatic.testimpact.change.ChangeDetection
 import gg.aquatic.testimpact.change.ChangedFile
+import gg.aquatic.testimpact.change.DataFiles
 import gg.aquatic.testimpact.change.FileKind
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.fallback.FallbackRules
@@ -25,7 +26,8 @@ import gg.aquatic.testimpact.select.internal.TestCandidates
  * class the smoke server loads. Pure: it reads class files through the functions of the request and never writes.
  *
  * The first rung that applies wins; every rung but the last answers run, so anything unproven runs:
- * not configured, no base, analysis error, red memory, build input, resource, unknown file, graph unknown, change not
+ * not configured, no base, analysis error, red memory, build input, resource, unknown file (a data file that no build
+ * script names and no smoke set owns passes to the seeds), graph unknown, change not
  * mapped, resource not mapped, outside graph, harness changed, root missing, dynamic loading, reached, and only then unreached.
  */
 internal object SmokeReach {
@@ -40,7 +42,7 @@ internal object SmokeReach {
         if (detection is ChangeDetection.Unknown) return unknownChanges(detection)
         detection as ChangeDetection.Known
         redMemory(request.red)?.let { return it }
-        changeFiles(detection)?.let { return it }
+        changeFiles(detection, request)?.let { return it }
         if (request.nestedProblems.isNotEmpty()) return run(SmokeReason.GRAPH_UNKNOWN, shown(request.nestedProblems))
 
         val scanned = when (val result = request.scan(request.universe)) {
@@ -182,7 +184,7 @@ internal object SmokeReach {
     }
 
     /** The rungs decided from the changed files alone: build input, resource, unknown file. */
-    private fun changeFiles(detection: ChangeDetection.Known): SmokeDecision? {
+    private fun changeFiles(detection: ChangeDetection.Known, request: SmokeRequest): SmokeDecision? {
         FallbackRules.forChanges(detection)?.takeIf { it.rule in BUILD_INPUT }?.let {
             return run(SmokeReason.BUILD_INPUT, "${it.rule.id}: ${it.detail}")
         }
@@ -193,10 +195,24 @@ internal object SmokeReach {
             return run(SmokeReason.RESOURCE, it.path)
         }
         val unknown = detection.files.firstOrNull { file ->
-            FullRunRule.UNKNOWN_FILE_TYPE in FallbackRules.firedBy(detection.copy(files = listOf(file)))
+            FullRunRule.UNKNOWN_FILE_TYPE in FallbackRules.firedBy(detection.copy(files = listOf(file))) &&
+                !(isNarrowedData(file) && sides(file).isNotEmpty() && !named(file, request))
         }
-        return unknown?.let { run(SmokeReason.UNKNOWN_FILE, it.path) }
+        return unknown?.let {
+            val byName = isNarrowedData(it) && sides(it).isNotEmpty()
+            run(SmokeReason.UNKNOWN_FILE, if (byName) "${it.path} is named by a build script or the build logic" else it.path)
+        }
     }
+
+    /**
+     * Whether every side of a file is plain data that no configured source folder holds and no smoke set owns: only a
+     * string of the smoke classpath can read it, so the seeds answer for it unless a script names it.
+     */
+    private fun isNarrowedData(file: ChangedFile): Boolean =
+        listOfNotNull(file.before, file.after).all { it.kind == FileKind.OTHER && DataFiles.isNarrowed(it) && !smokeSet(it.path) }
+
+    private fun named(file: ChangedFile, request: SmokeRequest): Boolean =
+        listOfNotNull(file.before, file.after).any { request.dataNamed(it.path) }
 
     private fun sides(file: ChangedFile): List<FileKind> = listOfNotNull(file.before?.kind, file.after?.kind)
 

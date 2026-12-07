@@ -1,0 +1,3 @@
+public class api/Greeter {
+	public fun greet (Ljava/lang/String;)Ljava/lang/String;
+}

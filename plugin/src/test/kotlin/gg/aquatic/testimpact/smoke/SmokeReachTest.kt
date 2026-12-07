@@ -46,7 +46,8 @@ class SmokeReachTest {
         vararg files: ChangedFile,
         patterns: Collection<String> = emptyList(),
         red: RedState = RedState.NONE,
-    ) = SmokeReach.decide(request(universe, SmokeFixtures.known(*files), patterns, red))
+        dataNamed: (String) -> Boolean = { true },
+    ) = SmokeReach.decide(request(universe, SmokeFixtures.known(*files), patterns, red, dataNamed))
 
     @Test
     fun `a change decides by whether the root reaches the changed class`() {
@@ -376,6 +377,44 @@ class SmokeReachTest {
         for (path in listOf("README.md", "docs/wiki/Home.md", ".github/workflows/ci.yml", "LICENSE")) {
             assertEquals(SmokeReason.UNREACHED, decide(universe, SmokeFixtures.other(path, FileKind.OTHER)).reason, path)
         }
+    }
+
+    @Test
+    fun `a dump or a budget file nothing names is no unknown file`() {
+        val universe = universe()
+        for (path in listOf("core/api/core.api", "core/src/jmh/budgets.json")) {
+            val decision = decide(universe, SmokeFixtures.other(path, FileKind.OTHER), dataNamed = { false })
+            assertEquals(SmokeReason.UNREACHED, decision.reason, "$path: ${decision.detail}")
+        }
+    }
+
+    @Test
+    fun `a dump a build script names stays unknown file`() {
+        val universe = universe()
+        val dump = SmokeFixtures.other("core/api/core.api", FileKind.OTHER)
+        assertEquals(SmokeReason.UNKNOWN_FILE, decide(universe, dump, dataNamed = { true }).reason)
+        assertEquals(SmokeReason.UNKNOWN_FILE, decide(universe, dump).reason)
+    }
+
+    @Test
+    fun `a dump a text of the classpath names is not mapped`() {
+        val universe = universe(files = mapOf("config.yml" to "check: core/api/core.api\n"))
+        val decision = decide(universe, SmokeFixtures.other("core/api/core.api", FileKind.OTHER), dataNamed = { false })
+        assertEquals(SmokeReason.CHANGE_NOT_MAPPED, decision.reason, decision.detail)
+    }
+
+    @Test
+    fun `a data file of a smoke set, a proto file and a renamed dump keep the old answer`() {
+        val universe = universe()
+        for (path in listOf("app/src/smokeTest/data/x.json", "core/src/main/proto/a.proto")) {
+            assertEquals(SmokeReason.UNKNOWN_FILE, decide(universe, SmokeFixtures.other(path, FileKind.OTHER), dataNamed = { false }).reason, path)
+        }
+        val renamed = ChangedFile(
+            ChangeStatus.RENAMED,
+            FileSnapshot("core/api/core.api", FileKind.OTHER),
+            FileSnapshot("core/src/main/data/core.bin", FileKind.OTHER),
+        )
+        assertEquals(SmokeReason.UNKNOWN_FILE, decide(universe, renamed, dataNamed = { false }).reason)
     }
 
     @Test

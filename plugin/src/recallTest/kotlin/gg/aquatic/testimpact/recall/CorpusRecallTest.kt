@@ -108,6 +108,16 @@ class CorpusRecallTest {
             )
         }
 
+        for (path in listOf(ABI_DUMP, JMH_BUDGET)) {
+            val named = data.filter { it.observation.mutant.path == path }
+            assertTrue(named.isNotEmpty(), "the data file $path was not mutated:\n$text")
+            for (mutant in named) {
+                assertTrue(!mutant.isKilled, "a test failed on $path, which no script, class or test names:\n$text")
+                assertEquals(emptySet(), mutant.observation.executed, "$path ran tests:\n$text")
+                assertTrue(!mutant.observation.fullFallback, "$path fell back to a full run:\n$text")
+            }
+        }
+
         val wide = of(MutantKind.CHANGE_CONSTANT).filter { it.observation.mutant.path.startsWith(WIDE_MODULE) }
         assertEquals(1, wide.size, "the one-module wide constant was not planned exactly once:\n$text")
         val constant = wide.single()
@@ -246,6 +256,12 @@ class CorpusRecallTest {
 
         /** A documentation file in a main set that no test reads: narrowed, nothing runs. */
         const val UNREAD_DATA = "api/src/main/docs/notes.md"
+
+        /** An API dump (an `.api` file in the `api` folder of a module) that nothing names: narrowed, nothing runs. */
+        const val ABI_DUMP = "api/api/api.api"
+
+        /** A jmh budget file in a source folder no plugin owns, named by nothing: narrowed, nothing runs. */
+        const val JMH_BUDGET = "core/src/jmh/budgets.json"
 
         /** A data file `core.ExpectedDataTest` reads by its file name and the core build script declares as a test input. */
         const val READ_DATA = "core/src/test/data/expected.json"

@@ -19,6 +19,8 @@ import java.nio.file.Path
  * @property nestedProblems nested jars that could not be expanded; any of them leaves the reach unknown.
  * @property patterns the `roots` class name patterns, same syntax as `alwaysRun`.
  * @property red the memory of the project's Test tasks; a red or owed task forces a run.
+ * @property dataNamed whether a build script or the build logic names a data file at a repo-relative path; the default
+ * names every file, so a data file keeps the unknown-file answer unless the caller reads the scripts.
  * @property rules the user's dynamic packages; its `alwaysRun` does not apply to roots.
  */
 internal class SmokeRequest(
@@ -33,4 +35,5 @@ internal class SmokeRequest(
     val descriptors: (List<Path>, Map<Path, Path>) -> DescriptorRoots = SmokeRoots::read,
     val nested: Map<Path, Path> = emptyMap(),
     val nestedProblems: List<String> = emptyList(),
+    val dataNamed: (path: String) -> Boolean = { true },
 )
