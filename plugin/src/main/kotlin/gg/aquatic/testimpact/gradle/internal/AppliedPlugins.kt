@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.gradle.internal
 
 import org.gradle.api.Project
+import org.gradle.api.ProjectState
 import org.gradle.api.configuration.BuildFeatures
 import org.gradle.api.invocation.Gradle
 import org.gradle.api.plugins.ExtensionAware
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal object AppliedPlugins {
     private const val APPLIED = "gg.aquatic.testimpact.appliedPlugins"
     private const val BUILD_DIRECTORIES = "gg.aquatic.testimpact.appliedPlugins.buildDirectories"
+    private const val STATES = "gg.aquatic.testimpact.appliedPlugins.states"
     private const val FAILED = "gg.aquatic.testimpact.appliedPlugins.failed"
     private const val DECORATED = "_Decorated"
     private val ISOLATED_PROPERTIES = listOf("org.gradle.isolated-projects", "org.gradle.unsafe.isolated-projects")
@@ -25,7 +27,9 @@ internal object AppliedPlugins {
      * Starts recording the plugins of the build of [project], those already applied included, for every project of the
      * build: a project that does not apply this plugin still owns a build directory, and the owner of a path must not be
      * guessed. Under isolated projects a project may not reach the shared registry, so nothing is recorded and the
-     * snapshot is null.
+     * snapshot is null. Under configure-on-demand a project that Gradle never configures keeps its plugins empty and the
+     * default build directory, so its state is kept and the snapshot is null while one is not configured; recording never
+     * configures a project itself.
      */
     fun record(project: Project, features: BuildFeatures?) {
         try {
@@ -33,10 +37,12 @@ internal object AppliedPlugins {
             if (isolated(gradle, features)) return
             val applied = registry<ConcurrentHashMap<String, MutableSet<String>>>(gradle, APPLIED)
             val directories = registry<ConcurrentHashMap<String, Provider<String>>>(gradle, BUILD_DIRECTORIES)
+            val states = registry<ConcurrentHashMap<String, ProjectState>>(gradle, STATES)
             for (member in (gradle.rootProject.allprojects + project).distinct()) {
                 val entries = ConcurrentHashMap.newKeySet<String>()
                 if (applied.putIfAbsent(member.path, entries) != null) continue
                 directories[member.path] = member.layout.buildDirectory.map { it.asFile.absolutePath }
+                states[member.path] = member.state
                 member.plugins.all { plugin ->
                     entries += plugin.javaClass.name.removeSuffix(DECORATED) + "\t" + (plugin.javaClass.protectionDomain?.codeSource?.location?.toString() ?: "")
                 }
@@ -50,13 +56,16 @@ internal object AppliedPlugins {
     /**
      * @param features the build features service, null when it is not at hand: the isolated projects properties then decide.
      * @return project path to its build directory and the entries it applied, null when the model cannot be trusted
-     * (isolated projects, a failed recording, a failure reading it): every change then stays a full run.
+     * (isolated projects, a failed recording, a project not configured under configure-on-demand, a failure reading it):
+     * every change then stays a full run.
      */
     fun snapshot(gradle: Gradle, features: BuildFeatures?): Map<String, Pair<String, List<String>>>? {
         return try {
             if (isolated(gradle, features) || gradle.extras().has(FAILED)) return null
             val applied = registry<ConcurrentHashMap<String, MutableSet<String>>>(gradle, APPLIED)
             val directories = registry<ConcurrentHashMap<String, Provider<String>>>(gradle, BUILD_DIRECTORIES)
+            val states = registry<ConcurrentHashMap<String, ProjectState>>(gradle, STATES)
+            if (states.values.any { !it.executed }) return null
             val result = LinkedHashMap<String, Pair<String, List<String>>>()
             for ((path, entries) in applied) {
                 val directory = directories[path]?.orNull ?: return null

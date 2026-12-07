@@ -522,7 +522,7 @@ internal class SelectionRun private constructor(
         val script = inputs.logicScript(top, rootDir, settings.baseRef, path)
         script.unresolved?.let { return LogicVerdict.Unresolved(it) }
         val ids = script.ids
-        val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
+        val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known (isolated projects, a failed recording, or a project not configured under configure-on-demand)")
         val given = testInputsRead()
         given.unreadable?.let { return LogicVerdict.Unresolved("the inputs of the Test task could not be read ($it)") }
         if (given.workingDir.isBlank()) return LogicVerdict.Unresolved("the working directory of the Test task is not known")
