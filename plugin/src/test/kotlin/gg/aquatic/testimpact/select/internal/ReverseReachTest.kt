@@ -252,6 +252,21 @@ class ReverseReachTest {
     }
 
     @Test
+    fun `a nested class removed from a class that stays is reached through the literal naming it`() {
+        val classes = graph(facts("m.Outer"), facts("t.T"), facts("t.Other"))
+        val result = ReverseReach.reach(classes, listOf(seed("m.Outer")), setOf("t.T", "t.Other"), goneGraph(gone(listOf("m.Outer\$Impl"))))
+        assertEquals(listOf("t.T"), result.selected)
+        assertEquals("m.Outer\$Impl", result.pathTo("t.T")?.start)
+    }
+
+    @Test
+    fun `a class that stays and a literal that names none of its nested classes select nothing`() {
+        val classes = graph(facts("m.Outer"), facts("t.T"), facts("t.Other"))
+        val result = ReverseReach.reach(classes, listOf(seed("m.Outer")), setOf("t.T", "t.Other"), goneGraph(gone(listOf("m.Other\$Impl"))))
+        assertEquals(emptyList(), result.selected)
+    }
+
+    @Test
     fun `a deleted class is skipped without a seed graph`() {
         val result = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T", "t.Other"))
         assertEquals(emptyList(), result.selected)

@@ -172,11 +172,7 @@ internal object FallbackRules {
     private fun unmapped(file: ChangedFile): Boolean {
         val before = file.before?.takeIf { it.kind == FileKind.SOURCE }
         val after = file.after?.takeIf { it.kind == FileKind.SOURCE }
-        val sides = if (before != null && after != null && !before.classesResolved && after.classesResolved) {
-            listOf(after)
-        } else {
-            listOfNotNull(before, after)
-        }
+        val sides = listOfNotNull(before, after)
         return sides.isEmpty() || sides.any { !it.classesResolved || it.classes.isEmpty() }
     }
 }

@@ -136,6 +136,7 @@ internal class SeedGraph private constructor(
     /**
      * The nested class names below [name] (`name$...`) that a literal, a service file or a descriptor holds, sorted.
      * A change lists only top-level classes, so a deleted class is looked up through the names it nested.
+     * A class that stays is looked up the same way, so a nested class removed from it is walked by name too.
      */
     fun nestedNamesOf(name: String): List<String> {
         val from = lowerBound(name + "$")

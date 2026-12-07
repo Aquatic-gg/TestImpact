@@ -228,14 +228,11 @@ internal object SmokeReach {
 
     /**
      * A class that a changed source declared before the change and no longer does, when the classpath does not hold it
-     * either, as a sentence; also a source whose earlier classes cannot be told. Null when no class is gone.
+     * either, as a sentence, whatever module declared it. Null when no class is gone.
      */
     private fun gone(files: List<ChangedFile>, held: Set<String>): String? {
         for (file in files.sortedBy { it.path }) {
             val before = file.before?.takeIf { it.kind == FileKind.SOURCE } ?: continue
-            if (!before.classesResolved) {
-                return "the classes ${before.path} declared before the change cannot be told, so one of them may be gone"
-            }
             val kept = file.after?.takeIf { it.kind == FileKind.SOURCE }?.classes.orEmpty()
             val name = before.classes.firstOrNull { it !in kept && it !in held } ?: continue
             return "${file.path} no longer declares $name, and the smoke classpath cannot show what used a class that is gone"

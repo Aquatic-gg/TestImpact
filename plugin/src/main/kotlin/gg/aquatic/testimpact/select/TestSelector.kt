@@ -226,7 +226,12 @@ internal object TestSelector {
                 // A relocated (shaded) copy keeps the file name but gains a package prefix.
                 val related = seed.classes.any { graph.facts(it) != null } ||
                     seed.sourceKeys.any { key -> key in sources || sources.any { it.endsWith("/$key") } }
-                if (!related) continue
+                if (!related) {
+                    // A class the change removes is walked by name whatever module declared it: the base side is never
+                    // checked against the classpath, so a kept sibling must not hide it (TIA-61).
+                    if (seed.removed.isNotEmpty()) reachable.add(Seed(seed.origin, seed.removed, emptyList()))
+                    continue
+                }
                 if (seed.classes.any { graph.facts(it) == null }) {
                     return unknown(
                         input,

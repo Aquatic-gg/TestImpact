@@ -294,6 +294,36 @@ class ChangeDetectorTest {
     }
 
     @Test
+    fun baseSideOfAModuleOutsideTheClasspathIsNeverVerified() = withFeature(
+        mapOf(
+            "far/src/main/java/q/Far.java" to "package q;\n\npublic class Far {}\n\nclass Gone {}\n",
+            "far/src/main/java/q/Dead.java" to "package q;\n\npublic class Dead {}\n",
+        ),
+    ) { repo ->
+        val classes = repo.dir.resolve("own/build/classes")
+        Files.createDirectories(classes)
+        repo.write("far/src/main/java/q/Far.java", "package q;\n\npublic class Far {}\n")
+        Files.delete(repo.dir.resolve("far/src/main/java/q/Dead.java"))
+        val detection = ChangeDetector.detect(
+            input(repo, "main").copy(
+                classOutputDirs = listOf(classes),
+                sourceRoots = listOf(repo.dir.resolve("own/src/main/java")),
+                ownSourceRoots = listOf(repo.dir.resolve("own/src/main/java")),
+                conventionalRoots = true,
+            ),
+            repo.env,
+        )
+        val known = known(detection)
+        val modified = known.file("far/src/main/java/q/Far.java")
+        assertEquals(true, modified.before?.classesCompiled)
+        assertEquals(listOf("q.Far", "q.Gone"), modified.before?.classes)
+        assertEquals(false, modified.after?.classesCompiled)
+        val deleted = known.file("far/src/main/java/q/Dead.java")
+        assertEquals(true, deleted.before?.classesCompiled)
+        assertEquals(listOf("q.Dead"), deleted.before?.classes)
+    }
+
+    @Test
     fun sourceRootOfAnotherSourceSetIsLeftToTheClassGraph() = withFeature { repo ->
         val classes = repo.dir.resolve("build/classes")
         Files.createDirectories(classes)
