@@ -24,7 +24,10 @@ class SeedApisTest {
         assertEquals(SeedApis.DEFINES, SeedApis.classify("java.lang.ClassLoader", "defineClass"))
         assertEquals(SeedApis.DEFINES, SeedApis.classify("java.security.SecureClassLoader", "defineClass"))
         assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.PluginClassLoader", "defineClass"))
-        assertEquals(SeedApis.DYNAMIC or SeedApis.DEFINES, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineClass"))
+        assertEquals(
+            SeedApis.DYNAMIC or SeedApis.DEFINES or SeedApis.UNBOUNDED,
+            SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineClass"),
+        )
         val defines = "(Ljava/lang/String;[BII)Ljava/lang/Class;"
         assertEquals(SeedApis.DEFINES, SeedApis.classify("com.acme.ChildFirstLoader", "defineClass", defines))
         assertEquals(0, SeedApis.classify("com.acme.Service", "defineClass", "(I)V"))
@@ -55,7 +58,7 @@ class SeedApisTest {
     @Test
     fun `service loading and method handle lookups are dynamic for any member`() {
         for (name in listOf("load", "loadInstalled", "iterator", "findFirst")) {
-            assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.util.ServiceLoader", name), name)
+            assertEquals(SeedApis.DYNAMIC or SeedApis.UNBOUNDED, SeedApis.classify("java.util.ServiceLoader", name), name)
         }
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual"))
     }

@@ -13,6 +13,9 @@ internal object SeedApis {
     /** Bytes turned into a class: no selection signal (the base reflection list stays), only the result cache reads it. */
     const val DEFINES = 8
 
+    /** A dynamic call that can reach a class by a name the code does not hold: `ServiceLoader` and any `Lookup` call that is no member lookup. */
+    const val UNBOUNDED = 16
+
     private const val SERVICE_LOADER = "java.util.ServiceLoader"
     private const val LOOKUP = "java.lang.invoke.MethodHandles\$Lookup"
     private const val DEFINE_CLASS = "defineClass"
@@ -48,6 +51,7 @@ internal object SeedApis {
         if (isDynamic(owner, name)) {
             flags = flags or DYNAMIC
             flags = flags or confinement(owner, name)
+            if (owner == SERVICE_LOADER || owner == LOOKUP && !isMemberLookup(name)) flags = flags or UNBOUNDED
         }
         if (isLoader(owner, name)) flags = flags or LOADER
         if (name == DEFINE_CLASS && (isClassLoading(owner) || owner == LOOKUP || descriptor.endsWith(RETURNS_CLASS))) {
@@ -66,6 +70,10 @@ internal object SeedApis {
         owner == LOOKUP -> if (name == "findClass") BY_NAME else 0
         else -> 0
     }
+
+    /** `findClass` is a lookup by name and counted by its call site; the others resolve members of a class already in hand. */
+    private fun isMemberLookup(name: String): Boolean =
+        name == "findClass" || name.startsWith("find") || name.startsWith("unreflect")
 
     /**
      * Javac names the static receiver type as owner, so `URLClassLoader.loadClass` is not `ClassLoader.loadClass`.

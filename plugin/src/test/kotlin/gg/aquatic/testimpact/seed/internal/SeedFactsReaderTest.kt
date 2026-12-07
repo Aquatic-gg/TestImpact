@@ -509,6 +509,36 @@ class SeedFactsReaderTest {
     }
 
     @Test
+    fun `member reflection and proven constant lookups load nothing unbounded`() {
+        for (type in listOf(
+            MemberReflection::class.java, ConstantAndMemberReflection::class.java, ConstantForName::class.java,
+            ConstantLoaderForName::class.java, ConstantLoadClass::class.java, ConstantLookupFindClass::class.java,
+        )) {
+            assertFalse(compiled(type).unboundedLoad, type.simpleName)
+        }
+        assertFalse(compiled(SeededRandom::class.java).unboundedLoad)
+    }
+
+    @Test
+    fun `a lookup by an unproven name, a service loader and a defined class load unbounded`() {
+        for (type in listOf(
+            ComputedForName::class.java, ConcatForName::class.java, TernaryForName::class.java, StoredForName::class.java,
+            LoopedForName::class.java, MethodRefForName::class.java, ConstantForNameDotless::class.java,
+            ServiceLoaderConstant::class.java, ServiceLoaderWithLoader::class.java, ServiceLoaderComputed::class.java,
+            ServiceLoaderPassedIn::class.java, DefiningClassLoader::class.java, PlainDefiningLoader::class.java,
+            DefiningLookup::class.java,
+        )) {
+            assertTrue(compiled(type).unboundedLoad, type.simpleName)
+        }
+    }
+
+    @Test
+    fun `a Lookup member lookup is bounded and any other Lookup call is not`() {
+        assertFalse(SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual") and SeedApis.UNBOUNDED != 0)
+        assertTrue(SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineHiddenClass") and SeedApis.UNBOUNDED != 0)
+    }
+
+    @Test
     fun `a constant name without a package is not confined, the seed graph does not link it`() {
         val facts = compiled(ConstantForNameDotless::class.java)
 
@@ -527,6 +557,7 @@ class SeedFactsReaderTest {
 
         assertTrue(facts.dynamic)
         assertTrue(facts.cacheDynamic)
+        assertTrue(facts.unboundedLoad)
     }
 
     @Test

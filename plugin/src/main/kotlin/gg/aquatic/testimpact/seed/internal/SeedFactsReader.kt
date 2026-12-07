@@ -29,11 +29,14 @@ internal object SeedFactsReader {
         val provides = if (access and ACC_MODULE != 0) readModule(cursor, bytes, pool) else emptyList()
         val calls = callFlags(pool)
         val dynamic = calls.flags and SeedApis.DYNAMIC != 0
+        // The walker consumes the cursor: ask once.
+        val sitesConfined = !dynamic || sitesConfined(calls, cursor, bytes, pool, access)
         return SeedFacts(
             name = name,
             literals = literals(pool),
             dynamic = dynamic,
-            cacheDynamic = calls.flags and SeedApis.DEFINES != 0 || dynamic && !confined(calls, cursor, bytes, pool, access),
+            cacheDynamic = calls.flags and SeedApis.DEFINES != 0 || dynamic && (calls.memberDynamic || !sitesConfined),
+            unboundedLoad = calls.flags and (SeedApis.DEFINES or SeedApis.UNBOUNDED) != 0 || dynamic && !sitesConfined,
             loadsResources = calls.flags and SeedApis.LOADER != 0,
             provides = provides,
             words = words(pool),
@@ -187,12 +190,11 @@ internal object SeedFactsReader {
     )
 
     /**
-     * True when every dynamic call of the class is a class-by-name lookup with a constant name that the class records
-     * as a literal (proven per call site), and none is passed on as a method handle. A class whose code cannot be
-     * walked is not confined; it stays readable and dynamic.
+     * True when every class-by-name lookup of the class has a constant name that the class records as a literal
+     * (proven per call site) and none is passed on as a method handle; member reflection is not looked at. A class
+     * whose code cannot be walked is not confined; it stays readable and dynamic. It moves the [cursor].
      */
-    private fun confined(calls: Calls, cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, access: Int): Boolean {
-        if (calls.memberDynamic) return false
+    private fun sitesConfined(calls: Calls, cursor: ByteCursor, bytes: ByteArray, pool: ConstantPool, access: Int): Boolean {
         if (calls.sites.isEmpty() || access and ACC_MODULE != 0) return calls.sites.isEmpty()
         var passed = false
         pool.forEachOfTag(ConstantPool.METHOD_HANDLE) { index ->
