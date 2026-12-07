@@ -1,8 +1,9 @@
 package gg.aquatic.testimpact.change
 
 /**
- * The documentation and data files in a source tree that a build does not turn into classes: a test can read one only
- * by naming it in a string, so a change to one is judged by the strings of the task and not by its kind alone.
+ * The documentation and data files in a source tree that a build does not turn into classes, and the API dumps of the
+ * binary-compatibility validator: a test can read one only by naming it in a string, so a change to one is judged by
+ * the strings of the task and not by its kind alone.
  */
 internal object DataFiles {
     private val DOCUMENTS = setOf("md", "adoc", "rst", "txt")
@@ -16,22 +17,32 @@ internal object DataFiles {
      * known test set (`test`, `jmh`, `integrationTest`, `functionalTest` or a name ending in `Test`). The set is the
      * segment after the last `src/<set>/`, so a module nested under `src` is read as its own; a file below a main set
      * (`main`, or a `*Main` such as `commonMain`) stays in it even when a folder named `src` follows. Every other set
-     * (Android variants such as `debug`, custom names) is production and keeps the full run.
+     * (Android variants such as `debug`, custom names) is production and keeps the full run. An API dump (see the path overload) is narrowed wherever it
+     * lies, since the ABI check reads it by convention and no string names it.
      */
     fun isNarrowed(side: FileSnapshot): Boolean = !side.inSourceRoot && isNarrowed(side.path)
 
     /**
      * The path-only judgement for a file no configured source folder holds (see [FileSnapshot.inSourceRoot]): a file
-     * below a code folder after any `src` of the path is never narrowed.
+     * below a code folder after any `src` of the path is never narrowed. An API dump is a file `<name>.api` (also
+     * `.klib.api`) directly in a folder `api` or one level below it (`api/<target>/x.api`), with no `src` in the path.
      */
     fun isNarrowed(path: String): Boolean {
         val normal = path.replace('\\', '/')
+        if (isAbiDump(normal)) return true
         if (!inSourceTree(normal) || inCodeRoot(normal)) return false
         val extension = normal.substringAfterLast('/').substringAfterLast('.', "").lowercase()
         if (extension in DOCUMENTS) return true
         if (extension !in STRUCTURED) return false
         val sets = sets(normal)
         return sets.none(::isMain) && sets.lastOrNull()?.let(::isTest) == true
+    }
+
+    private fun isAbiDump(path: String): Boolean {
+        val segments = path.split('/')
+        if (segments.size < 2 || SRC in segments || !segments.last().lowercase().endsWith(ABI_SUFFIX)) return false
+        val folders = segments.dropLast(1).takeLast(2)
+        return folders.any { it.lowercase() == ABI_FOLDER }
     }
 
     /**
@@ -58,6 +69,8 @@ internal object DataFiles {
     private const val TEST_SUFFIX = "Test"
     private val CODE_ROOTS = setOf("java", "kotlin", "groovy", "scala")
     private const val SRC = "src"
+    private const val ABI_SUFFIX = ".api"
+    private const val ABI_FOLDER = "api"
     private const val MAIN = "main"
     private const val MAIN_SUFFIX = "Main"
 

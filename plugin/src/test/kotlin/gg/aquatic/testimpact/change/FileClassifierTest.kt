@@ -181,6 +181,18 @@ class FileClassifierTest {
     }
 
     @Test
+    fun `a jmh data file beside the jmh code roots is other and outside every source root`() {
+        val jmh = FileClassifier(
+            sourceRoots = listOf("core/src/jmh/java", "core/src/jmh/kotlin"),
+            resourceRoots = listOf("core/src/jmh/resources"),
+            buildLogicRoots = emptyList(),
+        )
+        val snapshot = jmh.classify("core/src/jmh/budgets.json")
+        assertEquals(FileKind.OTHER, snapshot.kind)
+        assertEquals(false, snapshot.inSourceRoot)
+    }
+
+    @Test
     fun `everything else is other`() {
         assertEquals(FileKind.OTHER, kind("README.md"))
         assertEquals(FileKind.OTHER, kind("docs/guide.md"))

@@ -400,6 +400,17 @@ class FallbackRulesTest {
         assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(data)))
     }
 
+    @Test
+    fun `an API dump is judged by its name and the result cache still refuses it`() {
+        val dump = file("core/api/core.api", FileKind.OTHER)
+        assertEquals(FullRunRule.UNKNOWN_FILE_TYPE, verdictOf(TaskReach(true, dataNamed = { true }), dump)?.rule)
+        assertNull(verdictOf(TaskReach(true, dataNamed = { false }), dump))
+        assertNull(verdictOf(TaskReach.NONE, dump))
+        assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(dump)))
+        val budget = file("core/src/jmh/budgets.json", FileKind.OTHER)
+        assertEquals(setOf(FullRunRule.UNKNOWN_FILE_TYPE), FallbackRules.firedBy(known(budget)))
+    }
+
     private fun logicReach(verdict: LogicVerdict) = TaskReach(true, buildLogic = { verdict })
 
     private val plugin = "build-logic/src/main/groovy/conv.x.gradle"
