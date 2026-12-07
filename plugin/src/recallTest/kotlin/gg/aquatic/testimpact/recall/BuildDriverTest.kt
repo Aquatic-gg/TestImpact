@@ -75,6 +75,25 @@ class BuildDriverTest {
     }
 
     @Test
+    fun `a build that fails after green tasks is a harness fault while a failing task owns its failure`() {
+        val unowned = listOf(
+            "> Task :api:test", "", "FAILURE: Build failed with an exception.", "", "* What went wrong:",
+            "Configuration cache problems found in this build.", "", "* Try:", "", "BUILD FAILED in 4s",
+        ).joinToString("\n")
+        assertEquals(
+            listOf("build failed: Configuration cache problems found in this build."),
+            BuildDriver.unownedFailures(unowned, emptyList(), buildFailed = true),
+        )
+        val owned = "* What went wrong:\nExecution failed for task ':api:test'.\n> There were failing tests.\n\n* Try:\n\nBUILD FAILED in 4s"
+        assertEquals(emptyList(), BuildDriver.unownedFailures(owned, listOf(":api:test"), buildFailed = true))
+        assertEquals(emptyList(), BuildDriver.unownedFailures("BUILD SUCCESSFUL", emptyList(), buildFailed = false))
+        assertEquals(
+            listOf("build failed, output ends: crashed"),
+            BuildDriver.unownedFailures("crashed", emptyList(), buildFailed = true),
+        )
+    }
+
+    @Test
     fun `a failure without an explanation is reported by the end of the output`() {
         val output = (1..10).joinToString("\n") { "line $it" } + "\n\n"
         assertEquals(emptyList(), BuildDriver.buildFailures(output))

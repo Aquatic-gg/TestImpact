@@ -21,6 +21,7 @@ internal class ModeEnvironment(
     private val notes = HashMap<String, List<String>>()
     private var worktree: Path? = null
     private var worktreeRuns: BuildRuns? = null
+    private var worktreeFault: List<String> = emptyList()
 
     /** The snapshots a green incremental build of this project leaves with the prior edit [tag] in place; empty when it left none. */
     fun snapshotsAt(tag: String): Map<String, ByteArray> = inProject.getOrPut(tag) { record(project, runs, tag, tag) }
@@ -32,7 +33,8 @@ internal class ModeEnvironment(
     }
 
     /** What the build that recorded [tag] said about its test tasks and snapshots; empty when none ran. */
-    fun primeNotes(tag: String, worktree: Boolean): List<String> = notes[if (worktree) "worktree:$tag" else tag].orEmpty()
+    fun primeNotes(tag: String, worktree: Boolean): List<String> =
+        if (worktree) notes["worktree:$tag"] ?: worktreeFault else notes[tag].orEmpty()
 
     private fun open(): BuildRuns? {
         val path = project.resolveSibling(project.fileName.toString() + "-worktree")
@@ -40,7 +42,14 @@ internal class ModeEnvironment(
         try {
             RecallGit.run(project, "worktree", "add", "-b", BRANCH, path.toString(), "HEAD")
             worktree = path
-            other.prime()
+            val first = other.prime()
+            if (!first.compiled || first.inconclusive) {
+                worktreeFault = first.notes.ifEmpty {
+                    listOf(if (first.compiled) "the first build of the work tree failed without a test verdict" else "the work tree does not compile")
+                }
+                abandon(path)
+                return null
+            }
         } catch (_: IllegalStateException) {
             abandon(path)
             return null
@@ -84,9 +93,9 @@ internal class ModeEnvironment(
         Files.write(file, PriorEdit.apply(original, tag))
         try {
             builds.restoreSnapshots(emptyMap())
-            builds.recording()
-            notes[noteKey] = builds.lastNotes()
-            return builds.snapshots()
+            val recorded = builds.recording()
+            notes[noteKey] = recorded.problems + builds.lastNotes()
+            return if (recorded.problems.isEmpty()) builds.snapshots() else emptyMap()
         } finally {
             Files.write(file, original)
             builds.restoreSnapshots(emptyMap())

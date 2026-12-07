@@ -48,6 +48,7 @@ class RecallHarnessTest {
         private val failsOnce: Boolean = false,
         private val problems: List<String> = emptyList(),
         private val original: String = source,
+        private val unownedFailures: List<String> = emptyList(),
     ) : BuildRuns {
         private var lastMutated: String? = null
         private var calls = 0
@@ -61,7 +62,10 @@ class RecallHarnessTest {
             calls = if (lastMutated == content()) calls + 1 else 1
             lastMutated = content()
             val fails = !failsOnce || calls == 1
-            return FullRun(true, mapOf("m:test" to TestResults(setOf("ATest", "BTest"), if (fails) setOf("ATest") else emptySet())))
+            return FullRun(
+                true, mapOf("m:test" to TestResults(setOf("ATest", "BTest"), if (fails) setOf("ATest") else emptySet())),
+                inconclusive = unownedFailures.isNotEmpty(), notes = unownedFailures,
+            )
         }
 
         override fun selecting(): SelectedRun = SelectedRun(
@@ -93,6 +97,12 @@ class RecallHarnessTest {
         assertEquals(setOf("ATest"), escape.missed)
         assertTrue("task m:test: outcome SELECTED" in escape.observation.detail, escape.observation.detail)
         assertEquals(0.0, run.score.total.recall)
+    }
+
+    @Test
+    fun `a failure no task owns in a mutant's full build is a harness mismatch, not only an unattributed mutant`() {
+        val run = harness(FakeRuns(setOf("ATest"), unownedFailures = listOf("build failed: Configuration cache problems"))).run()
+        assertTrue(run.mismatches.any { it.contains("harness fault, build failed: Configuration cache problems") }, run.mismatches.toString())
     }
 
     @Test
