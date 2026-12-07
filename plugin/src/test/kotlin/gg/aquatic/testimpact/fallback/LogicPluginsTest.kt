@@ -27,6 +27,32 @@ class LogicPluginsTest {
     }
 
     @Test
+    fun `a script of a nested logic project is narrowable`() {
+        assertEquals(setOf("conv"), ids("build-logic/convention/src/main/kotlin/conv.gradle.kts"))
+        assertEquals(setOf("conv"), ids("build-logic/plugins/jvm/src/main/kotlin/conv.gradle.kts"))
+        val text = "package gg.x\n"
+        assertEquals(setOf("gg.x.conv"), ids("build-logic/convention/src/main/kotlin/gg/x/conv.gradle.kts", text, text))
+    }
+
+    @Test
+    fun `a nested groovy script is narrowable only directly in the groovy sources`() {
+        assertEquals(setOf("conv"), ids("build-logic/conventions/src/main/groovy/conv.gradle"))
+        assertNull(ids("build-logic/conventions/src/main/groovy/gg/conv.gradle"))
+    }
+
+    @Test
+    fun `a directory named src before the sources keeps the script unresolved`() {
+        assertNull(ids("build-logic/src/test/resources/p/src/main/kotlin/conv.gradle.kts"))
+        assertNull(ids("build-logic/src/x/src/main/kotlin/conv.gradle.kts"))
+    }
+
+    @Test
+    fun `a nested settings plugin and a path under no root are not narrowable`() {
+        assertNull(ids("build-logic/convention/src/main/kotlin/conv.settings.gradle.kts"))
+        assertNull(ids("other/convention/src/main/kotlin/conv.gradle.kts"))
+    }
+
+    @Test
     fun `a groovy script is named by its file`() {
         assertEquals(setOf("conv"), ids("build-logic/src/main/groovy/conv.gradle"))
     }

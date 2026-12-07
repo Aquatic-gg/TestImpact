@@ -46,11 +46,17 @@ internal class BuildDriver(
     override fun full(): FullRun {
         clear(RESULTS)
         val execution = execute("off")
+        return fullRun(execution)
+    }
+
+    private fun fullRun(execution: Execution): FullRun {
         val results = readResults()
         return FullRun(
             compiled = !execution.compileFailed,
             results = results,
-            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget,
+            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget ||
+                execution.unownedFailures.isNotEmpty(),
+            notes = execution.unownedFailures,
         )
     }
 
@@ -58,13 +64,7 @@ internal class BuildDriver(
         clear(RESULTS)
         clear(SELECTION)
         clear(ESCALATION)
-        val execution = execute("auto", buildCache = false)
-        val results = readResults()
-        return FullRun(
-            compiled = !execution.compileFailed,
-            results = results,
-            inconclusive = tasksWithoutVerdict(execution.failedTestTasks, results).isNotEmpty() || execution.overBudget,
-        )
+        return fullRun(execute("auto", buildCache = false))
     }
 
     override fun selecting(): SelectedRun = selecting(incremental = false)
@@ -107,6 +107,7 @@ internal class BuildDriver(
         lastNotes = execution.notes
         val results = readResults()
         val problems = mutableListOf<String>()
+        problems += execution.unownedFailures
         problems += execution.unreadableIncremental.map { "unreadable incremental line of $it" }
         val records = readRecords(problems, execution.incremental)
         for ((key, record) in records) {
@@ -170,6 +171,7 @@ internal class BuildDriver(
         val incremental: Map<String, IncrementalLine> = emptyMap(),
         val unreadableIncremental: List<String> = emptyList(),
         val notes: List<String> = emptyList(),
+        val unownedFailures: List<String> = emptyList(),
     )
 
     /** The paired run keeps rules broad in every build, the baseline publication too: the baseline is valid only for the settings that recorded it. */
@@ -195,9 +197,11 @@ internal class BuildDriver(
         }
         val runner = gradleRunner(root, arguments)
         val started = System.nanoTime()
+        var buildFailed = false
         val result: BuildResult = try {
             runner.build()
         } catch (e: UnexpectedBuildFailure) {
+            buildFailed = true
             e.buildResult
         }
         val minutes = (System.nanoTime() - started) / NANOS_PER_MINUTE
@@ -210,7 +214,7 @@ internal class BuildDriver(
         val lines = IncrementalLine.fromConsole(result.output, unreadable).mapKeys { resultKey(it.key, directories) }
         return Execution(
             failedTests.map { resultKey(it, directories) }, compileFailed, minutes >= buildBudgetMinutes, reasons, lines, unreadable,
-            notesOf(result, directories),
+            notesOf(result, directories), unownedFailures(result.output, failedTasks, buildFailed),
         )
     }
 
@@ -463,6 +467,16 @@ internal class BuildDriver(
                 failures += section.joinToString(" | ") { it.take(MAX_REASON) }
             }
             return failures
+        }
+
+        /**
+         * The harness faults of a build whose failure no task owns: Gradle's explanations, or the end of [output] when the build
+         * failed with no failed task and no explanation. Failing tests and compile failures are task-owned and give none.
+         */
+        fun unownedFailures(output: String, failedTasks: List<String>, buildFailed: Boolean): List<String> {
+            val explained = buildFailures(output).map { "build failed: $it" }
+            if (explained.isNotEmpty() || !buildFailed || failedTasks.isNotEmpty()) return explained
+            return failureNotes(output)
         }
 
         /** Why the build of [output] failed: each failed task's reason and each failure no task owns, else the last lines of the output. */

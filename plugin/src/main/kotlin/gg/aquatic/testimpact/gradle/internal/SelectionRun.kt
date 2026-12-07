@@ -522,20 +522,24 @@ internal class SelectionRun private constructor(
         val script = inputs.logicScript(top, rootDir, settings.baseRef, path)
         script.unresolved?.let { return LogicVerdict.Unresolved(it) }
         val ids = script.ids
-        val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
+        val snapshot = applied.orNull ?: return LogicVerdict.Unresolved("the plugins applied by the projects are not known (isolated projects, a failed recording, or a project not configured under configure-on-demand)")
         val given = testInputsRead()
         given.unreadable?.let { return LogicVerdict.Unresolved("the inputs of the Test task could not be read ($it)") }
         if (given.workingDir.isBlank()) return LogicVerdict.Unresolved("the working directory of the Test task is not known")
         val inputPaths = InputNaming.resolvedPaths(given.inputFiles, given.propertyValues, given.workingDir)
         val repository = top.toAbsolutePath().normalize()
+        val home = gradleUserHome.toPath().toAbsolutePath().normalize()
         val descriptors = inputs.pluginDescriptors(
-            PluginDescriptors.locations(snapshot.values.flatMap { it.second }).filter { it.toAbsolutePath().normalize().startsWith(repository) },
+            PluginDescriptors.locations(snapshot.values.flatMap { it.second }).filter {
+                val location = it.toAbsolutePath().normalize()
+                location.startsWith(repository) && !LogicReach.inUserHome(location, repository, home)
+            },
             logic.roots.map(top::resolve),
         )
         val pathEntries = resolved.onPath.map { it.absolutePath } +
             (resolved.input.testRoots + resolved.input.otherRoots).map { it.toAbsolutePath().normalize().toString() }
         return LogicReach.decide(
-            ids, snapshot, descriptors, projectPath, pathEntries, inputPaths, top.toAbsolutePath().normalize(),
+            ids, snapshot, descriptors, projectPath, pathEntries, inputPaths, repository, home,
         )
     }
 

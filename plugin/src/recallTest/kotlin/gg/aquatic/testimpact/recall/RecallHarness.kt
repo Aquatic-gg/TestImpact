@@ -158,7 +158,8 @@ internal class RecallHarness(
     private fun requireGreen(baseline: FullRun) {
         require(baseline.compiled) { "The unmodified project does not compile, so no mutant can be measured" }
         require(!baseline.inconclusive) {
-            "The build of the unmodified project failed or timed out without a test verdict, so no mutant can be measured"
+            "The build of the unmodified project failed or timed out without a test verdict, so no mutant can be measured" +
+                baseline.notes.joinToString("") { "; $it" }
         }
         require(baseline.results.isNotEmpty()) { "The build of the unmodified project ran no tests, so no mutant can be measured" }
     }
@@ -205,6 +206,7 @@ internal class RecallHarness(
         fromScratch: Boolean = false,
     ): MutantObservation {
         selected.problems.forEach { mismatches += "${mutant.id}: $it" }
+        full.notes.forEach { mismatches += "${mutant.id}: harness fault, $it" }
         if (!fromScratch) {
             selected.records.filterValues { it.fullRule == FIRST_RUN }.keys.forEach {
                 mismatches += "${mutant.id}: harness fault, $it ran on the first-run fallback because the baseline recorded no run history"

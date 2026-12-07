@@ -39,7 +39,7 @@ class CorpusRecallTest {
             assertTrue(gate.isEmpty(), "the recall gate failed:\n${gate.joinToString("\n")}\n$text")
             assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree, or a harness fault was recorded:\n$text")
             assertTrue(!run.partial && run.measured == run.planned, "the corpus run stopped early:\n$text")
-            assertTrue(total.mutants in 35..71, "the corpus should offer 35 to 71 mutants, got ${total.mutants}:\n$text")
+            assertTrue(total.mutants in 35..80, "the corpus should offer 35 to 80 mutants, got ${total.mutants}:\n$text")
             assertEquals(0, total.escaped, "escaped mutants:\n$text")
             assertEquals(0, total.flaky, "flaky mutants:\n$text")
             assertEquals(1.0, total.recall, "recall below 100 %:\n$text")
@@ -119,11 +119,13 @@ class CorpusRecallTest {
     /**
      * A change of a precompiled convention plugin runs in full only in the project that applies it, here `appk` through
      * `corpus.base`, which applies `corpus.flagged`; every other test task is selected and runs nothing. A script applied by
-     * file has no model, so every task runs in full.
+     * file has no model, so every task runs in full. The plugin of the nested logic project `build-logic/conventions` is
+     * narrowed the same way.
      */
     private fun assertConventionNarrowing(results: List<ClassifiedMutant>, text: String) {
         val plugin = results.filter { it.observation.mutant.path.startsWith(LOGIC_BUILD) }
         assertTrue(plugin.isNotEmpty(), "the convention plugin was not mutated:\n$text")
+        assertTrue(plugin.any { it.observation.mutant.path.startsWith(NESTED_LOGIC) }, "the nested logic project was not mutated:\n$text")
         for (mutant in plugin) {
             val observation = mutant.observation
             assertTrue(mutant.isKilled && mutant.outcome == Outcome.CAUGHT, "the convention plugin mutant escaped:\n$text")
@@ -140,10 +142,11 @@ class CorpusRecallTest {
         }
     }
 
-    /** With `build-logic` kept broad the old behaviour returns: a convention plugin change runs every task in full. */
+    /** With `build-logic` kept broad the old behaviour returns: a convention plugin change, nested or not, runs every task in full. */
     private fun assertConventionBroad(results: List<ClassifiedMutant>, text: String) {
         val convention = results.filter { it.observation.mutant.kind == MutantKind.CHANGE_CONVENTION_PLUGIN }
         assertTrue(convention.isNotEmpty(), "no convention plugin mutant was planned:\n$text")
+        assertTrue(convention.any { it.observation.mutant.path.startsWith(NESTED_LOGIC) }, "the nested logic project was not mutated:\n$text")
         for (mutant in convention) {
             val tasks = mutant.observation.fullTasks
             assertTrue(tasks.size > 1 && tasks.values.all { it == BUILD_LOGIC }, "broad build-logic must run every task in full, got $tasks:\n$text")
@@ -238,6 +241,9 @@ class CorpusRecallTest {
 
         /** The precompiled convention plugins of the corpus, a Groovy included build. */
         const val LOGIC_BUILD = "build-logic/"
+
+        /** The nested logic project of the included build, which the segment split of the plugin id must resolve. */
+        const val NESTED_LOGIC = "build-logic/conventions/"
 
         /** The one corpus project applying `corpus.base`, so also `corpus.flagged`. */
         const val APPLIER_TASK = "modules/appk:test"

@@ -8,4 +8,9 @@ class ConventionFlagTest {
     fun theConventionPluginSuppliesTheFlag() {
         assertEquals("on", System.getProperty("corpus.flag"))
     }
+
+    @Test
+    fun aNestedLogicProjectSuppliesTheProperty() {
+        assertEquals("on", System.getProperty("corpus.nested"))
+    }
 }
