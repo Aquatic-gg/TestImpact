@@ -49,7 +49,8 @@ internal object PluginDescriptors {
     /**
      * @param locations jars and directories to read the descriptors of; the caller passes those of the repository, a
      * jar of the Gradle distribution or a repository names no plugin of the build logic.
-     * @param logicRoots the logic build directories; their `build` directory is read first, it holds the descriptors
+     * @param logicRoots the logic build directories; their `build` directory and the default-named `build` directories of nested logic projects
+     * (at most 3 directories below the root, in at most 500 directories) are read first, they hold the descriptors
      * of the plugins of the repository, so a crowded location cannot use up the cap before them.
      * @return implementation class to the ids that name it.
      */
