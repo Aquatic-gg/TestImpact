@@ -319,7 +319,7 @@ class SmokeReachTest {
             scan = { error("must not scan") },
             seedScan = { error("must not scan") },
             entryScan = { error("must not scan") },
-            descriptors = { error("must not read") },
+            descriptors = { _, _ -> error("must not read") },
         )
         assertEquals(SmokeReason.NOT_CONFIGURED, SmokeReach.decide(request).reason)
     }

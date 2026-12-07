@@ -30,7 +30,7 @@ internal class SmokeRequest(
     val scan: (List<Path>) -> ClassGraphResult = { ClassGraphScanner.scan(it) },
     val seedScan: (List<Path>) -> SeedResult = { SeedScanner.scan(it, emptyList()) },
     val entryScan: (List<Path>) -> SeedResult = { SeedScanner.scan(it, emptyList(), entriesOnly = true) },
-    val descriptors: (List<Path>) -> DescriptorRoots = SmokeRoots::read,
+    val descriptors: (List<Path>, Map<Path, Path>) -> DescriptorRoots = SmokeRoots::read,
     val nested: Map<Path, Path> = emptyMap(),
     val nestedProblems: List<String> = emptyList(),
 )

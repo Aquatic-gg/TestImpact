@@ -53,7 +53,7 @@ internal object SmokeReach {
         val topLevel = classes.filter { graph.owner(it) == it }
 
         val seedResult by lazy { request.seedScan(request.universe) }
-        val descriptors = request.descriptors(request.universe)
+        val descriptors = request.descriptors(request.universe, request.nested)
         val plain = descriptors.entries.isEmpty() && descriptors.problems.isEmpty()
         val inputs: SeedInputs? = if (plain) null else when (val result = seedResult) {
             is SeedResult.Unknown -> return run(SmokeReason.GRAPH_UNKNOWN, describe(result.problems))
@@ -131,7 +131,7 @@ internal object SmokeReach {
         }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
-            DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable)?.let {
+            DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable, loaderClasses(request))?.let {
                 return run(SmokeReason.DYNAMIC_LOADING, it.describe())
             }
         }
@@ -149,6 +149,23 @@ internal object SmokeReach {
             }
         }
         return SmokeDecision(SmokeReason.UNREACHED, "no changed class reaches a smoke root")
+    }
+
+    /**
+     * The classes of each plugin jar whose nested jar holds a class that a descriptor-like resource of the two names:
+     * the loader hands over to that class. A jar whose nested jar names no such class, or whose scan fails, is not in it.
+     */
+    private fun loaderClasses(request: SmokeRequest): Set<String> {
+        val loaders = HashSet<String>()
+        for ((nested, outer) in request.nested) {
+            val inside = (request.scan(listOf(nested)) as? ClassGraphResult.Known)?.graph?.classes ?: continue
+            val seeds = (request.seedScan(listOf(outer, nested)) as? SeedResult.Known)?.inputs ?: continue
+            val named = seeds.resources.any { resource -> resource.descriptor && resource.tokens.any { it in inside } }
+            if (!named) continue
+            val own = request.scan(listOf(outer)) as? ClassGraphResult.Known ?: continue
+            loaders.addAll(own.graph.classes)
+        }
+        return loaders
     }
 
     private fun unknownChanges(detection: ChangeDetection.Unknown): SmokeDecision {
