@@ -227,6 +227,17 @@ class SourceMutatorTest {
     }
 
     @Test
+    fun `an api dump and a jmh budget file are data file mutants and a stray api file is not`() {
+        val dump = "api/api/api.api"
+        assertEquals(listOf(MutantKind.CHANGE_DATA_FILE), SourceMutator.enumerate(dump, "public final class api/Greeter {\n}\n").map { it.kind })
+        assertEquals(listOf(MutantKind.CHANGE_DATA_FILE), SourceMutator.enumerate("lib/api/jvm/lib.api", "x\n").map { it.kind })
+        assertEquals(listOf(MutantKind.CHANGE_DATA_FILE), SourceMutator.enumerate("core/src/jmh/budgets.json", "{\n  \"a\": \"1\"\n}\n").map { it.kind })
+        assertEquals(emptyList(), SourceMutator.enumerate("api.api", "x\n"))
+        assertEquals(emptyList(), SourceMutator.enumerate("core/docs/x.api", "x\n"))
+        assertEquals(emptyList(), SourceMutator.enumerate("core/src/main/api/x.api", "x\n"))
+    }
+
+    @Test
     fun `a marked class declaration is deleted and an unmarked one is not`() {
         val path = "core/src/main/kotlin/named/Doomed.kt"
         val source = "package named\n\nclass Doomed // recall-mutant-delete-class\n\nclass Neighbour\n"

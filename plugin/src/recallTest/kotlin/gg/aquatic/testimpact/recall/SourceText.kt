@@ -87,9 +87,16 @@ internal class SourceText private constructor(
                 path.endsWith(".gradle") && (rooted.startsWith("/gradle/") || "/build-logic/" in rooted) ->
                     if (SCRIPT_MARKER in content) Language.CONVENTION_SCRIPT else null
                 isResource(rooted, content) -> RESOURCE_LANGUAGES[extension]
+                extension == "api" && isAbiDump(rooted) -> Language.TEXT
                 "/src/" in rooted && "/resources/" !in rooted -> DATA_LANGUAGES[extension]
                 else -> null
             }
+        }
+
+        /** An API dump the way the plugin names it: `<module>/api/x.api` or `<module>/api/<target>/x.api`, outside any `src` folder. */
+        private fun isAbiDump(rooted: String): Boolean {
+            val folders = rooted.split('/').dropLast(1).filter { it.isNotEmpty() }
+            return "src" !in folders && ("api" == folders.lastOrNull() || "api" == folders.getOrNull(folders.size - 2))
         }
 
         private fun inCodeRoot(rooted: String): Boolean = "/src/main/" in rooted || "/src/testFixtures/" in rooted
