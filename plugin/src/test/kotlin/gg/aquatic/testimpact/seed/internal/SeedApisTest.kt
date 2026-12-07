@@ -64,6 +64,18 @@ class SeedApisTest {
     }
 
     @Test
+    fun `permitted subclasses, descriptor parsing and deserializers are dynamic and unbounded`() {
+        val both = SeedApis.DYNAMIC or SeedApis.UNBOUNDED
+        assertEquals(both, SeedApis.classify("java.lang.Class", "getPermittedSubclasses"))
+        assertEquals(both, SeedApis.classify("java.lang.invoke.MethodType", "fromMethodDescriptorString"))
+        assertEquals(0, SeedApis.classify("java.lang.invoke.MethodType", "methodType"))
+        for (name in listOf("<init>", "readObject", "resolveClass")) {
+            assertEquals(both, SeedApis.classify("java.io.ObjectInputStream", name), name)
+        }
+        assertEquals(both, SeedApis.classify("java.beans.XMLDecoder", "readObject"))
+    }
+
+    @Test
     fun `reflection packages are dynamic except java lang reflect Array`() {
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.reflect.Method", "invoke"))
         assertEquals(SeedApis.DYNAMIC, SeedApis.classify("java.lang.reflect.Proxy", "newProxyInstance"))

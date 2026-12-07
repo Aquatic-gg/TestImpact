@@ -18,16 +18,24 @@ internal object SeedApis {
 
     private const val SERVICE_LOADER = "java.util.ServiceLoader"
     private const val LOOKUP = "java.lang.invoke.MethodHandles\$Lookup"
+    private const val METHOD_TYPE = "java.lang.invoke.MethodType"
     private const val DEFINE_CLASS = "defineClass"
     private const val RETURNS_CLASS = ")Ljava/lang/Class;"
     private val byNameMethods = setOf("forName", "loadClass", "findClass")
+    private val namedClassMembers = setOf("getMethod", "getDeclaredMethod", "getField", "getDeclaredField")
+
+    /** Method names that load a class from a name or bytes: a string constant that holds one of them is reflection onto the loader. */
+    val classLoadingNames = setOf(
+        "forName", "loadClass", "findClass", "findSystemClass", "defineClass", "defineHiddenClass", "load", "loadInstalled",
+    )
 
     private val classReflection = setOf(
         "forName", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
         "getField", "getFields", "getDeclaredField", "getDeclaredFields",
         "getConstructor", "getConstructors", "getDeclaredConstructor", "getDeclaredConstructors",
-        "newInstance",
+        "newInstance", "getPermittedSubclasses",
     )
+    private val deserializers = setOf("java.io.ObjectInputStream", "java.beans.XMLDecoder")
     private val dynamicPrefixes = listOf("java.lang.reflect.", "kotlin.reflect.full.", "kotlin.reflect.jvm.")
     private const val REFLECT_ARRAY = "java.lang.reflect.Array"
     private val classLoadingOwners = setOf(
@@ -51,7 +59,7 @@ internal object SeedApis {
         if (isDynamic(owner, name)) {
             flags = flags or DYNAMIC
             flags = flags or confinement(owner, name)
-            if (owner == SERVICE_LOADER || owner == LOOKUP && !isMemberLookup(name)) flags = flags or UNBOUNDED
+            if (owner == SERVICE_LOADER || owner == LOOKUP && !isMemberLookup(name) || isUnbounded(owner, name)) flags = flags or UNBOUNDED
         }
         if (isLoader(owner, name)) flags = flags or LOADER
         if (name == DEFINE_CLASS && (isClassLoading(owner) || owner == LOOKUP || descriptor.endsWith(RETURNS_CLASS))) {
@@ -71,9 +79,31 @@ internal object SeedApis {
         else -> 0
     }
 
-    /** `findClass` is a lookup by name and counted by its call site; the others resolve members of a class already in hand. */
-    private fun isMemberLookup(name: String): Boolean =
-        name == "findClass" || name.startsWith("find") || name.startsWith("unreflect")
+    /**
+     * `findClass` is counted by its call site as a lookup by name; the other `find*` and `unreflect*` calls resolve
+     * members of a class already in hand, and their name argument is proven apart (see [namedMember]).
+     */
+    private fun isMemberLookup(name: String): Boolean = name.startsWith("find") || name.startsWith("unreflect")
+
+    /** Calls that turn a name, a descriptor, a stream or a class's metadata into classes with no by-name call site to prove. */
+    private fun isUnbounded(owner: String, name: String): Boolean = when (owner) {
+        "java.lang.Class" -> name == "getPermittedSubclasses"
+        METHOD_TYPE -> name == "fromMethodDescriptorString"
+        else -> owner in deserializers
+    }
+
+    /**
+     * True for a member lookup that takes the member's name as a `String` (`Class.getMethod`, `Lookup.findVirtual`):
+     * the name is a string the class holds only when it is a proven constant, else it may name a class loading method.
+     */
+    fun namedMember(owner: String, name: String, descriptor: String): Boolean {
+        if ("Ljava/lang/String;" !in descriptor) return false
+        return when (owner) {
+            "java.lang.Class" -> name in namedClassMembers
+            LOOKUP -> isMemberLookup(name) && name != "findClass"
+            else -> false
+        }
+    }
 
     /**
      * Javac names the static receiver type as owner, so `URLClassLoader.loadClass` is not `ClassLoader.loadClass`.
@@ -91,7 +121,8 @@ internal object SeedApis {
 
     private fun isDynamic(owner: String, name: String): Boolean = when {
         isClassLoading(owner) -> name in classReflection || name in classLoadMethods
-        owner == SERVICE_LOADER || owner == LOOKUP -> true
+        owner == SERVICE_LOADER || owner == LOOKUP || owner in deserializers -> true
+        owner == METHOD_TYPE -> name == "fromMethodDescriptorString"
         owner == REFLECT_ARRAY -> false
         owner.startsWith(KOTLIN_REFLECT) && name in kotlinCalls -> true
         else -> dynamicPrefixes.any(owner::startsWith)

@@ -132,7 +132,7 @@ internal object SmokeReach {
         }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
-            dynamicVeto(DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable, loaderClasses(request)), inGraph)
+            dynamicVeto(DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable, loaderClasses(request, roots.names)), inGraph)
                 ?.let { return run(SmokeReason.DYNAMIC_LOADING, it) }
         }
         if (selection.tests.isNotEmpty()) {
@@ -154,15 +154,16 @@ internal object SmokeReach {
     /**
      * The classes of each plugin jar whose nested jar holds the entry point that the loader manifest of the plugin jar
      * names: the loader hands over to that class. A manifest that cannot be parsed strictly (see [LoaderManifest]), or
-     * names a class outside the nested jar, hands nothing over; a resource of the nested jar does not count, it is not
-     * what the loader reads. A jar whose scan fails is not in it.
+     * names a class outside the nested jar, or one that is no smoke root, hands nothing over (a root is what the walk
+     * starts from, so an entry point that is no root is not known to be reached); a resource of the nested jar does not
+     * count, it is not what the loader reads. A jar whose scan fails is not in it.
      */
-    private fun loaderClasses(request: SmokeRequest): Set<String> {
+    private fun loaderClasses(request: SmokeRequest, roots: Collection<String>): Set<String> {
         val loaders = HashSet<String>()
         for ((nested, outer) in request.nested) {
             val inside = (request.scan(listOf(nested)) as? ClassGraphResult.Known)?.graph?.classes ?: continue
             val entrypoint = LoaderManifest.entrypoint(outer) ?: continue
-            if (entrypoint !in inside) continue
+            if (entrypoint !in inside || entrypoint !in roots) continue
             val own = request.scan(listOf(outer)) as? ClassGraphResult.Known ?: continue
             loaders.addAll(own.graph.classes)
         }

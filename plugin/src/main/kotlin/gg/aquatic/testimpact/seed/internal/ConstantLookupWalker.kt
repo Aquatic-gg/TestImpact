@@ -22,6 +22,7 @@ internal object ConstantLookupWalker {
         pool: ConstantPool,
         sites: Map<Int, String>,
         isLinked: (String) -> Boolean,
+        members: Map<Int, String> = emptyMap(),
     ): Boolean {
         cursor.u2()
         cursor.skip(cursor.u2() * 2)
@@ -41,7 +42,7 @@ internal object ConstantLookupWalker {
                 val start = cursor.position
                 cursor.skip(length)
                 if (confined && attribute == "Code") {
-                    confined = Method(ByteCursor(bytes, start, start + length.toInt()), pool, sites, isLinked).confined()
+                    confined = Method(ByteCursor(bytes, start, start + length.toInt()), pool, sites, isLinked, members).confined()
                 }
             }
         }
@@ -53,6 +54,7 @@ internal object ConstantLookupWalker {
         private val pool: ConstantPool,
         private val sites: Map<Int, String>,
         private val isLinked: (String) -> Boolean,
+        private val members: Map<Int, String>,
     ) {
         private var count = 0
         private lateinit var ops: IntArray
@@ -78,7 +80,9 @@ internal object ConstantLookupWalker {
                 body.u2()
             }
             for (i in 0 until count) {
-                if (ops[i] in INVOKES && args[i] in sites && !siteConfined(i, sites.getValue(args[i]))) return false
+                if (ops[i] !in INVOKES) continue
+                if (args[i] in sites && !siteConfined(i, sites.getValue(args[i]))) return false
+                if (args[i] in members && !memberConfined(i, members.getValue(args[i]))) return false
             }
             return true
         }
@@ -147,6 +151,41 @@ internal object ConstantLookupWalker {
             return true
         }
 
+        /**
+         * True when the `String` argument of a member lookup is an `ldc` constant that is no class loading method: the
+         * stack is walked back over the arguments after it, through a fixed set of instructions whose effect is known,
+         * and no instruction from the `ldc` to the call is a jump target.
+         */
+        private fun memberConfined(call: Int, descriptor: String): Boolean {
+            val params = ParameterTypes.of(descriptor)
+            val nameAt = params.indexOf(STRING_TYPE)
+            if (nameAt < 0) return false
+            var need = params.size - nameAt
+            for (i in call - 1 downTo 0) {
+                val effect = stackEffect(i) ?: return false
+                need += effect.first - effect.second
+                if (need > 0) continue
+                val name = need == 0 && effect == PUSH_ONE && (ops[i] == LDC || ops[i] == LDC_W) && pool.tag(args[i]) == STRING &&
+                    pool.stringValue(args[i]) !in SeedApis.classLoadingNames
+                return name && (i + 1..call).none { targets[starts[it]] }
+            }
+            return false
+        }
+
+        /** Values popped and pushed by instruction [i], or null for an instruction outside the set the walk understands. */
+        private fun stackEffect(i: Int): Pair<Int, Int>? = when (val op = ops[i]) {
+            in 0x01..0x08, 0x10, 0x11, LDC, LDC_W, ALOAD, in ALOAD_0..ALOAD_3, GETSTATIC, NEW -> PUSH_ONE
+            ANEWARRAY, CHECKCAST, GETFIELD -> 1 to 1
+            DUP -> 1 to 2
+            AASTORE -> 3 to 0
+            in INVOKES -> {
+                val descriptor = pool.nameAndTypeDescriptor(pool.memberNameAndTypeIndex(args[i]))
+                val receiver = if (op == INVOKESTATIC) 0 else 1
+                (ParameterTypes.of(descriptor).size + receiver) to (if (descriptor.endsWith(")V")) 0 else 1)
+            }
+            else -> null
+        }
+
         /** Index of the first instruction of the class loader argument that ends right before [call], or -1. */
         private fun loaderStart(call: Int): Int {
             if (call < 1) return -1
@@ -193,6 +232,14 @@ internal object ConstantLookupWalker {
     private const val TABLESWITCH = 0xaa
     private const val LOOKUPSWITCH = 0xab
     private const val GETSTATIC = 0xb2
+    private const val GETFIELD = 0xb4
+    private const val NEW = 0xbb
+    private const val ANEWARRAY = 0xbd
+    private const val CHECKCAST = 0xc0
+    private const val DUP = 0x59
+    private const val AASTORE = 0x53
+    private val PUSH_ONE = 0 to 1
+    private const val STRING_TYPE = "Ljava/lang/String;"
     private const val INVOKEVIRTUAL = 0xb6
     private const val INVOKESPECIAL = 0xb7
     private const val INVOKESTATIC = 0xb8

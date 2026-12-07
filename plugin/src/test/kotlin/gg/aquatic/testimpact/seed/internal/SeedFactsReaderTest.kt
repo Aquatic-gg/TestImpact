@@ -8,6 +8,11 @@ import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
 import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
 import gg.aquatic.testimpact.seed.lookupfixture.ComputedForName
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedLookupName
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantMemberLookups
+import gg.aquatic.testimpact.seed.lookupfixture.LookupForName
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConcatForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantAndMemberReflection
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantForName
@@ -512,7 +517,7 @@ class SeedFactsReaderTest {
     fun `member reflection and proven constant lookups load nothing unbounded`() {
         for (type in listOf(
             MemberReflection::class.java, ConstantAndMemberReflection::class.java, ConstantForName::class.java,
-            ConstantLoaderForName::class.java, ConstantLoadClass::class.java, ConstantLookupFindClass::class.java,
+            ConstantMemberLookups::class.java, ConstantLoaderForName::class.java, ConstantLoadClass::class.java, ConstantLookupFindClass::class.java,
         )) {
             assertFalse(compiled(type).unboundedLoad, type.simpleName)
         }
@@ -526,7 +531,8 @@ class SeedFactsReaderTest {
             LoopedForName::class.java, MethodRefForName::class.java, ConstantForNameDotless::class.java,
             ServiceLoaderConstant::class.java, ServiceLoaderWithLoader::class.java, ServiceLoaderComputed::class.java,
             ServiceLoaderPassedIn::class.java, DefiningClassLoader::class.java, PlainDefiningLoader::class.java,
-            DefiningLookup::class.java,
+            DefiningLookup::class.java, ComputedMemberName::class.java, ComputedLookupName::class.java,
+            ReflectiveForName::class.java, LookupForName::class.java,
         )) {
             assertTrue(compiled(type).unboundedLoad, type.simpleName)
         }
