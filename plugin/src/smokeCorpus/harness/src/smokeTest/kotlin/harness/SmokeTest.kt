@@ -2,6 +2,7 @@ package harness
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.function.Consumer
 import java.util.jar.JarFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +21,19 @@ class SmokeTest {
 
         RecordingLoader(jar, loaded).use { loader ->
             val main = loader.loadClass(descriptor.getValue("main")).getDeclaredConstructor().newInstance()
-            assertEquals(if (variant == "dyn") "dyn:hidden" else PLAIN_OUTPUT, main.javaClass.getMethod("enable").invoke(main))
+            val output = if (variant == "nested") {
+                main.javaClass.getMethod("enable", Consumer::class.java).invoke(main, Consumer<String> { loaded.add(it) })
+            } else {
+                main.javaClass.getMethod("enable").invoke(main)
+            }
+            assertEquals(
+                when (variant) {
+                    "dyn" -> "dyn:hidden"
+                    "nested" -> NESTED_OUTPUT
+                    else -> PLAIN_OUTPUT
+                },
+                output,
+            )
             for (name in descriptor["modules"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
                 val module = loader.loadClass(name).getDeclaredConstructor().newInstance()
                 assertEquals(Expectations.module(), module.javaClass.getMethod("run").invoke(module))
@@ -40,7 +53,8 @@ class SmokeTest {
     }
 
     private companion object {
-        const val PLAIN_OUTPUT = "server:[39|hello anon|inner:server|nested|annotated:smoke|n=3]"
+        const val NESTED_OUTPUT = "nested:entry:used|lambda"
+        const val PLAIN_OUTPUT ="server:[39|hello anon|inner:server|nested|annotated:smoke|n=3]"
         val LINE = Regex("^([A-Za-z-]+):\\s*(.*)$")
     }
 }

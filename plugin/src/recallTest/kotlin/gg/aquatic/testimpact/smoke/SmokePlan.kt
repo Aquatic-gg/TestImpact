@@ -27,6 +27,9 @@ internal object SmokePlan {
     private const val BASE = "lib/src/main/java/lib/BasePlugin.java"
     private const val MAIN = "server/src/main/kotlin/server/Main.kt"
     private const val DEAD = "server/src/main/kotlin/server/Dead.kt"
+    private const val NESTED_ENTRY = "nestedplugin/src/impl/java/impl/Entry.java"
+    private const val NESTED_DEAD = "nestedplugin/src/impl/java/impl/Dead.java"
+    private const val NESTED_MANIFEST = "nestedplugin/src/main/resources/META-INF/waves/loader-manifest.txt"
 
     private val SWAPS = listOf(
         Swap(BASE, "return \"base\";", "return \"base2\";", setOf(SmokeCategory.INHERITANCE)),
@@ -60,7 +63,17 @@ internal object SmokePlan {
         Swap(DEAD, "\"dead\"", "\"dead2\"", emptySet()),
         Swap("docs/guide.md", "no build reads this file", "no build reads this file at all", emptySet()),
         Swap("dyn/src/main/java/dyn/Hidden.java", "\"hidden\"", "\"hidden2\"", emptySet(), variant = "dyn"),
+        Swap(NESTED_ENTRY, "\"entry:\"", "\"entry2:\"", emptySet(), variant = "nested"),
+        Swap(NESTED_ENTRY, "\"lambda\"", "\"lambda2\"", setOf(SmokeCategory.LAMBDA), variant = "nested"),
+        Swap("nestedplugin/src/impl/java/impl/Used.java", "\"used\"", "\"used2\"", emptySet(), variant = "nested"),
+        Swap(NESTED_DEAD, "\"dead\"", "\"dead2\"", emptySet(), variant = "nested"),
+        Swap("nestedplugin/src/main/java/nested/Loader.java", "\"nested:\"", "\"nested2:\"", emptySet(), variant = "nested"),
+        Swap(NESTED_MANIFEST, "entrypoint impl.Entry", "entrypoint impl.Dead", setOf(SmokeCategory.RESOURCE), variant = "nested"),
+        Swap("nestedplugin/src/main/resources/plugin.yml", "name: SmokeNested", "name: SmokeNested2", setOf(SmokeCategory.RESOURCE), variant = "nested"),
     )
+
+    /** The hand written swaps inside the nested implementation jar or its loader; the recall test asserts that all are planned. */
+    val NESTED_SWAPS: Int = SWAPS.count { it.variant == "nested" }
 
     fun categoriesOf(path: String): Set<SmokeCategory> = buildSet {
         if (path.startsWith("lib/") || path.startsWith("constlib/") || path.startsWith("testonly/")) add(SmokeCategory.MULTI_MODULE)
@@ -68,7 +81,8 @@ internal object SmokePlan {
         if ("/src/main/resources/" in "/$path") add(SmokeCategory.RESOURCE)
         if (path.endsWith(".gradle.kts")) add(SmokeCategory.BUILD_SCRIPT)
         if ("/src/test/" in "/$path") add(SmokeCategory.TEST_ONLY)
-        if (path == DEAD) add(SmokeCategory.DEAD_CLASS)
+        if (path == DEAD || path == NESTED_DEAD) add(SmokeCategory.DEAD_CLASS)
+        if (path.startsWith("nestedplugin/")) add(SmokeCategory.NESTED_JAR)
         if (path.startsWith("docs/")) add(SmokeCategory.DOCS)
         if (path.startsWith("dyn/")) add(SmokeCategory.DYNAMIC)
         // The helper library is harness code: the smoke JVM calls it, no server does.
@@ -96,7 +110,11 @@ internal object SmokePlan {
                 id = mutant.id,
                 path = mutant.path,
                 categories = categoriesOf(mutant.path),
-                variant = if (mutant.path.startsWith("dyn/")) "dyn" else "plain",
+                variant = when {
+                    mutant.path.startsWith("dyn/") -> "dyn"
+                    mutant.path.startsWith("nestedplugin/") -> "nested"
+                    else -> "plain"
+                },
                 edit = { content -> SourceMutator.apply(content, mutant) },
             )
         }

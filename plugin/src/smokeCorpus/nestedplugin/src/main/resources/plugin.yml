@@ -1,0 +1,3 @@
+name: SmokeNested
+version: 1.0
+main: nested.Loader

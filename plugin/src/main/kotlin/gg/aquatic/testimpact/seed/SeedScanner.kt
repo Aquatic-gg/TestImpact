@@ -10,6 +10,7 @@ import gg.aquatic.testimpact.seed.internal.ResourceTokens
 import gg.aquatic.testimpact.seed.internal.SeedEntry
 import gg.aquatic.testimpact.seed.internal.SeedFactsReader
 import gg.aquatic.testimpact.seed.internal.SeedRoots
+import gg.aquatic.testimpact.smoke.NestedJars
 import java.io.IOException
 import java.nio.file.Path
 
@@ -29,7 +30,8 @@ import java.nio.file.Path
  * over what is left of that budget or not readable as text (a NUL outside of UTF-16 text) is kept as
  * [ResourceFacts.opaque], which leaves the result Known; a descriptor keeps its tokens for the class edges then.
  * UTF-16 text is decoded before it is read. With `entriesOnly` no file is read: the result holds the path of every
- * non-class entry of the class roots and nothing else.
+ * non-class entry of the class roots and nothing else. With `nestedJars` the entry of a class root that
+ * [NestedJars.IMPLEMENTATION_ENTRY] names is a binary path, never read: the smoke reach scans that jar on its own.
  */
 internal object SeedScanner {
     const val DEFAULT_MAX_RESOURCE_BYTES: Int = 8 * 1024 * 1024
@@ -47,6 +49,7 @@ internal object SeedScanner {
         maxTextBytes: Long = DEFAULT_MAX_TEXT_BYTES,
         maxTextStrings: Int = DEFAULT_MAX_TEXT_STRINGS,
         maxTextReferences: Int = DEFAULT_MAX_TEXT_REFERENCES,
+        nestedJars: Boolean = false,
     ): SeedResult {
         val classes = ArrayList<SeedFacts>()
         val resources = ArrayList<ResourceFacts>()
@@ -60,7 +63,7 @@ internal object SeedScanner {
                 when {
                     entriesOnly -> if (!entry.isClass) resources.add(ResourceFacts(entry.name, emptyList(), false, true))
                     entry.isClass -> readClass(entry, maxClassBytes, budget, classes, unreadable, problems)
-                    else -> readResource(entry, maxResourceBytes, budget, texts, resources, problems, true)
+                    else -> readResource(entry, maxResourceBytes, budget, texts, resources, problems, true, nestedJars)
                 }
             }
             budget.problem(root)?.let(problems::add)
@@ -149,7 +152,12 @@ internal object SeedScanner {
         resources: MutableList<ResourceFacts>,
         problems: MutableList<ClassProblem>,
         onClassRoot: Boolean,
+        nestedJars: Boolean = false,
     ) {
+        if (nestedJars && onClassRoot && entry.name == NestedJars.IMPLEMENTATION_ENTRY) {
+            resources.add(ResourceFacts(entry.name, emptyList(), false, true))
+            return
+        }
         if (!ResourceTokens.isDescriptor(entry.name)) {
             readText(entry, cap, texts, resources, problems, onClassRoot)
             return

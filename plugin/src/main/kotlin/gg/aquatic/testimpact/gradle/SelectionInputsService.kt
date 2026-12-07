@@ -83,13 +83,19 @@ internal abstract class SelectionInputsService : BuildService<SelectionInputsSer
         ChangeDetector.derive(gitReads.get(top to input.baseRef), input)
     }
 
-    private val rootScans = OncePerKey<Pair<String, Boolean>, SeedResult> { (root, isClassRoot) ->
+    private val rootScans = OncePerKey<Triple<String, Boolean, Boolean>, SeedResult> { (root, isClassRoot, nestedJars) ->
         val path = Path.of(root)
-        if (isClassRoot) SeedScanner.scan(listOf(path), emptyList()) else SeedScanner.scan(emptyList(), listOf(path))
+        if (isClassRoot) {
+            SeedScanner.scan(listOf(path), emptyList(), nestedJars = nestedJars)
+        } else {
+            SeedScanner.scan(emptyList(), listOf(path))
+        }
     }
 
-    private val scans = OncePerKey<Pair<List<String>, List<String>>, SeedResult> { key ->
-        SeedScanner.merge(key.first.map { rootScans.get(it to true) } + key.second.map { rootScans.get(it to false) })
+    private val scans = OncePerKey<Triple<List<String>, List<String>, Boolean>, SeedResult> { (classes, resources, nestedJars) ->
+        SeedScanner.merge(
+            classes.map { rootScans.get(Triple(it, true, nestedJars)) } + resources.map { rootScans.get(Triple(it, false, false)) },
+        )
     }
 
     private val rootEntries = OncePerKey<String, SeedResult> { root ->
@@ -323,8 +329,9 @@ internal abstract class SelectionInputsService : BuildService<SelectionInputsSer
         ),
     )
 
-    fun seeds(classRoots: List<Path>, resourceRoots: List<Path>): SeedResult =
-        scans.get(keys(classRoots) to keys(resourceRoots))
+    /** [nestedJars] reads the Waves implementation entry of a class root as a path only; the smoke reach scans it itself. */
+    fun seeds(classRoots: List<Path>, resourceRoots: List<Path>, nestedJars: Boolean = false): SeedResult =
+        scans.get(Triple(keys(classRoots), keys(resourceRoots), nestedJars))
 
     /** The resource paths of the class roots without reading a file; the cheap way to ask whether a path is an entry. */
     fun entries(classRoots: List<Path>): SeedResult = entryScans.get(keys(classRoots))

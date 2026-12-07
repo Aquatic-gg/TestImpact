@@ -319,7 +319,7 @@ class SmokeReachTest {
             scan = { error("must not scan") },
             seedScan = { error("must not scan") },
             entryScan = { error("must not scan") },
-            descriptors = { error("must not read") },
+            descriptors = { _, _ -> error("must not read") },
         )
         assertEquals(SmokeReason.NOT_CONFIGURED, SmokeReach.decide(request).reason)
     }
@@ -387,6 +387,18 @@ class SmokeReachTest {
         val decision = SmokeReach.decide(request)
         assertEquals(SmokeReason.GRAPH_UNKNOWN, decision.reason)
         assertTrue("a.jar" in decision.detail)
+    }
+
+    @Test
+    fun `a nested jar that could not be expanded is a run before the graph is read`() {
+        val request = SmokeRequest(
+            universe(), emptyList(), SmokeFixtures.known(main(appMain)), RedState.NONE,
+            scan = { error("the graph must not be read") },
+            nestedProblems = listOf("plugin.jar!/META-INF/waves/implementation.jar is not a readable jar"),
+        )
+        val decision = SmokeReach.decide(request)
+        assertEquals(SmokeReason.GRAPH_UNKNOWN, decision.reason)
+        assertContains(decision.detail, "implementation.jar")
     }
 
     @Test

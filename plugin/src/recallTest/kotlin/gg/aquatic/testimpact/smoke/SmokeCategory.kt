@@ -18,4 +18,5 @@ internal enum class SmokeCategory(val id: String, val required: Boolean = true) 
     DEAD_CLASS("dead-class", required = false),
     DOCS("docs", required = false),
     DYNAMIC("dynamic-loading", required = false),
+    NESTED_JAR("nested-jar"),
 }

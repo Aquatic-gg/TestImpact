@@ -22,6 +22,8 @@ class SmokeRecallTest {
             val planned = SmokePlan.build(corpus.root, SEED)
             println("smoke recall corpus: ${planned.size} mutants planned")
             assertTrue(planned.size >= MIN_PLANNED, "the smoke corpus plans only ${planned.size} mutants")
+            val nested = planned.count { it.variant == "nested" }
+            assertTrue(nested >= SmokePlan.NESTED_SWAPS, "the plan holds $nested nested mutants, fewer than the ${SmokePlan.NESTED_SWAPS} hand written ones")
             val run = SmokeRecallHarness(corpus, planned).run()
             val text = run.text()
             CorpusFixture.writeReport("smoke-recall", text, JsonOutput.toJson(report(run)))
@@ -38,7 +40,7 @@ class SmokeRecallTest {
                 assertTrue(run.categoryCount(category) >= 1, "no mutant of ${category.id} was measured:\n$text")
             }
             assertTrue(run.count(SmokeOracle.ALL_ROOTS, SmokeVerdict.Outcome.CORRECT_SKIP) >= 1, "no correct skip with every class a root:\n$text")
-            for (category in listOf(SmokeCategory.TEST_ONLY, SmokeCategory.DEAD_CLASS, SmokeCategory.DOCS)) {
+            for (category in listOf(SmokeCategory.TEST_ONLY, SmokeCategory.DEAD_CLASS, SmokeCategory.DOCS, SmokeCategory.NESTED_JAR)) {
                 assertTrue(run.correctSkips(SmokeOracle.PLUGIN_DEFAULT_ROOTS, category) >= 1, "no correct skip of ${category.id} with the configured roots:\n$text")
             }
             assertDocumentedFigures(run.figures(), text)

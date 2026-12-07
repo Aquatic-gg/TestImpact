@@ -34,12 +34,14 @@ internal object SmokeRoots {
      * a jar, so only such a jar is loaded at known classes. A class directory is loaded through a class path, at any
      * class, whatever descriptor it holds, and so is a jar without an entry point: a project library reaches the
      * classpath as a jar, and a jar of a dependency holds no changed class, so counting it costs nothing. An element
-     * with a problem is left out, the problem alone forces a run.
+     * with a problem is left out, the problem alone forces a run. A jar of [nestedIn] is part of the jar that holds it:
+     * it is harness exactly when that jar is, and left out when that jar is broken.
      */
-    fun read(universe: List<Path>): DescriptorRoots {
+    fun read(universe: List<Path>, nestedIn: Map<Path, Path> = emptyMap()): DescriptorRoots {
         val entries = TreeSet<String>()
         val problems = ArrayList<String>()
         val harness = ArrayList<Path>()
+        val harnessOuter = HashMap<Path, Boolean>()
         var found = 0
         for (element in universe) {
             var broken = false
@@ -71,7 +73,10 @@ internal object SmokeRoots {
                 if (named.isNotEmpty()) plugin = true
                 entries.addAll(named)
             }
-            if (!broken && (!plugin || Files.isDirectory(element))) harness.add(element)
+            val outer = nestedIn[element]
+            val isHarness = if (outer != null) harnessOuter[outer] == true else !broken && (!plugin || Files.isDirectory(element))
+            harnessOuter[element] = isHarness
+            if (isHarness) harness.add(element)
         }
         return DescriptorRoots(entries, problems, harness)
     }
