@@ -7,7 +7,47 @@ import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.seed.concatfixture.JavaConcat
 import gg.aquatic.testimpact.seed.concatfixture.KotlinConcat
+import gg.aquatic.testimpact.seed.lookupfixture.ArrayArgumentMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.BeanStatement
+import gg.aquatic.testimpact.seed.lookupfixture.BundleClass
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantDescResolution
+import gg.aquatic.testimpact.seed.lookupfixture.InstrumentedRedefinition
+import gg.aquatic.testimpact.seed.lookupfixture.IntrospectedMethods
+import gg.aquatic.testimpact.seed.lookupfixture.MBeanInstantiation
+import gg.aquatic.testimpact.seed.lookupfixture.NativeLibrary
+import gg.aquatic.testimpact.seed.lookupfixture.ObjectInputRead
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveBind
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveHiddenClassData
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveLoadLibrary
+import gg.aquatic.testimpact.seed.lookupfixture.ScriptEval
+import gg.aquatic.testimpact.seed.lookupfixture.SubclassObjectInputRead
+import gg.aquatic.testimpact.seed.lookupfixture.XmlDefaultFactory
+import gg.aquatic.testimpact.seed.lookupfixture.XmlFactoryByName
+import gg.aquatic.testimpact.seed.lookupfixture.BranchedMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedDriverForName
 import gg.aquatic.testimpact.seed.lookupfixture.ComputedForName
+import gg.aquatic.testimpact.seed.lookupfixture.BranchedLoaderForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConfiguredFieldLookup
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantDriverForName
+import gg.aquatic.testimpact.seed.lookupfixture.FlagDriverForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConcatMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedClassMethods
+import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedConstantMethods
+import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedDeserializerMethods
+import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedPassedInMethods
+import gg.aquatic.testimpact.seed.lookupfixture.FormatMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveDescriptor
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveEnumeration
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveMemberLookup
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectivePermittedSubclasses
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveReadObject
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveReadUnshared
+import gg.aquatic.testimpact.seed.lookupfixture.ReversedMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedLookupName
+import gg.aquatic.testimpact.seed.lookupfixture.ComputedMemberName
+import gg.aquatic.testimpact.seed.lookupfixture.ConstantMemberLookups
+import gg.aquatic.testimpact.seed.lookupfixture.LookupForName
+import gg.aquatic.testimpact.seed.lookupfixture.ReflectiveForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConcatForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantAndMemberReflection
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantForName
@@ -34,6 +74,7 @@ import gg.aquatic.testimpact.seed.fixture.random.SeededRandom
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -509,6 +550,170 @@ class SeedFactsReaderTest {
     }
 
     @Test
+    fun `member reflection and proven constant lookups load nothing unbounded`() {
+        for (type in listOf(
+            MemberReflection::class.java, ConstantAndMemberReflection::class.java, ConstantForName::class.java,
+            ConstantMemberLookups::class.java, ConstantLoaderForName::class.java, ConstantLoadClass::class.java, ConstantLookupFindClass::class.java,
+            EnumeratedConstantMethods::class.java,
+        )) {
+            assertFalse(compiled(type).unboundedLoad, type.simpleName)
+        }
+        assertFalse(compiled(SeededRandom::class.java).unboundedLoad)
+    }
+
+    @Test
+    fun `a lookup by an unproven name, a service loader and a defined class load unbounded`() {
+        for (type in listOf(
+            ComputedForName::class.java, ConcatForName::class.java, TernaryForName::class.java, StoredForName::class.java,
+            LoopedForName::class.java, MethodRefForName::class.java, ConstantForNameDotless::class.java,
+            ServiceLoaderConstant::class.java, ServiceLoaderWithLoader::class.java, ServiceLoaderComputed::class.java,
+            ServiceLoaderPassedIn::class.java, DefiningClassLoader::class.java, PlainDefiningLoader::class.java,
+            DefiningLookup::class.java, ComputedMemberName::class.java, ComputedLookupName::class.java,
+            ReflectiveForName::class.java, LookupForName::class.java,
+        )) {
+            assertTrue(compiled(type).unboundedLoad, type.simpleName)
+        }
+    }
+
+    @Test
+    fun `a constant name loaded through a class loader from a call and then instantiated is bounded`() {
+        val facts = compiled(ConstantDriverForName::class.java)
+        assertTrue(facts.dynamic)
+        assertTrue(facts.cacheDynamic, "the constructor reflection still counts for the result cache")
+        assertFalse(facts.unboundedLoad)
+        assertContains(facts.literals, ConstantDriverForName.DATA_SOURCE)
+    }
+
+    @Test
+    fun `a constant name with a flag from a parameter is bounded, a loader chosen by a branch is not`() {
+        assertFalse(compiled(FlagDriverForName::class.java).unboundedLoad, "iload pushes one value and cannot change the name")
+        assertTrue(compiled(BranchedLoaderForName::class.java).unboundedLoad, "the call is a jump target after the name")
+    }
+
+    @Test
+    fun `a private field of a class constant looked up by a name held in a property is unbounded`() {
+        val facts = compiled(ConfiguredFieldLookup::class.java)
+        assertTrue(facts.dynamic)
+        assertTrue(facts.unboundedLoad, "the name is read from a field, so it is no constant")
+    }
+
+    @Test
+    fun `a constant member name that binds a handle or defines a hidden class with data is unbounded`() {
+        for (type in listOf(ReflectiveBind::class.java, ReflectiveHiddenClassData::class.java, ReflectiveLoadLibrary::class.java)) {
+            val facts = compiled(type)
+            assertTrue(facts.dynamic, type.simpleName)
+            assertTrue(facts.unboundedLoad, type.simpleName)
+        }
+    }
+
+    @Test
+    fun `bean introspection, deserializers and loader calls outside reflection are dynamic and unbounded`() {
+        for (type in listOf(
+            IntrospectedMethods::class.java, ObjectInputRead::class.java, SubclassObjectInputRead::class.java,
+            BeanStatement::class.java, BundleClass::class.java, ConstantDescResolution::class.java,
+            XmlFactoryByName::class.java, MBeanInstantiation::class.java, ScriptEval::class.java,
+            NativeLibrary::class.java, InstrumentedRedefinition::class.java,
+        )) {
+            val facts = compiled(type)
+            assertTrue(facts.dynamic, type.simpleName)
+            assertTrue(facts.unboundedLoad, type.simpleName)
+        }
+        assertFalse(compiled(XmlDefaultFactory::class.java).dynamic, "the default factory takes no class name")
+        assertTrue(compiled(EnumeratedDeserializerMethods::class.java).unboundedLoad, "the methods of an ObjectInputStream subtype load classes")
+    }
+
+    @Test
+    fun `a computed name loaded through a class loader from a call is unbounded`() {
+        val facts = compiled(ComputedDriverForName::class.java)
+        assertTrue(facts.dynamic)
+        assertTrue(facts.unboundedLoad)
+    }
+
+    @Test
+    fun `a member name computed from constants is no constant name`() {
+        for (type in listOf(ConcatMemberName::class.java, FormatMemberName::class.java, ReversedMemberName::class.java)) {
+            assertTrue(compiled(type).unboundedLoad, type.simpleName)
+        }
+    }
+
+    @Test
+    fun `a member name behind a jump target or an instruction the walk does not know is not proven`() {
+        assertTrue(compiled(BranchedMemberName::class.java).unboundedLoad, "the call is a jump target after the constant")
+        assertTrue(compiled(ArrayArgumentMemberName::class.java).unboundedLoad, "aaload has no known stack effect")
+    }
+
+    @Test
+    fun `a method enumeration is bounded only on a class constant whose methods load no class`() {
+        assertFalse(compiled(EnumeratedConstantMethods::class.java).unboundedLoad)
+        assertTrue(compiled(EnumeratedClassMethods::class.java).unboundedLoad)
+        assertTrue(compiled(EnumeratedPassedInMethods::class.java).unboundedLoad)
+    }
+
+    @Test
+    fun `a kotlin member list is bounded only on a class constant whose methods load no class`() {
+        assertFalse(SeedFactsReader.read(kotlinFunctionsOf("p/Safe")).unboundedLoad)
+        assertTrue(SeedFactsReader.read(kotlinFunctionsOf("java/lang/Class")).unboundedLoad)
+        assertTrue(SeedFactsReader.read(kotlinFunctionsOf("java/lang/ClassLoader")).unboundedLoad)
+        assertTrue(SeedFactsReader.read(kotlinFunctionsOf(null)).unboundedLoad)
+    }
+
+    /** `X::class.functions` as kotlinc emits it; a null [receiver] lists the functions of a `KClass` parameter instead. */
+    private fun kotlinFunctionsOf(receiver: String?): ByteArray {
+        val b = ClassBytes()
+        val self = b.classRef("p/Main")
+        val type = receiver?.let { b.classRef(it) }
+        val classOf = b.member(
+            ClassBytes.METHOD_REF, b.classRef("kotlin/jvm/internal/Reflection"),
+            b.nameAndType("getOrCreateKotlinClass", "(Ljava/lang/Class;)Lkotlin/reflect/KClass;"),
+        )
+        val functions = b.member(
+            ClassBytes.METHOD_REF, b.classRef("kotlin/reflect/full/KClasses"),
+            b.nameAndType("getFunctions", "(Lkotlin/reflect/KClass;)Ljava/util/Collection;"),
+        )
+        val code = ByteArrayOutputStream()
+        val out = DataOutputStream(code)
+        if (type == null) {
+            out.writeByte(ALOAD_1)
+        } else {
+            out.writeByte(LDC_W)
+            out.writeShort(type)
+            out.writeByte(INVOKESTATIC)
+            out.writeShort(classOf)
+        }
+        out.writeByte(INVOKESTATIC)
+        out.writeShort(functions)
+        out.writeByte(POP)
+        out.writeByte(RETURN)
+        val body = ByteArrayOutputStream()
+        DataOutputStream(body).apply {
+            writeShort(2)
+            writeShort(2)
+            writeInt(code.size())
+            write(code.toByteArray())
+            writeShort(0)
+            writeShort(0)
+        }
+        val method = b.declaration(0x9, "m", "(Lkotlin/reflect/KClass;)V", listOf(b.attribute("Code", body.toByteArray())))
+        return b.classFile(self, methods = listOf(method))
+    }
+
+    @Test
+    fun `a reflective call by the name of a class producing, member lookup or enumeration method is unbounded`() {
+        for (type in listOf(
+            ReflectiveDescriptor::class.java, ReflectiveReadObject::class.java, ReflectiveReadUnshared::class.java,
+            ReflectivePermittedSubclasses::class.java, ReflectiveEnumeration::class.java, ReflectiveMemberLookup::class.java,
+        )) {
+            assertTrue(compiled(type).unboundedLoad, type.simpleName)
+        }
+    }
+
+    @Test
+    fun `a Lookup member lookup is bounded and any other Lookup call is not`() {
+        assertFalse(SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "findVirtual") and SeedApis.UNBOUNDED != 0)
+        assertTrue(SeedApis.classify("java.lang.invoke.MethodHandles\$Lookup", "defineHiddenClass") and SeedApis.UNBOUNDED != 0)
+    }
+
+    @Test
     fun `a constant name without a package is not confined, the seed graph does not link it`() {
         val facts = compiled(ConstantForNameDotless::class.java)
 
@@ -527,6 +732,7 @@ class SeedFactsReaderTest {
 
         assertTrue(facts.dynamic)
         assertTrue(facts.cacheDynamic)
+        assertTrue(facts.unboundedLoad)
     }
 
     @Test
@@ -647,5 +853,13 @@ class SeedFactsReaderTest {
         assertFailsWith<MalformedClassException> { SeedFactsReader.read(oldVersion) }
         assertFailsWith<MalformedClassException> { SeedFactsReader.read(good.copyOf(12)) }
         assertFailsWith<MalformedClassException> { SeedFactsReader.read(ByteArray(0)) }
+    }
+
+    private companion object {
+        const val ALOAD_1 = 0x2b
+        const val LDC_W = 0x13
+        const val INVOKESTATIC = 0xb8
+        const val POP = 0x57
+        const val RETURN = 0xb1
     }
 }

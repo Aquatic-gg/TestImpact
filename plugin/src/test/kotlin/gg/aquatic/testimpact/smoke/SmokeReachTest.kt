@@ -500,8 +500,28 @@ class SmokeReachTest {
         val island = decide(universe, main(name("dyn.Island")))
         assertEquals(SmokeReason.DYNAMIC_LOADING, island.reason)
         assertTrue(name("dyn.Loader") in island.detail)
+        assertContains(island.detail, "(reflects or loads by name, scope all) via ")
         val outside = decide(universe, main("other.Foreign"))
         assertEquals(SmokeReason.OUTSIDE_GRAPH, outside.reason)
+    }
+
+    @Test
+    fun `a load by constant name vetoes only a change inside its packages`() {
+        val universe = universe(main = name("dyn.ConstMain"))
+        val inside = decide(universe, main(name("dyn.Island")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, inside.reason, inside.detail)
+        assertContains(inside.detail, name("dyn.ConstMain"))
+        assertContains(inside.detail, "(reflects or loads by constant name, scope packages ${name("dyn")}) via ")
+        assertContains(inside.detail, "acts on the package ${name("dyn")}")
+        val outside = decide(universe, main(name("lib.Deep")))
+        assertEquals(SmokeReason.UNREACHED, outside.reason, outside.detail)
+        assertTrue(outside.skip)
+    }
+
+    @Test
+    fun `a load by a computed name vetoes a change outside its packages too`() {
+        val decision = decide(universe(main = name("dyn.DynMain")), main(name("lib.Deep")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
     }
 
     @Test

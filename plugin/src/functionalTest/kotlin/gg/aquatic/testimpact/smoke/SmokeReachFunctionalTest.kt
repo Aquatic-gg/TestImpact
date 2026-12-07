@@ -134,6 +134,19 @@ class SmokeReachFunctionalTest {
     }
 
     @Test
+    fun `an entry point that is no smoke root leaves the loader a veto, so a nested change runs`() {
+        SmokeReachFixture.nestedModule(projectDir, entrypoint = "Entry")
+        ImpactFixture.file(projectDir, "src/main/java/Entry.java", "public class Entry {\n}\n")
+        GitFixture.init(projectDir)
+
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        val result = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+
+        assertContains(result.output, "TestImpact smoke: run (dynamic-loading)")
+        assertEquals("dynamic-loading", SmokeReachFixture.json(projectDir)["reason"])
+    }
+
+    @Test
     fun `the configuration cache is reused and answers the same for a nested implementation jar`() {
         SmokeReachFixture.nestedModule(projectDir)
         GitFixture.init(projectDir)

@@ -281,6 +281,7 @@ internal class SeedGraph private constructor(
                 mentions = group.flatMap { it.mentions }.distinct().sorted(),
                 dynamic = group.any { it.dynamic },
                 cacheDynamic = group.any { it.cacheDynamic },
+                unboundedLoad = group.any { it.unboundedLoad },
                 loadsResources = group.any { it.loadsResources },
                 nondeterministic = group.fold(0) { bits, facts -> bits or facts.nondeterministic },
                 nondeterministicCalls = group.flatMap { it.nondeterministicCalls }.sortedWith(compareBy({ it.group }, { it.api }))

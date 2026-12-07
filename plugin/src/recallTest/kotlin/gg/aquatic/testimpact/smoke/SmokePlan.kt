@@ -69,6 +69,9 @@ internal object SmokePlan {
         Swap(NESTED_DEAD, "\"dead\"", "\"dead2\"", emptySet(), variant = "nested"),
         Swap("nestedplugin/src/main/java/nested/Loader.java", "\"nested:\"", "\"nested2:\"", emptySet(), variant = "nested"),
         Swap(NESTED_MANIFEST, "entrypoint impl.Entry", "entrypoint impl.Dead", setOf(SmokeCategory.RESOURCE), variant = "nested"),
+        Swap("nestedplugin/src/impl/java/impl/sub/Near.java", "\"near\"", "\"near2\"", setOf(SmokeCategory.DYNAMIC_SCOPE), variant = "nested"),
+        Swap("nestedplugin/src/impl/java/other/Far.java", "\"far\"", "\"far2\"", setOf(SmokeCategory.DYNAMIC_SCOPE), variant = "nested"),
+        Swap(NESTED_MANIFEST, "waves-loader-manifest 1", "waves-loader-manifest one", setOf(SmokeCategory.DYNAMIC_SCOPE), variant = "nested"),
         Swap("nestedplugin/src/main/resources/plugin.yml", "name: SmokeNested", "name: SmokeNested2", setOf(SmokeCategory.RESOURCE), variant = "nested"),
     )
 

@@ -138,7 +138,8 @@ internal object SmokeRoots {
         return ResolvedRoots(names.toList(), false, problems)
     }
 
-    private fun load(element: Path, name: String): ByteArray? {
+    /** The entry [name] of a directory or jar, at most [MAX_DESCRIPTOR_BYTES] + 1 bytes of it; null when it has none. */
+    fun load(element: Path, name: String): ByteArray? {
         if (Files.isDirectory(element)) {
             val file = element.resolve(name)
             if (!Files.isRegularFile(file)) return null
@@ -153,7 +154,7 @@ internal object SmokeRoots {
 
     private fun readBounded(input: InputStream): ByteArray = input.use { it.readNBytes(MAX_DESCRIPTOR_BYTES + 1) }
 
-    private fun decode(bytes: ByteArray): String? = try {
+    fun decode(bytes: ByteArray): String? = try {
         StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)

@@ -11,6 +11,7 @@ import gg.aquatic.testimpact.graph.ClassGraphResult
 import gg.aquatic.testimpact.graph.ClassProblem
 import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.seed.SeedInputs
+import gg.aquatic.testimpact.seed.internal.PackageNames
 import gg.aquatic.testimpact.seed.SeedResult
 import gg.aquatic.testimpact.select.Seed
 import gg.aquatic.testimpact.select.Seeds
@@ -132,10 +133,12 @@ internal object SmokeReach {
             return run(SmokeReason.HARNESS_CHANGED, "${it.origin} is code of the smoke harness")
         }
         if (roots.problems.isNotEmpty()) return run(SmokeReason.ROOT_MISSING, shown(roots.problems))
+        if (!roots.everything && inGraph.isNotEmpty()) {
+            unrootedEntrypoint(request, roots.names)?.let { return run(SmokeReason.DYNAMIC_LOADING, it) }
+        }
         if (!roots.everything && inGraph.isNotEmpty() && inputs != null) {
-            DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable, loaderClasses(request))?.let {
-                return run(SmokeReason.DYNAMIC_LOADING, it.describe())
-            }
+            dynamicVeto(DynamicVeto.find(graph, inputs, request.rules, roots.names, unreadable, loaderClasses(request, roots.names)), inGraph)
+                ?.let { return run(SmokeReason.DYNAMIC_LOADING, it) }
         }
         if (selection.tests.isNotEmpty()) {
             val first = selection.tests.first()
@@ -154,21 +157,65 @@ internal object SmokeReach {
     }
 
     /**
-     * The classes of each plugin jar whose nested jar holds a class that a descriptor-like resource of the plugin jar
-     * itself names: the loader hands over to that class. A resource of the nested jar does not count, it is not what
-     * the loader reads. A jar whose resources name no such class, or whose scan fails, is not in it.
+     * Why a plugin jar with a nested jar starts a class no walk starts from, as a sentence; null when the loader manifest
+     * of every such jar names a smoke root of its nested jar. The Waves loader loads the manifest entry point of every
+     * plugin by name (its own and each dependant's, from code of the Waves jar), so an entry point that is missing,
+     * cannot be parsed strictly, lies outside the nested jar or is no root (a name without a package, for one, is no
+     * root) starts code that nothing the walk reaches accounts for. This holds whether or not the loader is exempt.
      */
-    private fun loaderClasses(request: SmokeRequest): Set<String> {
+    private fun unrootedEntrypoint(request: SmokeRequest, roots: Collection<String>): String? {
+        val rootSet = roots.toHashSet()
+        for ((nested, outer) in request.nested.entries.sortedBy { it.value.toString() }) {
+            val jar = outer.fileName
+            val entrypoint = LoaderManifest.entrypoint(outer)
+                ?: return "$jar: its loader manifest names no entry point that can be trusted, and the Waves loader loads the entry point of every plugin by name"
+            val inside = (request.scan(listOf(nested)) as? ClassGraphResult.Known)?.graph?.classes
+            if (inside == null || entrypoint !in inside) {
+                return "$jar: the entry point $entrypoint of its loader manifest is no class of its nested jar, and the Waves loader loads it by name"
+            }
+            if (entrypoint !in rootSet) {
+                return "$jar: the entry point $entrypoint of its loader manifest is no smoke root, and the Waves loader loads it by name"
+            }
+        }
+        return null
+    }
+
+    /**
+     * The classes of each plugin jar whose nested jar holds the entry point that the loader manifest of the plugin jar
+     * names: the loader hands over to that class. A manifest that cannot be parsed strictly (see [LoaderManifest]), or
+     * names a class outside the nested jar, or one that is no smoke root, hands nothing over (a root is what the walk
+     * starts from, so an entry point that is no root is not known to be reached); a resource of the nested jar does not
+     * count, it is not what the loader reads. A jar whose scan fails is not in it.
+     */
+    private fun loaderClasses(request: SmokeRequest, roots: Collection<String>): Set<String> {
         val loaders = HashSet<String>()
         for ((nested, outer) in request.nested) {
             val inside = (request.scan(listOf(nested)) as? ClassGraphResult.Known)?.graph?.classes ?: continue
-            val seeds = (request.seedScan(listOf(outer)) as? SeedResult.Known)?.inputs ?: continue
-            val named = seeds.resources.any { resource -> resource.descriptor && resource.tokens.any { it in inside } }
-            if (!named) continue
+            val entrypoint = LoaderManifest.entrypoint(outer) ?: continue
+            if (entrypoint !in inside || entrypoint !in roots) continue
             val own = request.scan(listOf(outer)) as? ClassGraphResult.Known ?: continue
             loaders.addAll(own.graph.classes)
         }
         return loaders
+    }
+
+    /**
+     * What a hit that acts on any class, or on the package of a changed class, makes of the change, as a sentence; null
+     * when no hit can act on a changed class. A changed source whose package cannot be told counts as in every scope.
+     */
+    private fun dynamicVeto(hits: List<DynamicHit>, changed: List<Seed>): String? {
+        val packages = changed.map { seed ->
+            seed.classes.map(PackageNames::of).ifEmpty { seed.sourceKeys.map { it.substringBeforeLast('/', "").replace('/', '.') } }
+        }
+        for (hit in hits) {
+            val scope = hit.scope
+            if (scope !is DynamicScope.Packages) return hit.describe()
+            for (seedPackages in packages) {
+                if (seedPackages.isEmpty()) return hit.describe()
+                seedPackages.firstOrNull(scope::covers)?.let { return hit.describeFor(it) }
+            }
+        }
+        return null
     }
 
     private fun unknownChanges(detection: ChangeDetection.Unknown): SmokeDecision {

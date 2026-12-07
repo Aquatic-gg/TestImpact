@@ -4,7 +4,7 @@ import java.util.function.Supplier;
 
 public final class Entry {
     public String enable() {
-        Supplier<String> supplier = () -> "lambda";
+        Supplier<String> supplier = () -> Reflect.declares("enable") ? "lambda" : "missing";
         return "entry:" + Used.value() + "|" + supplier.get();
     }
 }

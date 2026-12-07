@@ -22,7 +22,7 @@ internal object SmokeReachFixture {
      * One module whose smoke classpath is a plugin jar: a loader class and its descriptor in the outer jar, the production
      * classes (`Calc` the entrypoint, `Other` unreached) in the jar nested at the Waves entry.
      */
-    fun nestedModule(root: Path) {
+    fun nestedModule(root: Path, entrypoint: String = "app.Calc") {
         ImpactFixture.singleModule(
             root,
             extra = """
@@ -49,7 +49,7 @@ internal object SmokeReachFixture {
             """.trimIndent(),
         )
         ImpactFixture.file(root, "src/loader/resources/plugin.yml", "name: Nested\nversion: 1.0\nmain: loader.Loader\n")
-        ImpactFixture.file(root, "src/loader/resources/META-INF/waves/loader-manifest.txt", "entrypoint app.Calc\n")
+        ImpactFixture.file(root, "src/loader/resources/META-INF/waves/loader-manifest.txt", "waves-loader-manifest 1\nentrypoint $entrypoint\n")
         ImpactFixture.file(
             root, "src/loader/java/loader/Loader.java",
             "package loader;\n\npublic class Loader {\n    public Object enable(String name) throws Exception {\n" +

@@ -6,8 +6,9 @@ import gg.aquatic.testimpact.graph.internal.classfile.MalformedClassException
 
 /**
  * Proves, per call site, that a class-by-name lookup takes a compile-time constant: the name is pushed by an `ldc`
- * that feeds the call through one of a few fixed shapes, and no instruction from that `ldc` to the call is the target
- * of a jump, a switch or an exception handler, so no other value can reach the call. Any other shape is not confined.
+ * that the stack, walked back over the later arguments by their known stack effect, carries to the call, and no instruction from that `ldc` to the call is the target
+ * of a jump, a switch or an exception handler, so no other value can reach the call. Member lookups by name and method
+ * enumerations are proven the same way, by their name or their receiver. Any other shape is not confined.
  */
 internal object ConstantLookupWalker {
 
@@ -22,6 +23,7 @@ internal object ConstantLookupWalker {
         pool: ConstantPool,
         sites: Map<Int, String>,
         isLinked: (String) -> Boolean,
+        members: Map<Int, String> = emptyMap(),
     ): Boolean {
         cursor.u2()
         cursor.skip(cursor.u2() * 2)
@@ -41,7 +43,7 @@ internal object ConstantLookupWalker {
                 val start = cursor.position
                 cursor.skip(length)
                 if (confined && attribute == "Code") {
-                    confined = Method(ByteCursor(bytes, start, start + length.toInt()), pool, sites, isLinked).confined()
+                    confined = Method(ByteCursor(bytes, start, start + length.toInt()), pool, sites, isLinked, members).confined()
                 }
             }
         }
@@ -53,6 +55,7 @@ internal object ConstantLookupWalker {
         private val pool: ConstantPool,
         private val sites: Map<Int, String>,
         private val isLinked: (String) -> Boolean,
+        private val members: Map<Int, String>,
     ) {
         private var count = 0
         private lateinit var ops: IntArray
@@ -78,7 +81,9 @@ internal object ConstantLookupWalker {
                 body.u2()
             }
             for (i in 0 until count) {
-                if (ops[i] in INVOKES && args[i] in sites && !siteConfined(i, sites.getValue(args[i]))) return false
+                if (ops[i] !in INVOKES) continue
+                if (args[i] in sites && !siteConfined(i, sites.getValue(args[i]))) return false
+                if (args[i] in members && !memberConfined(i, members.getValue(args[i]))) return false
             }
             return true
         }
@@ -133,34 +138,80 @@ internal object ConstantLookupWalker {
             targets[pc] = true
         }
 
+        /**
+         * True when the name of a class lookup (`forName(String)`, `loadClass(String)`, `forName(String, boolean,
+         * ClassLoader)`) is pushed by an `ldc` that the seed graph links. The arguments after the name (the flag and the
+         * class loader) are walked over by their stack effect: they cannot change a value already on the stack, and the
+         * loader only picks where the named class comes from, not which name is loaded. The walk follows a constant or
+         * local flag and a loader built from locals, fields, parameters and calls with no branch; a flag chosen by a
+         * branch, a loader chosen by a branch, an array element or an `invokedynamic` is not followed and stays computed.
+         */
         private fun siteConfined(call: Int, descriptor: String): Boolean {
-            val name = when (descriptor) {
-                STRING_ONLY -> call - 1
-                FOR_NAME -> loaderStart(call)
-                    .let { if (it >= 2 && ops[it - 1] in ICONST_0..ICONST_1) it - 2 else -1 }
-                else -> -1
-            }
-            if (name < 0) return false
-            if (ops[name] != LDC && ops[name] != LDC_W || pool.tag(args[name]) != STRING) return false
+            if (descriptor != STRING_ONLY && descriptor != FOR_NAME) return false
+            val name = producer(call, ParameterTypes.of(descriptor).size)
+            if (name < 0 || ops[name] != LDC && ops[name] != LDC_W || pool.tag(args[name]) != STRING) return false
             if (!isLinked(pool.stringValue(args[name]))) return false
-            for (i in name + 1..call) if (targets[starts[i]]) return false
-            return true
+            return (name + 1..call).none { targets[starts[it]] }
         }
 
-        /** Index of the first instruction of the class loader argument that ends right before [call], or -1. */
-        private fun loaderStart(call: Int): Int {
-            if (call < 1) return -1
-            val last = call - 1
-            if (ops[last] == ALOAD || ops[last] in ALOAD_0..ALOAD_3 || ops[last] == GETSTATIC) return last
-            if (last < 1 || ops[last] != INVOKEVIRTUAL) return -1
-            val before = last - 1
-            return when {
-                isMember(args[last], "java.lang.Thread", "getContextClassLoader") &&
-                    ops[before] == INVOKESTATIC && isMember(args[before], "java.lang.Thread", "currentThread") -> before
-                isMember(args[last], "java.lang.Class", "getClassLoader") &&
-                    (ops[before] == LDC || ops[before] == LDC_W) && pool.tag(args[before]) == CLASS -> before
-                else -> -1
+        /**
+         * True when the `String` argument of a member lookup is an `ldc` constant that is no class loading method: the
+         * stack is walked back over the arguments after it, through a fixed set of instructions whose effect is known,
+         * to the instruction that pushes the name, which must be that `ldc` itself (a value computed from constants, a
+         * concatenation or a format, is no proof), and no instruction from the `ldc` to the call is a jump target. A
+         * lookup without a `String` parameter is a method enumeration (see [enumerationConfined]).
+         */
+        private fun memberConfined(call: Int, descriptor: String): Boolean {
+            val params = ParameterTypes.of(descriptor)
+            val nameAt = params.indexOf(STRING_TYPE)
+            if (nameAt < 0) return enumerationConfined(call)
+            val i = producer(call, params.size - nameAt)
+            if (i < 0) return false
+            val name = (ops[i] == LDC || ops[i] == LDC_W) && pool.tag(args[i]) == STRING &&
+                pool.stringValue(args[i]) !in SeedApis.classLoadingNames
+            return name && (i + 1..call).none { targets[starts[it]] }
+        }
+
+        /**
+         * Index of the instruction that pushes the value [depth] places below the top of the stack right before [call]
+         * (1 is the top), walking back through instructions whose stack effect is known; -1 at any other instruction.
+         * The caller proves that no instruction from the result to [call] is a jump target, so the walk is straight code.
+         */
+        private fun producer(call: Int, depth: Int): Int {
+            var below = depth
+            for (i in call - 1 downTo 0) {
+                val (pops, pushes) = stackEffect(i) ?: return -1
+                if (below <= pushes) return i
+                below += pops - pushes
             }
+            return -1
+        }
+
+        /**
+         * True when a method enumeration runs on an `ldc` class constant (for Kotlin wrapped in `getOrCreateKotlinClass`)
+         * whose methods load no class: a method picked from the list by a computed name then acts on that class only.
+         * Any other receiver, a class loading type or a jump target from the `ldc` to the call is not confined.
+         */
+        private fun enumerationConfined(call: Int): Boolean {
+            val wrapped = call >= 1 && ops[call - 1] == INVOKESTATIC && isMember(args[call - 1], KOTLIN_REFLECTION, KOTLIN_CLASS_OF)
+            val receiver = if (wrapped) call - 2 else call - 1
+            if (receiver < 0 || ops[receiver] != LDC && ops[receiver] != LDC_W || pool.tag(args[receiver]) != CLASS) return false
+            val type = pool.className(args[receiver]) ?: return false
+            return !SeedApis.loadsClasses(type) && (receiver + 1..call).none { targets[starts[it]] }
+        }
+
+        /** Values popped and pushed by instruction [i], or null for an instruction outside the set the walk understands. */
+        private fun stackEffect(i: Int): Pair<Int, Int>? = when (val op = ops[i]) {
+            in 0x01..0x08, 0x10, 0x11, 0x15, in 0x1a..0x1d, LDC, LDC_W, ALOAD, in ALOAD_0..ALOAD_3, GETSTATIC, NEW -> PUSH_ONE
+            ANEWARRAY, CHECKCAST, GETFIELD -> 1 to 1
+            DUP -> 1 to 2
+            AASTORE -> 3 to 0
+            in INVOKES -> {
+                val descriptor = pool.nameAndTypeDescriptor(pool.memberNameAndTypeIndex(args[i]))
+                val receiver = if (op == INVOKESTATIC) 0 else 1
+                (ParameterTypes.of(descriptor).size + receiver) to (if (descriptor.endsWith(")V")) 0 else 1)
+            }
+            else -> null
         }
 
         private fun isMember(index: Int, owner: String, name: String): Boolean =
@@ -179,8 +230,6 @@ internal object ConstantLookupWalker {
     private const val MAX_CODE = 65535L
     private const val CLASS = ConstantPool.CLASS
     private const val STRING = ConstantPool.STRING
-    private const val ICONST_0 = 0x03
-    private const val ICONST_1 = 0x04
     private const val LDC = 0x12
     private const val LDC_W = 0x13
     private const val ALOAD = 0x19
@@ -193,6 +242,14 @@ internal object ConstantLookupWalker {
     private const val TABLESWITCH = 0xaa
     private const val LOOKUPSWITCH = 0xab
     private const val GETSTATIC = 0xb2
+    private const val GETFIELD = 0xb4
+    private const val NEW = 0xbb
+    private const val ANEWARRAY = 0xbd
+    private const val CHECKCAST = 0xc0
+    private const val DUP = 0x59
+    private const val AASTORE = 0x53
+    private val PUSH_ONE = 0 to 1
+    private const val STRING_TYPE = "Ljava/lang/String;"
     private const val INVOKEVIRTUAL = 0xb6
     private const val INVOKESPECIAL = 0xb7
     private const val INVOKESTATIC = 0xb8
@@ -207,4 +264,6 @@ internal object ConstantLookupWalker {
 
     private const val STRING_ONLY = "(Ljava/lang/String;)Ljava/lang/Class;"
     private const val FOR_NAME = "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;"
+    private const val KOTLIN_REFLECTION = "kotlin.jvm.internal.Reflection"
+    private const val KOTLIN_CLASS_OF = "getOrCreateKotlinClass"
 }
