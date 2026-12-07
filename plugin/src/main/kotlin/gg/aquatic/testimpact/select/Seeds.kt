@@ -109,7 +109,13 @@ internal object Seeds {
         if (sides.isEmpty() || sides.any { !it.classesResolved || it.classes.isEmpty() }) return null
         val classes = sides.flatMap { it.classes }.distinct().sorted()
         val keys = sides.mapNotNull { sourceKey(it) }.distinct().sorted()
-        return Seed(file.path, classes, keys, sides.any { !it.classesCompiled })
+        val kept = after?.classes.orEmpty().toSet()
+        val removed = if (before != null && before.classesResolved) {
+            before.classes.filter { it !in kept }.distinct().sorted()
+        } else {
+            emptyList()
+        }
+        return Seed(file.path, classes, keys, sides.any { !it.classesCompiled }, removed = removed)
     }
 
     private fun sourceKey(side: FileSnapshot): String? {

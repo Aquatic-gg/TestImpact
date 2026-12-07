@@ -100,6 +100,29 @@ class SeedsTest {
     }
 
     @Test
+    fun `removed classes are the base classes the after side no longer declares`() {
+        val deleted = ChangedFile(ChangeStatus.DELETED, source("a/Gone.kt", "a.Gone", "a.GoneKt"), null)
+        assertEquals(listOf("a.Gone", "a.GoneKt"), Seeds.from(known(deleted)).seeds.single().removed)
+
+        val shrunk = ChangedFile(ChangeStatus.MODIFIED, source("a/X.kt", "a.A", "a.B"), source("a/X.kt", "a.A"))
+        assertEquals(listOf("a.B"), Seeds.from(known(shrunk)).seeds.single().removed)
+
+        assertEquals(emptyList(), Seeds.from(known(modified(source("a/X.kt", "a.A")))).seeds.single().removed)
+
+        val added = ChangedFile(ChangeStatus.ADDED, null, source("a/New.kt", "a.New"))
+        assertEquals(emptyList(), Seeds.from(known(added)).seeds.single().removed)
+
+        val moved = ChangedFile(ChangeStatus.RENAMED, source("a/Old.kt", "a.A"), source("b/New.kt", "b.A"))
+        assertEquals(listOf("a.A"), Seeds.from(known(moved)).seeds.single().removed)
+    }
+
+    @Test
+    fun `an unresolved base side has no removed classes`() {
+        val file = ChangedFile(ChangeStatus.MODIFIED, source("a/X.kt", resolved = false), source("a/X.kt", "a.X"))
+        assertEquals(emptyList(), Seeds.from(known(file)).seeds.single().removed)
+    }
+
+    @Test
     fun `build logic forces, other is ignored`() {
         val build = modified(FileSnapshot("build.gradle.kts", FileKind.BUILD_LOGIC))
         val other = modified(FileSnapshot("README.md", FileKind.OTHER))

@@ -212,7 +212,7 @@ internal object SmokeReach {
 
     /**
      * A class that a changed source declared before the change and no longer does, when the classpath does not hold it
-     * either, as a sentence; also a source whose earlier classes cannot be told. Null when no class is gone.
+     * either, as a sentence, whatever module declared it; also a source whose earlier classes cannot be told. Null when no class is gone.
      */
     private fun gone(files: List<ChangedFile>, held: Set<String>): String? {
         for (file in files.sortedBy { it.path }) {

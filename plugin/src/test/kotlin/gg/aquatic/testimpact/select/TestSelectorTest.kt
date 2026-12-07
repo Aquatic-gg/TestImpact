@@ -459,6 +459,45 @@ class TestSelectorTest {
         assertEquals(emptyList(), result.tests)
     }
 
+    private fun namingGone() = { _: List<Path> ->
+        SeedResult.Known(SeedInputs(listOf(SeedFacts("t.T", listOf("m.B"), dynamic = false, loadsResources = false, provides = emptyList())), emptyList()))
+    }
+
+    private fun selectUnverified(seed: Seed): Selection {
+        val tests = graph(facts("t.T", references = listOf(jupiterTest)))
+        return TestSelector.select(input(), SeedSet(listOf(seed)), scanner(tests, graph(facts("m.Core"))), SeedRules.NONE, namingGone())
+    }
+
+    @Test
+    fun `an unverified seed that removes a class still selects the tests naming it`() {
+        val seed = Seed("lib/m/A.kt", listOf("m.A", "m.B"), listOf("m/A.kt"), true, removed = listOf("m.B"))
+        val selected = known(selectUnverified(seed)).tests.single()
+        assertEquals("t.T", selected.className)
+        assertEquals("m.B", selected.path.start)
+    }
+
+    @Test
+    fun `an unverified unrelated seed without removed classes selects nothing`() {
+        val seed = Seed("lib/m/A.kt", listOf("m.A", "m.B"), listOf("m/A.kt"), true)
+        assertEquals(emptyList(), known(selectUnverified(seed)).tests)
+    }
+
+    @Test
+    fun `an unverified related seed that removes a class stays change-not-mapped`() {
+        val seed = Seed("lib/m/Core.kt", listOf("m.Core", "m.B"), listOf("m/Core.kt"), true, removed = listOf("m.B"))
+        assertEquals(SelectionUnknownReason.CHANGE_NOT_MAPPED, unknown(selectUnverified(seed)).reason)
+    }
+
+    @Test
+    fun `a pure delete off the classpath and a modification removing the same class select the same tests`() {
+        val deleted = Seed("lib/m/B.kt", listOf("m.B"), listOf("m/B.kt"), false, removed = listOf("m.B"))
+        val modified = Seed("lib/m/A.kt", listOf("m.A", "m.B"), listOf("m/A.kt"), true, removed = listOf("m.B"))
+        assertEquals(
+            known(selectUnverified(deleted)).tests.map { it.className },
+            known(selectUnverified(modified)).tests.map { it.className },
+        )
+    }
+
     @Test
     fun `problem detail is capped at twenty entries`() {
         val problems = (1..25).map { ClassProblem("loc$it", "bad") }
