@@ -26,7 +26,10 @@ import gg.aquatic.testimpact.seed.lookupfixture.XmlFactoryByName
 import gg.aquatic.testimpact.seed.lookupfixture.BranchedMemberName
 import gg.aquatic.testimpact.seed.lookupfixture.ComputedDriverForName
 import gg.aquatic.testimpact.seed.lookupfixture.ComputedForName
+import gg.aquatic.testimpact.seed.lookupfixture.BranchedLoaderForName
+import gg.aquatic.testimpact.seed.lookupfixture.ConfiguredFieldLookup
 import gg.aquatic.testimpact.seed.lookupfixture.ConstantDriverForName
+import gg.aquatic.testimpact.seed.lookupfixture.FlagDriverForName
 import gg.aquatic.testimpact.seed.lookupfixture.ConcatMemberName
 import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedClassMethods
 import gg.aquatic.testimpact.seed.lookupfixture.EnumeratedConstantMethods
@@ -579,6 +582,19 @@ class SeedFactsReaderTest {
         assertTrue(facts.cacheDynamic, "the constructor reflection still counts for the result cache")
         assertFalse(facts.unboundedLoad)
         assertContains(facts.literals, ConstantDriverForName.DATA_SOURCE)
+    }
+
+    @Test
+    fun `a constant name with a flag from a parameter is bounded, a loader chosen by a branch is not`() {
+        assertFalse(compiled(FlagDriverForName::class.java).unboundedLoad, "iload pushes one value and cannot change the name")
+        assertTrue(compiled(BranchedLoaderForName::class.java).unboundedLoad, "the call is a jump target after the name")
+    }
+
+    @Test
+    fun `a private field of a class constant looked up by a name held in a property is unbounded`() {
+        val facts = compiled(ConfiguredFieldLookup::class.java)
+        assertTrue(facts.dynamic)
+        assertTrue(facts.unboundedLoad, "the name is read from a field, so it is no constant")
     }
 
     @Test

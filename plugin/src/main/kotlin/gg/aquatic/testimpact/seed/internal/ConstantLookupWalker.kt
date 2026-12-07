@@ -141,8 +141,10 @@ internal object ConstantLookupWalker {
         /**
          * True when the name of a class lookup (`forName(String)`, `loadClass(String)`, `forName(String, boolean,
          * ClassLoader)`) is pushed by an `ldc` that the seed graph links. The arguments after the name (the flag and the
-         * class loader, whatever expression yields it) are walked over by their stack effect: they cannot change a value
-         * already on the stack, and the loader only picks where the named class comes from, not which name is loaded.
+         * class loader) are walked over by their stack effect: they cannot change a value already on the stack, and the
+         * loader only picks where the named class comes from, not which name is loaded. The walk follows a constant or
+         * local flag and a loader built from locals, fields, parameters and calls with no branch; a flag chosen by a
+         * branch, a loader chosen by a branch, an array element or an `invokedynamic` is not followed and stays computed.
          */
         private fun siteConfined(call: Int, descriptor: String): Boolean {
             if (descriptor != STRING_ONLY && descriptor != FOR_NAME) return false
@@ -200,7 +202,7 @@ internal object ConstantLookupWalker {
 
         /** Values popped and pushed by instruction [i], or null for an instruction outside the set the walk understands. */
         private fun stackEffect(i: Int): Pair<Int, Int>? = when (val op = ops[i]) {
-            in 0x01..0x08, 0x10, 0x11, LDC, LDC_W, ALOAD, in ALOAD_0..ALOAD_3, GETSTATIC, NEW -> PUSH_ONE
+            in 0x01..0x08, 0x10, 0x11, 0x15, in 0x1a..0x1d, LDC, LDC_W, ALOAD, in ALOAD_0..ALOAD_3, GETSTATIC, NEW -> PUSH_ONE
             ANEWARRAY, CHECKCAST, GETFIELD -> 1 to 1
             DUP -> 1 to 2
             AASTORE -> 3 to 0
