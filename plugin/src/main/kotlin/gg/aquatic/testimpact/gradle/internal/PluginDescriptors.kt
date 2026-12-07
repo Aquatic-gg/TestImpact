@@ -21,6 +21,8 @@ internal object PluginDescriptors {
     internal const val MAX_FILE_BYTES = 512 * 1024
     private const val MAX_SCANNED = 100_000
     private const val MAX_DEPTH = 16
+    private const val MAX_PROJECT_DEPTH = 3
+    private const val MAX_PROJECT_DIRECTORIES = 500
     private const val DESCRIPTOR_DIRECTORY = "gradle-plugins"
     private const val GENERATED_DIRECTORY = "pluginDescriptors"
     private const val JAR_PREFIX = "META-INF/gradle-plugins/"
@@ -62,8 +64,35 @@ internal object PluginDescriptors {
                 }
             }
         }
-        for (root in logicRoots) scan(root.resolve("build"), add)
+        for (root in logicRoots) for (directory in buildDirectories(root)) scan(directory, add)
         for (location in locations) scan(location, add)
+        return found
+    }
+
+    /**
+     * The `build` directory of a logic build and of its nested projects (`build-logic/convention/build`): the jar a
+     * nested plugin is loaded from can lie outside the repository (an instrumented copy in the Gradle user home).
+     */
+    private fun buildDirectories(root: Path): List<Path> {
+        val found = ArrayList<Path>()
+        val pending = ArrayDeque<Pair<Path, Int>>()
+        pending.add(root to 0)
+        var visited = 0
+        while (pending.isNotEmpty() && visited++ < MAX_PROJECT_DIRECTORIES) {
+            val (directory, depth) = pending.removeFirst()
+            found.add(directory.resolve("build"))
+            if (depth >= MAX_PROJECT_DEPTH) continue
+            val children = try {
+                Files.newDirectoryStream(directory).use { stream -> stream.filter(Files::isDirectory).sortedBy { it.fileName.toString() } }
+            } catch (_: IOException) {
+                emptyList()
+            }
+            for (child in children) {
+                val name = child.fileName.toString()
+                if (name == "build" || name == "src" || name.startsWith(".")) continue
+                pending.add(child to depth + 1)
+            }
+        }
         return found
     }
 
