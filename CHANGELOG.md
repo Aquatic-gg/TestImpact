@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- A class removed from a changed or renamed file of a module outside the task's classpath now selects the tests that still name it, like a deleted file already did; before, such a change selected nothing for that task when a kept class shared the file. See [How tests are selected](https://github.com/Aquatic-gg/TestImpact/wiki/How-tests-are-selected).
+- A top-level class or file facade (and a class nested in it) removed from a changed or renamed file of a module outside the task's classpath now selects the tests that still name it, like a deleted file already did; before, such a change selected nothing for that task when a kept class shared the file. See [How tests are selected](https://github.com/Aquatic-gg/TestImpact/wiki/How-tests-are-selected).
 - A test that still names a deleted class (or a class nested in it) in a string constant, a service file or a descriptor is selected when the class is deleted or removed from a file that stays; before, the deleted name was skipped and the test was left out. The recall harness gains the mutant kind `delete_class` and a corpus case for it.
 - In a composite build the selection gate, the result-cache hand-off, the quick-phase outcome and the once-per-task warnings are keyed by the task's path in the build tree (`:incl:test`), not by its path inside its own build. A `Test` task of an included build with the same path as another build's task no longer takes that build's selection, for example when `-x :incl:testImpactSelectTest` left its own selection out. Stored files, report output and the build-cache key are unchanged.
 

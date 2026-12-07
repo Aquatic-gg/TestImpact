@@ -86,14 +86,6 @@ class SeedsTest {
     }
 
     @Test
-    fun `unresolved before side alone falls back to the after side`() {
-        val file = ChangedFile(ChangeStatus.MODIFIED, source("a/X.kt", resolved = false), source("a/X.kt", "a.X"))
-        val set = Seeds.from(known(file))
-        assertNull(set.forced)
-        assertEquals(listOf("a.X"), set.seeds.single().classes)
-    }
-
-    @Test
     fun `unresolved deleted file forces`() {
         val file = ChangedFile(ChangeStatus.DELETED, source("a/X.kt", resolved = false), null)
         assertNotNull(Seeds.from(known(file)).forced)
@@ -117,9 +109,11 @@ class SeedsTest {
     }
 
     @Test
-    fun `an unresolved base side has no removed classes`() {
+    fun `an unresolved base side cannot name the removed classes, so the file is not mapped`() {
         val file = ChangedFile(ChangeStatus.MODIFIED, source("a/X.kt", resolved = false), source("a/X.kt", "a.X"))
-        assertEquals(emptyList(), Seeds.from(known(file)).seeds.single().removed)
+        val seeds = Seeds.from(known(file))
+        assertEquals(SelectionUnknownReason.CHANGE_NOT_MAPPED, seeds.forced?.reason)
+        assertEquals(emptyList(), seeds.seeds)
     }
 
     @Test

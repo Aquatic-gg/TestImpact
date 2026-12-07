@@ -9,8 +9,8 @@ package gg.aquatic.testimpact.select
  * which also covers generated facades such as `@file:JvmName` classes.
  * @property unverified true when the classes are not on the class path of the task; the selector drops the seed when
  * the task's graph has neither a class nor a source file of it, and cannot map the change when it has only part.
- * @property removed sorted top-level binary names the change removes: every class of a deleted file, or a class a changed
- * or renamed file no longer declares. An unverified seed unrelated to the graph still walks them by name, whatever
+ * @property removed sorted top-level binary names the change removes: every class of a deleted file, or a top-level
+ * class or file facade a changed or renamed file no longer declares. An unverified seed unrelated to the graph still walks them by name, whatever
  * module declared them.
  * @property resources paths of the changed resource below its resource root, with forward slashes; the walk starts at
  * the resource node and follows the classes known to read it.

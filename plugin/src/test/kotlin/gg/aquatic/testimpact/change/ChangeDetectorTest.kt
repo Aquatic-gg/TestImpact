@@ -324,7 +324,7 @@ class ChangeDetectorTest {
     }
 
     @Test
-    fun sourceRootOfAnotherSourceSetIsLeftToTheClassGraph()= withFeature { repo ->
+    fun sourceRootOfAnotherSourceSetIsLeftToTheClassGraph() = withFeature { repo ->
         val classes = repo.dir.resolve("build/classes")
         Files.createDirectories(classes)
         repo.write("src/functionalTest/java/q/Other.java", "package q;\n\npublic class Other {}\n")

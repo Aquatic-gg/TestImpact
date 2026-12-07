@@ -148,6 +148,14 @@ class FallbackRulesTest {
     }
 
     @Test
+    fun `an unresolved base side with a resolved after side forces no-index`() {
+        val path = "src/main/kotlin/p/A.kt"
+        val base = FileSnapshot(path, FileKind.SOURCE, classesResolved = false)
+        val head = FileSnapshot(path, FileKind.SOURCE, listOf("p.A"))
+        assertEquals(FullRunRule.NO_INDEX, ruleOf(ChangedFile(ChangeStatus.MODIFIED, base, head)))
+    }
+
+    @Test
     fun `a source file without resolved or any classes forces no-index`() {
         assertEquals(FullRunRule.NO_INDEX, ruleOf(file("src/main/kotlin/p/A.kt", FileKind.SOURCE, listOf("p.A"), resolved = false)))
         assertEquals(FullRunRule.NO_INDEX, ruleOf(file("src/main/java/p/package-info.java", FileKind.SOURCE)))
