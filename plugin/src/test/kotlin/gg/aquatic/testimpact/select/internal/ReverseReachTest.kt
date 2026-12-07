@@ -223,6 +223,28 @@ class ReverseReachTest {
     }
 
     @Test
+    fun `a deleted provider named in a service file selects the class that loads the service through the file`() {
+        val services = SeedGraph.of(
+            emptyList(),
+            listOf(ResourceFacts("META-INF/services/m.Api", listOf("m.GoneImpl"), descriptor = true)),
+            SeedRules.NONE,
+        )
+        val classes = graph(facts("m.Api"), facts("t.T", references = listOf("m.Api")), facts("t.Other"))
+        val result = ReverseReach.reach(classes, listOf(seed("m.GoneImpl")), setOf("t.T", "t.Other"), services)
+        assertEquals(listOf("t.T"), result.selected)
+        val path = result.pathTo("t.T")
+        assertEquals("m.GoneImpl", path?.start)
+        assertEquals(
+            listOf(
+                Edge("/META-INF/services/m.Api", "m.GoneImpl", EdgeKind.REFERENCE),
+                Edge("m.Api", "/META-INF/services/m.Api", EdgeKind.REFERENCE),
+                Edge("t.T", "m.Api", EdgeKind.REFERENCE),
+            ),
+            path?.edges,
+        )
+    }
+
+    @Test
     fun `a nested class of a deleted class that a literal names selects the holder`() {
         val result = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T", "t.Other"), goneGraph(gone(listOf("m.Gone\$Inner"))))
         assertEquals(listOf("t.T"), result.selected)

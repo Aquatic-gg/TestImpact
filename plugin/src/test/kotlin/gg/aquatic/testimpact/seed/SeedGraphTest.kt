@@ -884,4 +884,20 @@ class SeedGraphTest {
         assertEquals(0, graph.nondeterministicGroups("p.Unknown"))
         assertTrue(graph.nondeterministicCalls("p.Unknown").isEmpty())
     }
+
+    @Test
+    fun `nested names are the keys between the dollar prefix and its successor, from every index`() {
+        val graph = graph(
+            listOf(
+                cls("p.A", literals = listOf("m.Gone", "m.Gone2", "m.Gone\$B", "m.Gone\$A", "m.Gone%", "m.Gon", "m.Gone\$")),
+                cls("p.B", provides = listOf(ServiceProvision("m.Api", listOf("m.Gone\$P", "m.Gone2\$P")))),
+            ),
+            listOf(res("META-INF/x.xml", tokens = listOf("m.Gone\$R", "m.Gonf\$R"))),
+        )
+        assertEquals(listOf("m.Gone\$", "m.Gone\$A", "m.Gone\$B", "m.Gone\$P", "m.Gone\$R"), graph.nestedNamesOf("m.Gone"))
+        assertEquals(listOf("m.Gone2\$P"), graph.nestedNamesOf("m.Gone2"))
+        assertEquals(emptyList(), graph.nestedNamesOf("m.Gon"))
+        assertEquals(emptyList(), graph.nestedNamesOf("m.Zzz"))
+        assertEquals(emptyList(), graph().nestedNamesOf("m.Gone"))
+    }
 }

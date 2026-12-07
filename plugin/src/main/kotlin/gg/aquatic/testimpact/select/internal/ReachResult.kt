@@ -7,7 +7,8 @@ import gg.aquatic.testimpact.select.ReachPath
 
 /**
  * Result of a reverse reachability walk. Arrays are indexed by position in the sorted class list of the graph;
- * `parent` is -2 for a class that was not reached and -1 for a seed class.
+ * `parent` is -2 for a class that was not reached and -1 for a seed class. A name that no class has (a deleted class
+ * that something still names, or a resource) is a node after the classes, numbered from the class count on.
  */
 internal class ReachResult(
     private val classes: List<String>,
