@@ -8,6 +8,11 @@ import gg.aquatic.testimpact.graph.DependencyGraph
 import gg.aquatic.testimpact.graph.EdgeKind
 import gg.aquatic.testimpact.graph.ReachScope
 import gg.aquatic.testimpact.graph.UnreadableClass
+import gg.aquatic.testimpact.seed.SeedFacts
+import gg.aquatic.testimpact.seed.SeedInputs
+import gg.aquatic.testimpact.seed.SeedKind
+import gg.aquatic.testimpact.seed.SeedResult
+import gg.aquatic.testimpact.seed.SeedRules
 import gg.aquatic.testimpact.select.internal.EngineCatalog
 import gg.aquatic.testimpact.select.internal.FactsBuilder.ABSTRACT
 import gg.aquatic.testimpact.select.internal.FactsBuilder.PUBLIC
@@ -431,6 +436,27 @@ class TestSelectorTest {
         val seeds = SeedSet(listOf(Seed("lib/m/Bad.kt", listOf("m.Bad"), listOf("m/Bad.kt"), true)))
         val result = known(TestSelector.select(input(), seeds, scanner(tests, otherUnreadable = listOf(bad("m.Bad")))))
         assertEquals(listOf("t.T"), result.tests.map { it.className })
+    }
+
+    @Test
+    fun `a deleted class named by a literal in the test class selects that test`() {
+        val tests = graph(facts("t.T", references = listOf(jupiterTest)), facts("t.Other", references = listOf(jupiterTest)))
+        val seedScan = { _: List<Path> ->
+            SeedResult.Known(SeedInputs(listOf(SeedFacts("t.T", listOf("m.Gone"), dynamic = false, loadsResources = false, provides = emptyList())), emptyList()))
+        }
+        val result = known(TestSelector.select(input(), seedsOf("m.Gone"), scanner(tests), SeedRules.NONE, seedScan))
+        val selected = result.tests.single()
+        assertEquals("t.T", selected.className)
+        assertEquals("m.Gone", selected.path.start)
+        assertEquals(setOf(SeedKind.CLASS_NAME), selected.path.seedKinds.values.toSet())
+    }
+
+    @Test
+    fun `a deleted class that no test names selects nothing`() {
+        val tests = graph(facts("t.T", references = listOf(jupiterTest)))
+        val seedScan = { _: List<Path> -> SeedResult.Known(SeedInputs(emptyList(), emptyList())) }
+        val result = known(TestSelector.select(input(), seedsOf("m.Gone"), scanner(tests), SeedRules.NONE, seedScan))
+        assertEquals(emptyList(), result.tests)
     }
 
     @Test

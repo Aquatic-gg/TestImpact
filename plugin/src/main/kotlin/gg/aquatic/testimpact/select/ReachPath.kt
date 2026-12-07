@@ -8,7 +8,8 @@ import gg.aquatic.testimpact.seed.SeedKind
  *
  * @property origin the seed origin, normally the changed file.
  * @property start the class the walk began at: a class of the seed, a class nested in one, or a class compiled from
- * the same source file, or the resource node of a changed resource.
+ * the same source file, the resource node of a changed resource, or the name of a deleted class that something still
+ * names (a string constant, a service file, a descriptor), which no scanned class has.
  * @property edges edges from [start] outward; each edge runs from the dependent to the class it depends on, so the
  * first edge's `to` is [start] and each next edge's `to` is the previous edge's `from`. The last edge's `from` is the
  * class the walk reached: the selected test class or a class nested in it, and for a global registration the

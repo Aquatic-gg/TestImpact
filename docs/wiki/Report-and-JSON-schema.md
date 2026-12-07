@@ -89,7 +89,7 @@ tasks[].tests[].className | string | binary class name
 tasks[].tests[].reason | string | REACHED, GLOBAL, ALWAYS_RUN or UNREADABLE
 tasks[].tests[].recognised | boolean | the class is recognised as a test class
 tasks[].tests[].changedFile | string | the changed file that started the path; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class (a Kotest stand-in, or a global class depending on one), it is the unreadable class file, or `archive!/entry`, or the changed file of a package-wide selection, without absolute paths
-tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class, the unreadable class
+tasks[].tests[].seedClass | string | the class compiled from the changed file where the path starts, or the name of a deleted class that a string, a service file or a descriptor still names; for reason `UNREADABLE`, and for `GLOBAL` reached through an unreadable class, the unreadable class
 tasks[].tests[].reachedClass | string | the class reached: the test class or a class nested in it; for GLOBAL the class registering the extension
 tasks[].tests[].path | array | edges from the seed class outward
 tasks[].tests[].path[].from | string | the dependent class

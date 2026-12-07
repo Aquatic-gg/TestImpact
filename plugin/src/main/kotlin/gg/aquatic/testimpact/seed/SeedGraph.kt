@@ -58,6 +58,10 @@ internal class SeedGraph private constructor(
     }
     private val opaqueText: Boolean by lazy { resources.any { it.opaque && !it.path.startsWith(DEPENDENCY_BUILD_FILES) } }
     private val byPackage: Map<String, List<String>> by lazy { classes.groupBy { PackageNames.of(it) } }
+    /** Every key of the literal, service and descriptor indexes, sorted, for the range lookup of [nestedNamesOf]. */
+    private val nameKeys: List<String> by lazy {
+        (holders.keys + providedBy.keys + tokenResources.keys).toSortedSet().toList()
+    }
     private val tokensByPath: Map<String, List<String>> by lazy { resources.associate { it.path to it.tokens } }
 
     /** True when [name] was scanned and either calls reflection APIs or lies under a `dynamicPackages` entry. */
@@ -127,6 +131,22 @@ internal class SeedGraph private constructor(
         if (node.startsWith("/")) resourceDependents(node, found) else classDependents(node, found)
         found.remove(node)
         return found.map { SeedEdge(it.key, node, it.value) }.sortedWith(compareBy({ it.from }, { it.kind }))
+    }
+
+    /**
+     * The nested class names below [name] (`name$...`) that a literal, a service file or a descriptor holds, sorted.
+     * A change lists only top-level classes, so a deleted class is looked up through the names it nested.
+     */
+    fun nestedNamesOf(name: String): List<String> {
+        val from = lowerBound(name + "$")
+        val to = lowerBound(name + "%")
+        return if (from >= to) emptyList() else nameKeys.subList(from, to)
+    }
+
+    /** `$` is followed by `%` in the character order, so the keys starting with `name$` are the range [name$, name%). */
+    private fun lowerBound(key: String): Int {
+        val at = nameKeys.binarySearch(key)
+        return if (at >= 0) at else -at - 1
     }
 
     private fun classDependents(name: String, found: MutableMap<String, SeedKind>) {
