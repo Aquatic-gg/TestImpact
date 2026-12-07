@@ -91,6 +91,55 @@ class LogicReachTest {
         assertEquals(LogicVerdict.NotApplied, decide(":c", path = listOf(outside)))
     }
 
+    private fun withHome(home: Path?, vararg path: String) =
+        LogicReach.decide(setOf("conv.x"), snapshot, descriptors, ":c", path.toList(), emptyList(), top, home)
+
+    private val inRepoHome = top.resolve(".gradle-home")
+
+    @Test
+    fun `an unowned entry under a gradle user home inside the repository is external`() {
+        val jar = inRepoHome.resolve("caches").resolve("x.jar").toString()
+        assertEquals(LogicVerdict.NotApplied, withHome(inRepoHome, jar))
+        assertIs<LogicVerdict.Unresolved>(withHome(null, jar))
+    }
+
+    @Test
+    fun `a home equal to the repository or containing it exempts nothing`() {
+        val jar = dir("c", "libs", "x.jar")
+        assertIs<LogicVerdict.Unresolved>(withHome(top, jar))
+        assertIs<LogicVerdict.Unresolved>(withHome(top.parent, jar))
+    }
+
+    @Test
+    fun `an unowned repository entry outside the home is unresolved`() {
+        assertIs<LogicVerdict.Unresolved>(withHome(inRepoHome, dir("c", "libs", "x.jar")))
+    }
+
+    @Test
+    fun `a build directory inside the home stays owned`() {
+        val map = mapOf(
+            ":a" to (inRepoHome.resolve("a-build").toString() to applies("$plugin\tfile:/x")),
+            ":c" to (dir("c", "build") to applies()),
+        )
+        val verdict = LogicReach.decide(
+            setOf("conv.x"), map, descriptors, ":c", listOf(inRepoHome.resolve("a-build").resolve("classes").toString()),
+            emptyList(), top, inRepoHome,
+        )
+        assertEquals(LogicVerdict.Applied, verdict)
+    }
+
+    @Test
+    fun `inUserHome follows its conditions`() {
+        val inside = inRepoHome.resolve("x.jar")
+        assertTrue(LogicReach.inUserHome(inside, top, inRepoHome))
+        assertTrue(LogicReach.inUserHome(inRepoHome, top, inRepoHome))
+        assertEquals(false, LogicReach.inUserHome(inside, top, null))
+        assertEquals(false, LogicReach.inUserHome(inside, top, top))
+        assertEquals(false, LogicReach.inUserHome(inside, top, top.parent))
+        assertEquals(false, LogicReach.inUserHome(top.resolve("c").resolve("x.jar"), top, inRepoHome))
+        assertEquals(false, LogicReach.inUserHome(top.parent.resolve("y.jar"), top, top.parent.resolve("home")))
+    }
+
     @Test
     fun `a missing model is unresolved`() {
         assertIs<LogicVerdict.Unresolved>(decide(":a", map = null))

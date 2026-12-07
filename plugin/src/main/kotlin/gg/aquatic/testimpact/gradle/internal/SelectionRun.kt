@@ -528,14 +528,18 @@ internal class SelectionRun private constructor(
         if (given.workingDir.isBlank()) return LogicVerdict.Unresolved("the working directory of the Test task is not known")
         val inputPaths = InputNaming.resolvedPaths(given.inputFiles, given.propertyValues, given.workingDir)
         val repository = top.toAbsolutePath().normalize()
+        val home = gradleUserHome.toPath().toAbsolutePath().normalize()
         val descriptors = inputs.pluginDescriptors(
-            PluginDescriptors.locations(snapshot.values.flatMap { it.second }).filter { it.toAbsolutePath().normalize().startsWith(repository) },
+            PluginDescriptors.locations(snapshot.values.flatMap { it.second }).filter {
+                val location = it.toAbsolutePath().normalize()
+                location.startsWith(repository) && !LogicReach.inUserHome(location, repository, home)
+            },
             logic.roots.map(top::resolve),
         )
         val pathEntries = resolved.onPath.map { it.absolutePath } +
             (resolved.input.testRoots + resolved.input.otherRoots).map { it.toAbsolutePath().normalize().toString() }
         return LogicReach.decide(
-            ids, snapshot, descriptors, projectPath, pathEntries, inputPaths, top.toAbsolutePath().normalize(),
+            ids, snapshot, descriptors, projectPath, pathEntries, inputPaths, repository, home,
         )
     }
 

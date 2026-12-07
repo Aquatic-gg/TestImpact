@@ -19,6 +19,8 @@ internal object LogicReach {
      * @param inputPaths the absolute paths the declared input files and the system property values of the Test task name,
      * see [InputNaming.resolvedPaths]; a path that is not absolute is unresolved.
      * @param top the repository the paths are judged against.
+     * @param gradleUserHome the Gradle user home, normalised and absolute; null when not known. A home inside the
+     * repository holds only external artifacts, so its entries count as external, see [inUserHome].
      */
     fun decide(
         ids: Set<String>,
@@ -28,6 +30,7 @@ internal object LogicReach {
         pathEntries: Collection<String>,
         inputPaths: Collection<String>,
         top: Path,
+        gradleUserHome: Path? = null,
     ): LogicVerdict {
         if (snapshot.isNullOrEmpty()) return LogicVerdict.Unresolved("the plugins applied by the projects are not known")
         if (ownProjectPath !in snapshot) return LogicVerdict.Unresolved("the plugins applied by $ownProjectPath were not recorded")
@@ -51,7 +54,7 @@ internal object LogicReach {
         for (entry in pathEntries) {
             val path = absolute(entry) ?: return LogicVerdict.Unresolved("the class path entry '${entry.take(SHOWN)}' is not an absolute path")
             val project = owner(path)
-            if (project == null && path.startsWith(top)) {
+            if (project == null && path.startsWith(top) && !inUserHome(path, top, gradleUserHome)) {
                 return LogicVerdict.Unresolved("the class path entry '${entry.take(SHOWN)}' lies in the repository under no build directory")
             }
             if (project != null && transformed(path)) {
@@ -69,6 +72,13 @@ internal object LogicReach {
         }
         return if (consumes) LogicVerdict.Applied else LogicVerdict.NotApplied
     }
+
+    /**
+     * True when [path] lies in a Gradle user home that is strictly inside [top]. A home equal to [top], or one that
+     * contains it, exempts nothing: the repository's own outputs would be taken for external artifacts.
+     */
+    internal fun inUserHome(path: Path, top: Path, home: Path?): Boolean =
+        home != null && home != top && home.startsWith(top) && path.startsWith(home)
 
     /** Gradle keeps the output of an artifact transform inside the build directory of the project that asked for it. */
     private fun transformed(path: Path): Boolean = path.any { it.toString() == TRANSFORMS }
