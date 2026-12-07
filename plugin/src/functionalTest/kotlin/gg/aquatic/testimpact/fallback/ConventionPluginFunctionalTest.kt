@@ -21,6 +21,7 @@ class ConventionPluginFunctionalTest {
     lateinit var projectDir: Path
 
     private val script = "build-logic/src/main/groovy/conv.x.gradle"
+    private var kitDir: Path? = null
 
     @Test
     fun `a changed convention plugin runs the appliers and their consumers in full only`() {
@@ -58,6 +59,51 @@ class ConventionPluginFunctionalTest {
         assertEquals("full", tasks.getValue(":a:test")["result"])
         assertEquals("full", tasks.getValue(":c:test")["result"])
         assertEquals("selected", tasks.getValue(":b:test")["result"], tasks.getValue(":b:test")["rule"].toString())
+    }
+
+    @Test
+    fun `a nested Kotlin DSL logic project is narrowed like a top-level one`() {
+        val nested = "build-logic/convention/src/main/kotlin/conv.n.gradle.kts"
+        writeFixture {
+            Files.delete(projectDir.resolve("build-logic/build.gradle"))
+            Files.delete(projectDir.resolve("build-logic/settings.gradle"))
+            Files.delete(projectDir.resolve(script))
+            Files.delete(projectDir.resolve("build-logic/src/main/groovy/conv.outer.gradle"))
+            ImpactFixture.file(projectDir, ".gitignore", ".gradle/\nbuild/\n.kotlin/\n")
+            ImpactFixture.file(projectDir, "build-logic/settings.gradle.kts", "rootProject.name = \"build-logic\"\ninclude(\"convention\")\n")
+            ImpactFixture.file(projectDir, "build-logic/convention/build.gradle.kts", "plugins { `kotlin-dsl` }\n\nrepositories { mavenCentral() }\n")
+            ImpactFixture.file(
+                projectDir, nested,
+                "tasks.withType<Test>().configureEach { systemProperty(\"conv.flag\", \"on\") }\n",
+            )
+            ImpactFixture.file(projectDir, "a/build.gradle.kts", module("id(\"conv.n\")"))
+        }
+        change(nested, "\"on\"", "\"enabled\"")
+
+        val tasks = report()
+
+        assertEquals("full", tasks.getValue(":a:test")["result"])
+        assertEquals("full", tasks.getValue(":c:test")["result"])
+        assertEquals("selected", tasks.getValue(":b:test")["result"], tasks.getValue(":b:test")["rule"].toString())
+    }
+
+    @Test
+    fun `a Gradle user home inside the repository narrows like an external one`() {
+        // The TestKit daemon keeps its files in the home locked on Windows, so @TempDir could not clean this directory up.
+        projectDir = Files.createTempDirectory("testimpact-home")
+        try {
+            writeFixture { ImpactFixture.file(projectDir, ".gitignore", ".gradle/\nbuild/\n.gradle-home/\n") }
+            change(script, "'on'", "'enabled'")
+            kitDir = projectDir.resolve(".gradle-home")
+
+            val tasks = report()
+
+            assertEquals("full", tasks.getValue(":a:test")["result"])
+            assertEquals("full", tasks.getValue(":c:test")["result"])
+            assertEquals("selected", tasks.getValue(":b:test")["result"], tasks.getValue(":b:test")["rule"].toString())
+        } finally {
+            projectDir.toFile().deleteRecursively()
+        }
     }
 
     @Test
@@ -231,7 +277,9 @@ class ConventionPluginFunctionalTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun report(vararg arguments: String): Map<String, Map<String, Any?>> {
-        GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
+        val runner = GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
+        kitDir?.let { runner.withTestKitDir(it.toFile()) }
+        runner
             .withArguments(listOf("testImpactReport", "--warning-mode=none", "--no-watch-fs", "--stacktrace", "--info") + arguments)
             .forwardOutput().build()
         val tasks = listOf("a", "b", "c").flatMap { module ->
