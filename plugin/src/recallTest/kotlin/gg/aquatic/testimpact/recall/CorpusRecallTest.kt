@@ -53,6 +53,7 @@ class CorpusRecallTest {
             val saving = total.saving ?: 0.0
             assertTrue(saving >= MIN_SAVING, "the selection saves only ${"%.1f".format(saving * 100)} % of the test classes:\n$text")
             assertNarrowedRules(run.score.results, text)
+            assertOffClasspathRemoval(run.score.results, text)
             if (broadBuildLogic) {
                 assertConventionBroad(run.score.results, text)
             } else {
@@ -114,6 +115,20 @@ class CorpusRecallTest {
         assertEquals(WIDE_CLASSES, constant.observation.executed.count { it.startsWith("wide.") }, "not every class of the module was selected:\n$text")
         assertTrue(!constant.observation.fullFallback, "the one-module wide constant fell back to a full run:\n$text")
         assertTrue(constant.outcome == Outcome.CAUGHT, "the one-module wide constant escaped:\n$text")
+    }
+
+    /**
+     * A class removed from a changed file of a module that no test task's classpath holds (`constlib`, with a kept class in
+     * the same file) is walked by name like a deleted file: the test that still names it is selected and no full run is needed.
+     */
+    private fun assertOffClasspathRemoval(results: List<ClassifiedMutant>, text: String) {
+        val removed = results.filter { it.observation.mutant.kind == MutantKind.DELETE_CLASS && it.observation.mutant.path == RETIRED_SOURCE }
+        assertTrue(removed.isNotEmpty(), "the class removed from the module off the test classpath was not mutated:\n$text")
+        for (mutant in removed) {
+            assertTrue(mutant.outcome != Outcome.ESCAPED, "the removed class of a module off the classpath escaped:\n$text")
+            assertTrue(!mutant.observation.fullFallback, "the removed class of a module off the classpath fell back to a full run:\n$text")
+            assertTrue(RETIRED_TEST in mutant.observation.executed, "the test naming the removed class was not selected:\n$text")
+        }
     }
 
     /**
@@ -222,6 +237,12 @@ class CorpusRecallTest {
 
         /** The test classes of the corpus module `wide`, all of which read its one constant. */
         const val WIDE_CLASSES = 13
+
+        /** The file of a module off every test classpath that keeps a class and declares the removed one. */
+        const val RETIRED_SOURCE = "modules/constlib/src/main/kotlin/constlib/Retired.kt"
+
+        /** The test that holds the name of the removed class as a literal. */
+        const val RETIRED_TEST = "core.RetiredByNameTest"
 
         /** A documentation file in a main set that no test reads: narrowed, nothing runs. */
         const val UNREAD_DATA = "api/src/main/docs/notes.md"

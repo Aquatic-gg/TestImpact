@@ -88,7 +88,7 @@ A source set is test-like when it is named `test` or `jmh`, or its name ends in 
 - a class file that cannot be read, when a root reaches it (`dynamic-loading`);
 - a changed main-like source that declares no class of the classpath, or a class that the classpath does not hold beside one it holds (an output split over two jars);
 - a changed class that the classpath does not hold while a class, a literal or a resource of it names that class: the output of another project that the classpath leaves out, or a class deleted while a service file still lists it;
-- a class that a changed source no longer declares: a deleted or renamed class, also of a test;
+- a class that a changed source no longer declares: a deleted or renamed class, also of a test, whatever module declared it (a class the smoke classpath does not hold included);
 - a changed class whose class file cannot be read;
 - a changed source of the smoke harness: a test-like source that declares a class of the classpath, any source of a set named for smoke, or a source of any set whose classes sit in an element of the classpath that is no plugin jar;
 - a root that does not exist;
