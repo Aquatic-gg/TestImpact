@@ -106,13 +106,13 @@ A source set is test-like when it is named `test` or `jmh`, or its name ends in 
 
 ## Measured on Waves
 
-Replayed on the Waves history (December 2026, the build wiring laid over every commit so older ones have the task; the plugin of this change):
+Replayed on the Waves history (December 2026, the build wiring laid over every commit so older ones have the task; plugin `0.1.0-TIA54-SNAPSHOT`, the nested implementation jar expanded and read, so the class graph is known):
 
-- The last 20 merged pull requests: 20 answered `run` (`build-input` 12, `resource` 4, `graph-unknown` 2, `unknown-file` 2), none `skip`, none unavailable.
-- Every smoke run that failed in the recorded task history (57 tested commits): none answered `skip`. 36 answered `run` (`build-input` 32, `unknown-file` 3, `graph-unknown` 1) and 21 were `unavailable` (the Gradle build of that old commit failed before a report), which the workspace treats as `run`.
-- A change only in a test, and one only in a document, on the Waves master of the time: `run` (`graph-unknown`) before the nested implementation jar was scanned.
+- The last 20 merged pull requests: 20 answered `run` (`build-input`), none `skip`, no escapes. With the plugin of the earlier change (TIA-49) the same overlay gave 32 `build-input` answers of 40. `build-input` is a property of the Waves history, whose merges touch build files, not of the nested jars, so the gain of reading the nested jar does not show on merge history.
+- Every smoke run that failed in the recorded task history (57 commits): none answered `skip`. 31 answered `run` (`build-input`), 26 were `unavailable` (the Gradle build of that old commit failed with exit 1, taken as `run`) and 1 was `unavailable` (the commit is not in the clone).
+- Same-tree checks on Waves master `1d2d1629`: a line of the README and a comment in a test file each answer `skip` (`unreached`); a comment in the core `ConcurrentSnapshots.kt` answers `run` (`dynamic-loading`).
 
-So the decision never skipped a run that failed. Those figures were taken before the nested jar was scanned, so on Waves they show no skip; the figures with the nested jar scanned are measured by a replay of the same history and added here when it is done. The skip itself is proven by the recall corpus below.
+So the decision never skipped a run that failed. A change of main code still never answers `skip` on Waves today: the implementation jar of Waves uses dynamic loading, which vetoes. The nested jar is read and its graph is known; the remaining reasons are that veto and `build-input` on merges. Narrowing the veto to a package is a possible follow-up, not part of this change. The skip itself is proven by the recall corpus below.
 
 ## Recall
 
