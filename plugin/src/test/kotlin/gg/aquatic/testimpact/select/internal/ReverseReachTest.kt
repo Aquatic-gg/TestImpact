@@ -7,6 +7,7 @@ import gg.aquatic.testimpact.seed.SeedFacts
 import gg.aquatic.testimpact.seed.SeedGraph
 import gg.aquatic.testimpact.seed.SeedKind
 import gg.aquatic.testimpact.seed.SeedRules
+import gg.aquatic.testimpact.seed.ServiceProvision
 import gg.aquatic.testimpact.select.Seed
 import gg.aquatic.testimpact.select.internal.FactsBuilder.ABSTRACT
 import gg.aquatic.testimpact.select.internal.FactsBuilder.PUBLIC
@@ -193,6 +194,75 @@ class ReverseReachTest {
     fun `without seed edges the resource link is not followed`() {
         val result = ReverseReach.reach(resourceGraph, listOf(seed("m.Defs")), setOf("t.LoaderTest"))
         assertNull(result.pathTo("t.LoaderTest"))
+    }
+
+    private fun gone(literals: List<String> = emptyList(), provides: List<ServiceProvision> = emptyList()) =
+        SeedFacts("t.T", literals, dynamic = false, loadsResources = false, provides = provides)
+
+    private fun goneGraph(vararg seedFacts: SeedFacts) = SeedGraph.of(seedFacts.toList(), emptyList(), SeedRules.NONE)
+
+    private val goneClasses = graph(facts("t.T"), facts("t.Other"))
+
+    @Test
+    fun `a deleted class held as a literal selects the holder`() {
+        val result = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T", "t.Other"), goneGraph(gone(listOf("m.Gone"))))
+        assertEquals(listOf("t.T"), result.selected)
+        val path = result.pathTo("t.T")
+        assertEquals("m.Gone", path?.start)
+        assertEquals(listOf(Edge("t.T", "m.Gone", EdgeKind.REFERENCE)), path?.edges)
+        assertEquals(mapOf(0 to SeedKind.CLASS_NAME), path?.seedKinds)
+    }
+
+    @Test
+    fun `a deleted provider listed in a service file selects the class that provides the service`() {
+        val facts = gone(provides = listOf(ServiceProvision("m.Api", listOf("m.GoneImpl"))))
+        val classes = graph(facts("m.Api"), facts("t.T", references = listOf("m.Api")), facts("t.Other"))
+        val result = ReverseReach.reach(classes, listOf(seed("m.GoneImpl")), setOf("t.T", "t.Other"), goneGraph(facts))
+        assertEquals(listOf("t.T"), result.selected)
+        assertEquals(mapOf(0 to SeedKind.SERVICE), result.pathTo("t.T")?.seedKinds)
+    }
+
+    @Test
+    fun `a deleted provider named in a service file selects the class that loads the service through the file`() {
+        val services = SeedGraph.of(
+            emptyList(),
+            listOf(ResourceFacts("META-INF/services/m.Api", listOf("m.GoneImpl"), descriptor = true)),
+            SeedRules.NONE,
+        )
+        val classes = graph(facts("m.Api"), facts("t.T", references = listOf("m.Api")), facts("t.Other"))
+        val result = ReverseReach.reach(classes, listOf(seed("m.GoneImpl")), setOf("t.T", "t.Other"), services)
+        assertEquals(listOf("t.T"), result.selected)
+        val path = result.pathTo("t.T")
+        assertEquals("m.GoneImpl", path?.start)
+        assertEquals(
+            listOf(
+                Edge("/META-INF/services/m.Api", "m.GoneImpl", EdgeKind.REFERENCE),
+                Edge("m.Api", "/META-INF/services/m.Api", EdgeKind.REFERENCE),
+                Edge("t.T", "m.Api", EdgeKind.REFERENCE),
+            ),
+            path?.edges,
+        )
+    }
+
+    @Test
+    fun `a nested class of a deleted class that a literal names selects the holder`() {
+        val result = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T", "t.Other"), goneGraph(gone(listOf("m.Gone\$Inner"))))
+        assertEquals(listOf("t.T"), result.selected)
+        assertEquals("m.Gone\$Inner", result.pathTo("t.T")?.start)
+    }
+
+    @Test
+    fun `a deleted class is skipped without a seed graph`() {
+        val result = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T", "t.Other"))
+        assertEquals(emptyList(), result.selected)
+    }
+
+    @Test
+    fun `a deleted class gives the same path on every run`() {
+        val seedGraph = goneGraph(gone(listOf("m.Gone")))
+        val first = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T"), seedGraph)
+        val second = ReverseReach.reach(goneClasses, listOf(seed("m.Gone")), setOf("t.T"), seedGraph)
+        assertEquals(first.pathTo("t.T"), second.pathTo("t.T"))
     }
 
     @Test

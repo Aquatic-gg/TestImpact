@@ -20,9 +20,11 @@ internal object ReverseReach {
 
     /**
      * Seeds expand to the class itself, the classes nested in it and every class compiled from the same source file.
-     * Seed class names that were not scanned are skipped. With [extra] every dequeued node also follows the links
-     * bytecode does not show (names in constants, service files, resources, reflection); a resource reached that way
-     * gets a node after the classes, and its hop is recorded as a reference edge plus its seed kind.
+     * A seed class name that was not scanned (a deleted class) is skipped without [extra]; with it, the name and the
+     * nested names a literal or service file holds become nodes after the classes, so whatever still names the class
+     * is reached. With [extra] every dequeued node also follows the links bytecode does not show (names in constants,
+     * service files, resources, reflection); a resource reached that way gets a node after the classes, and its hop
+     * is recorded as a reference edge plus its seed kind.
      */
     fun reach(graph: DependencyGraph, seeds: List<Seed>, candidates: Set<String>, extra: SeedGraph? = null): ReachResult {
         val classes = graph.classes
@@ -88,6 +90,13 @@ internal object ReverseReach {
                 "seed ${seed.origin} changes resources, which need the seed graph to be walked"
             }
             if (extra == null) continue
+            for (name in seed.classes) {
+                if (graph.facts(name) != null) continue
+                for (gone in listOf(name) + extra.nestedNamesOf(name)) {
+                    val index = resourceIndexOf(gone)
+                    if (parent[index] == ReachResult.UNVISITED) enqueue(index, ReachResult.ROOT, 0, seedIndex)
+                }
+            }
             for (path in seed.resources) {
                 val index = resourceIndexOf(SeedGraph.resourceNode(path))
                 if (parent[index] == ReachResult.UNVISITED) enqueue(index, ReachResult.ROOT, 0, seedIndex)
@@ -97,7 +106,11 @@ internal object ReverseReach {
         while (head < tail && selectedAt.size < candidates.size) {
             val current = queue[head++]
             if (current >= count) {
-                extra?.dependents(resourceNodes[current - count])?.forEach { visitSeedEdge(it, current) }
+                val node = resourceNodes[current - count]
+                if (!node.startsWith("/")) {
+                    for (edge in graph.explicitDependentsOf(node)) visit(edge.from, current, edge.kind.ordinal)
+                }
+                extra?.dependents(node)?.forEach { visitSeedEdge(it, current) }
                 continue
             }
             val name = classes[current]

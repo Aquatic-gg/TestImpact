@@ -36,6 +36,8 @@ internal object SourceMutator {
     private const val CONTINUATION_ENDS = "(,[&|+-*/=?:.<>"
     private const val MARKER = "recall-mutant"
     private const val DEPENDENCY_MARKER = "recall-mutant-dependency"
+    private const val DELETE_CLASS_MARKER = "recall-mutant-delete-class"
+    private val CLASS_DECLARATION = Regex("""\b(?:class|object|interface)\s+\w+""")
 
     /** Every mutant [content] of the file at [path] (relative, `/` or `\` separated) offers, in line then kind order. */
     fun enumerate(path: String, content: String): List<Mutant> {
@@ -82,9 +84,20 @@ internal object SourceMutator {
                 if (isOverride(file, index)) negateCondition(file, index) ?: returnDefault(file, index) else null
             MutantKind.REMOVE_CALL -> removeCall(file, index)
             MutantKind.CHANGE_CONSTANT -> changeConstant(file, index)
+            MutantKind.DELETE_CLASS -> deleteClass(file, index)
             MutantKind.CHANGE_RESOURCE, MutantKind.CHANGE_BUILD_SCRIPT, MutantKind.CHANGE_BUILD_DEPENDENCY,
             MutantKind.CHANGE_DATA_FILE, MutantKind.CHANGE_CONVENTION_PLUGIN -> null
         }
+    }
+
+    /** A line with one class declaration and the marker `recall-mutant-delete-class` becomes a comment: the file stays, the class is gone. */
+    private fun deleteClass(file: SourceText, index: Int): String? {
+        val line = file.lines[index]
+        val commentAt = line.indexOf("//")
+        if (commentAt < 0 || DELETE_CLASS_MARKER !in line.substring(commentAt)) return null
+        val code = line.substring(0, commentAt)
+        if (CLASS_DECLARATION.findAll(code).count() != 1) return null
+        return line.substring(0, line.length - line.trimStart().length) + "// $DELETE_CLASS_MARKER: removed"
     }
 
     /** A line marked `recall-mutant-dependency` becomes a comment: the build still configures, the declared dependency is gone. */

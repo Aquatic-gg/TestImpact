@@ -5,7 +5,8 @@ package gg.aquatic.testimpact.recall
  * file on the classpath resource path is [CHANGE_RESOURCE], a data file next to the sources that is no resource folder is
  * [CHANGE_DATA_FILE], a marked line of a module build script is [CHANGE_BUILD_SCRIPT], a marked dependency line of one
  * is [CHANGE_BUILD_DEPENDENCY], and a marked line of a Groovy convention plugin or applied script (under `build-logic/`
- * or `gradle/`) is [CHANGE_CONVENTION_PLUGIN].
+ * or `gradle/`) is [CHANGE_CONVENTION_PLUGIN], and a marked class declaration of a source file that is commented out
+ * (the file stays, the class is gone) is [DELETE_CLASS].
  */
 internal enum class MutantKind {
     NEGATE_CONDITION,
@@ -18,4 +19,5 @@ internal enum class MutantKind {
     CHANGE_BUILD_DEPENDENCY,
     CHANGE_DATA_FILE,
     CHANGE_CONVENTION_PLUGIN,
+    DELETE_CLASS,
 }
