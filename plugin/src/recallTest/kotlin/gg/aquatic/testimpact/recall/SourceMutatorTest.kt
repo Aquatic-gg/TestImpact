@@ -222,6 +222,17 @@ class SourceMutatorTest {
     }
 
     @Test
+    fun `a marked class declaration is deleted and an unmarked one is not`() {
+        val path = "core/src/main/kotlin/named/Doomed.kt"
+        val source = "package named\n\nclass Doomed // recall-mutant-delete-class\n\nclass Neighbour\n"
+        assertEquals(listOf(MutantKind.DELETE_CLASS), SourceMutator.enumerate(path, source).map { it.kind })
+        assertEquals("// recall-mutant-delete-class: removed", applied(source, MutantKind.DELETE_CLASS, path, 3))
+        assertNull(SourceMutator.apply(source, mutant(MutantKind.DELETE_CLASS, path, 5)))
+        val two = "class A; class B // recall-mutant-delete-class\n"
+        assertEquals(emptyList(), SourceMutator.enumerate(path, two))
+    }
+
+    @Test
     fun `files outside main sources and resources are not mutated`() {
         assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/java/A.java", java))
         assertEquals(emptyList(), SourceMutator.enumerate("m/src/test/resources/a.properties", "k=v\n"))
