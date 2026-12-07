@@ -33,6 +33,8 @@ A root is a class the smoke run loads first. An element of the classpath is a pl
 - the classes the `roots` patterns match;
 - every class of an element that is no plugin jar.
 
+A plugin jar that holds the Waves implementation jar (`META-INF/waves/implementation.jar`) is read together with it. The seed scan treats that one entry as a path only, never as a descriptor, and the task copies it, once and bounded, to a content-keyed file under its temporary directory and adds it to the classpath as a nested element. The nested jar follows its outer jar: it belongs to the plugin, so it is no harness code and its classes are no roots by themselves. Its descriptor-like resources count, so the entrypoint class that a resource of it names is a root. Only that one level and that one entry name are followed: a jar nested in the nested jar, or under another name, is not read. A nested jar that cannot be read, or is over 256 MiB, is a `graph-unknown`, and a broken outer jar leaves its nested jar out.
+
 With no descriptor entry on the classpath nothing tells a plugin from the harness: every class of the classpath is a root, and the patterns narrow nothing. A change reaches a root when the root depends on a changed class through the same graph the test selection uses (inheritance, inlined constants, lambdas, nested classes, file facades, annotations, resources and the other links of [How tests are selected](How-tests-are-selected.md)).
 
 ## Decision ladder
@@ -48,13 +50,13 @@ The first rung that applies wins. Every rung but the last answers `run`.
 | `build-input` | a dependency, toolchain or build script changed |
 | `resource` | a resource file changed, in any source set |
 | `unknown-file` | a changed file of a kind the analysis does not know (documents such as `*.md`, `docs/**` and `.github/**` are not) |
-| `graph-unknown` | the graph is incomplete: an archive or a root of the classpath cannot be read (a single class file that cannot be read does not cause it, see `dynamic-loading`) |
+| `graph-unknown` | the graph is incomplete: an archive or a root of the classpath cannot be read, a nested implementation jar included (unreadable, over 256 MiB, or not a regular entry) (a single class file that cannot be read does not cause it, see `dynamic-loading`) |
 | `change-not-mapped` | a changed source cannot be mapped to classes |
 | `resource-not-mapped` | a changed resource cannot be mapped to classes |
 | `outside-graph` | the classpath does not show what a changed source feeds: a main-like source (see below) declares no class of the classpath, or declares one class of it and another that it does not hold; a changed source declares a class the classpath does not hold (or a class nested in one it holds) while a class of the classpath uses it, or a literal or a resource (a service file) holds its name; a source no longer declares a class it declared at the base (deleted, renamed or moved to another package), in any source set, since the classpath is built from the changed tree and cannot show what used that class; or the class file of a changed class cannot be read |
 | `harness-changed` | a changed source of a test-like set (`test`, `jmh`, `*Test`, `*Tests`) declares a class of the classpath, a changed source sits in a source set of any kind whose name contains `smoke` (`smokeTest`, `smokeHarness`), even when no class of it is on the classpath, or a changed source of any set declares a class of an element of the classpath that is no plugin jar, a class directory or a jar without a descriptor entry (a harness in `src/main`, a helper library): the smoke run is the only check of that code |
 | `root-missing` | a descriptor entry or a pattern names no class of the classpath, or a descriptor cannot be read |
-| `dynamic-loading` | a class a root reaches loads classes by name (see Known gaps), or is a class file that cannot be read, which may load anything |
+| `dynamic-loading` | a class a root reaches loads classes by name (see Known gaps), or is a class file that cannot be read, which may load anything. The loader of a plugin jar that holds an expanded nested implementation jar does not count when a class of the nested jar is a root named by a resource: its hand-off target is known, and the walk still goes through it. Dynamic classes of the nested jar, `dynamicPackages`, and a loader whose nested jar names no root still answer `run` |
 | `reached` | a changed class reaches a root; the report holds the paths |
 | `unreached` | no changed class reaches a root: the only `skip` |
 
@@ -99,7 +101,7 @@ A source set is test-like when it is named `test` or `jmh`, or its name ends in 
 - Inside a plugin jar the roots must cover what the server loads. A class of a plugin jar that the server, or a library outside the classpath, loads by a name it computes or reads from data, while no descriptor, resource, pattern or reached class names it, is not a root, and a change that reaches only it answers `unreached`. Add a pattern for it. A changed class that the classpath holds answers `skip` in this case only: it sits in a plugin jar and no root reaches it.
 - The classpath must hold every project output the smoke JVM loads. A changed class of an output that is left out is seen when it is main-like code (`outside-graph`), or when a class, a literal or a resource of the classpath names it. A test class of another project that the harness reaches only through a second class that is left out as well answers `unreached`.
 - Every class of an element that is no plugin jar is a root, and the dynamic-loading veto looks at every class the roots reach. A harness that loads classes by a computed name, or a test framework jar on the classpath (class loaders, service contributors), puts such a class below the roots, and then every change of a class of the classpath answers `run`. Keep jars of external dependencies off the classpath: none of them holds a changed class, so nothing is lost. A plugin's class directory on the classpath counts as harness, which only costs runs; put the plugin jar on it instead.
-- A jar nested in a plugin jar is not scanned. Waves ships its classes as `META-INF/waves/implementation.jar` inside the plugin jar; the seed scanner reads a file under `META-INF/` as a descriptor, and one over its size limit (8 MiB) is a problem, so on the Waves plugin jar the whole graph is unknown and every change answers `run` (`graph-unknown`), a test-only change and a document included. The answer is safe; the skip is not reachable on Waves until the nested jar is scanned (TIA-54).
+- Only the Waves nested jar is followed: the entry `META-INF/waves/implementation.jar` of a plugin jar, one level deep, by that exact name, at most 256 MiB. Any other nested archive, or one inside the nested jar, is not scanned. The loader class of the plugin jar is exempt from the dynamic-loading veto only while a root of the nested jar is named by a resource; with any doubt the answer stays `run`. Test selection is unchanged by this: the nested jar feeds the smoke reach only.
 - Precision is not complete: a no-op edit (an added unused constant, for example) may still answer `run`, and a source of an included build or a `compileOnly` constant answers `run` as `build-input` or `outside-graph`.
 
 ## Measured on Waves
@@ -108,9 +110,9 @@ Replayed on the Waves history (December 2026, the build wiring laid over every c
 
 - The last 20 merged pull requests: 20 answered `run` (`build-input` 12, `resource` 4, `graph-unknown` 2, `unknown-file` 2), none `skip`, none unavailable.
 - Every smoke run that failed in the recorded task history (57 tested commits): none answered `skip`. 36 answered `run` (`build-input` 32, `unknown-file` 3, `graph-unknown` 1) and 21 were `unavailable` (the Gradle build of that old commit failed before a report), which the workspace treats as `run`.
-- A change only in a test, and one only in a document, on the Waves master of the time: `run` (`graph-unknown`), see the nested jar under Known gaps.
+- A change only in a test, and one only in a document, on the Waves master of the time: `run` (`graph-unknown`) before the nested implementation jar was scanned.
 
-So the decision never skipped a run that failed, and on Waves it does not skip at all until the nested implementation jar is scanned (TIA-54). The skip itself is proven by the recall corpus below.
+So the decision never skipped a run that failed. Those figures were taken before the nested jar was scanned, so on Waves they show no skip; the figures with the nested jar scanned are measured by a replay of the same history and added here when it is done. The skip itself is proven by the recall corpus below.
 
 ## Recall
 
