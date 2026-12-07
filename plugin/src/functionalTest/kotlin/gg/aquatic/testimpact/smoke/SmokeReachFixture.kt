@@ -18,6 +18,45 @@ internal object SmokeReachFixture {
         ImpactFixture.singleModule(root, extra = "$CONFIGURED\n$extra")
     }
 
+    /**
+     * One module whose smoke classpath is a plugin jar: a loader class and its descriptor in the outer jar, the production
+     * classes (`Calc` the entrypoint, `Other` unreached) in the jar nested at the Waves entry.
+     */
+    fun nestedModule(root: Path) {
+        ImpactFixture.singleModule(
+            root,
+            extra = """
+                val loader = sourceSets.create("loader")
+
+                val implementationJar = tasks.register<Jar>("implementationJar") {
+                    from(sourceSets.main.get().output)
+                    archiveFileName.set("implementation.jar")
+                    destinationDirectory.set(layout.buildDirectory.dir("nested"))
+                    isPreserveFileTimestamps = false
+                    isReproducibleFileOrder = true
+                }
+
+                val pluginJar = tasks.register<Jar>("pluginJar") {
+                    from(loader.output)
+                    from(implementationJar) { into("META-INF/waves") }
+                    archiveFileName.set("plugin.jar")
+                    destinationDirectory.set(layout.buildDirectory.dir("nested"))
+                    isPreserveFileTimestamps = false
+                    isReproducibleFileOrder = true
+                }
+
+                testImpact { smoke { classpath.from(pluginJar) } }
+            """.trimIndent(),
+        )
+        ImpactFixture.file(root, "src/loader/resources/plugin.yml", "name: Nested\nversion: 1.0\nmain: loader.Loader\n")
+        ImpactFixture.file(root, "src/loader/resources/META-INF/waves/loader-manifest.txt", "entrypoint app.Calc\n")
+        ImpactFixture.file(
+            root, "src/loader/java/loader/Loader.java",
+            "package loader;\n\npublic class Loader {\n    public Object enable(String name) throws Exception {\n" +
+                "        return Class.forName(name).getDeclaredConstructor().newInstance();\n    }\n}\n",
+        )
+    }
+
     fun run(root: Path, version: String?, vararg args: String): BuildResult {
         val runner = GradleRunner.create().withProjectDir(root.toFile()).withPluginClasspath()
         val pinned = if (version == null) runner else runner.withGradleVersion(version)

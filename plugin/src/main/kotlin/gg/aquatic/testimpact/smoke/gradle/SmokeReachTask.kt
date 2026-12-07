@@ -10,6 +10,7 @@ import gg.aquatic.testimpact.gradle.internal.AtomicFile
 import gg.aquatic.testimpact.gradle.internal.SelectionRun
 import gg.aquatic.testimpact.report.PathScrubber
 import gg.aquatic.testimpact.seed.SeedRules
+import gg.aquatic.testimpact.smoke.NestedJars
 import gg.aquatic.testimpact.smoke.SmokeDecision
 import gg.aquatic.testimpact.smoke.SmokeReach
 import gg.aquatic.testimpact.smoke.SmokeReachJson
@@ -117,16 +118,19 @@ internal abstract class SmokeReachTask : DefaultTask() {
         val decision = try {
             val detected = service.changes(detection(universe, settingsRoot))
             detection = detected
+            val expanded = NestedJars.expand(universe, temporaryDir.toPath())
             SmokeReach.decide(
                 SmokeRequest(
-                    universe = universe,
+                    universe = expanded.elements,
                     patterns = roots.get(),
                     detection = detected,
                     red = redMemory(),
                     rules = rules,
                     scan = graphs::graph,
-                    seedScan = { paths -> service.seeds(paths, emptyList()) },
+                    seedScan = { paths -> service.seeds(paths, emptyList(), nestedJars = true) },
                     entryScan = service::entries,
+                    nested = expanded.nestedIn,
+                    nestedProblems = expanded.problems,
                 ),
             )
         } catch (e: Exception) {

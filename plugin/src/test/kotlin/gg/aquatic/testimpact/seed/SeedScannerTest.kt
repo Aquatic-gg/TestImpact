@@ -106,6 +106,45 @@ class SeedScannerTest {
         )
     }
 
+    private fun nestedPlugin(): Path = writeJar(
+        temp.resolve("plugin.jar"),
+        mapOf(
+            "p/A.class" to classFile("p/A"),
+            "META-INF/waves/implementation.jar" to ByteArray(9 * 1024 * 1024) { 1 },
+            "META-INF/other.jar" to ByteArray(9 * 1024 * 1024) { 1 },
+        ),
+    )
+
+    @Test
+    fun `an oversize implementation jar is unknown without the flag`() {
+        val problems = unknown(SeedScanner.scan(listOf(nestedPlugin()), emptyList()))
+
+        assertEquals(2, problems.size)
+        assertTrue(problems.all { it.message.startsWith("descriptor larger than") })
+    }
+
+    @Test
+    fun `the implementation jar is a path only with the flag and other jars of META-INF keep the descriptor rule`() {
+        val jar = writeJar(
+            temp.resolve("plugin.jar"),
+            mapOf("p/A.class" to classFile("p/A"), "META-INF/waves/implementation.jar" to ByteArray(9 * 1024 * 1024) { 1 }),
+        )
+        val inputs = known(SeedScanner.scan(listOf(jar), emptyList(), nestedJars = true))
+
+        assertEquals(listOf(ResourceFacts("META-INF/waves/implementation.jar", emptyList(), false)), inputs.resources)
+
+        val problems = unknown(SeedScanner.scan(listOf(nestedPlugin()), emptyList(), nestedJars = true))
+        assertEquals(1, problems.size)
+        assertTrue(problems.single().location.contains("other.jar"))
+    }
+
+    @Test
+    fun `the flag leaves the entry of a resource root alone`() {
+        val root = writeDirectory(temp.resolve("res"), mapOf("META-INF/waves/implementation.jar" to ByteArray(9 * 1024 * 1024) { 1 }))
+
+        assertEquals(1, unknown(SeedScanner.scan(emptyList(), listOf(root), nestedJars = true)).size)
+    }
+
     @Test
     fun `a text file that is no descriptor is read for its paths and names, a binary file is not and a text over the cap is opaque`() {
         val text = "<xs:include schemaLocation=\"common.xsd\"/>\n<!-- see com/acme/limits.yml -->\n"

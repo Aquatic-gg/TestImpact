@@ -4,4 +4,4 @@ includeBuild("shared")
 
 dependencyResolutionManagement { repositories { mavenCentral() } }
 
-include("lib", "constlib", "server", "dyn", "testonly", "harness")
+include("lib", "constlib", "server", "dyn", "nestedplugin", "testonly", "harness")

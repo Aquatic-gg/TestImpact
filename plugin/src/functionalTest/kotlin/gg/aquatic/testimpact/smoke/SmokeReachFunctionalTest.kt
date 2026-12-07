@@ -112,6 +112,42 @@ class SmokeReachFunctionalTest {
         assertTrue(included["reason"] == "build-input" || included["reason"] == "outside-graph", included.toString())
     }
 
+    @Test
+    fun `a plugin jar with a nested implementation jar skips a test change and an unreached nested class and runs a reached one`() {
+        SmokeReachFixture.nestedModule(projectDir)
+        GitFixture.init(projectDir)
+
+        ImpactFixture.file(projectDir, "src/test/java/app/CalcTest.java", ImpactFixture.test("CalcTest", "new Calc().add(2, 3);"))
+        val testOnly = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+        assertContains(testOnly.output, "TestImpact smoke: skip (unreached)")
+
+        GitFixture.git(projectDir, "checkout", "--", "src/test/java/app/CalcTest.java")
+        ImpactFixture.file(projectDir, "src/main/java/app/Other.java", "package app;\n\npublic class Other {\n    public String name() { return \"other2\"; }\n}\n")
+        val unreached = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+        assertContains(unreached.output, "TestImpact smoke: skip (unreached)")
+        assertEquals("skip", SmokeReachFixture.json(projectDir)["decision"])
+
+        ImpactFixture.file(projectDir, "src/main/java/app/Calc.java", ImpactFixture.calc(2))
+        val reached = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+        assertContains(reached.output, "TestImpact smoke: run (reached)")
+        assertEquals("reached", SmokeReachFixture.json(projectDir)["reason"])
+    }
+
+    @Test
+    fun `the configuration cache is reused and answers the same for a nested implementation jar`() {
+        SmokeReachFixture.nestedModule(projectDir)
+        GitFixture.init(projectDir)
+        ImpactFixture.file(projectDir, "src/main/java/app/Other.java", "package app;\n\npublic class Other {\n    public String name() { return \"other2\"; }\n}\n")
+
+        val first = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+        val second = SmokeReachFixture.run(projectDir, null, "testImpactSmokeReach")
+
+        assertContains(first.output, "TestImpact smoke: skip (unreached)")
+        assertContains(second.output, "Reusing configuration cache")
+        assertContains(second.output, "TestImpact smoke: skip (unreached)")
+        assertEquals("unreached", SmokeReachFixture.json(projectDir)["reason"])
+    }
+
     private companion object {
         const val UTIL = "b/src/main/java/b/Util.java"
     }

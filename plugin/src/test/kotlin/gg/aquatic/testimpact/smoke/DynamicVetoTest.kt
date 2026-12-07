@@ -63,6 +63,35 @@ class DynamicVetoTest {
         assertEquals(name("app.Main"), hit.className)
     }
 
+    private fun findWith(root: String, loaders: Set<String>, rules: SeedRules = SeedRules.NONE): DynamicHit? =
+        DynamicVeto.find(graph, inputs, rules, listOf(name(root)), emptySet(), loaders.map(::name).toSet())
+
+    @Test
+    fun `a loader class of a plugin with a named nested root does not veto, by reflection or as a class loader`() {
+        assertNull(findWith("dyn.DynMain", setOf("dyn.Loader")))
+        assertNull(findWith("dyn.LoaderMain", setOf("dyn.CustomLoader")))
+    }
+
+    @Test
+    fun `a class that is no loader class still vetoes beside the exempt ones`() {
+        val hit = assertNotNull(findWith("dyn.ServiceMain", setOf("dyn.Loader")))
+        assertEquals(name("dyn.ServiceMain"), hit.className)
+    }
+
+    @Test
+    fun `a listed dynamic package vetoes a loader class`() {
+        val rules = SeedRules.of(listOf(name("dyn")), emptyList())
+        val hit = assertNotNull(findWith("dyn.DynMain", setOf("dyn.Loader"), rules))
+        assertEquals(name("dyn.DynMain"), hit.className)
+    }
+
+    @Test
+    fun `an unreadable loader class still vetoes`() {
+        val loader = name("dyn.Loader")
+        val hit = assertNotNull(DynamicVeto.find(graph, inputs, SeedRules.NONE, listOf(name("dyn.DynMain")), setOf(loader), setOf(loader)))
+        assertEquals(loader, hit.className)
+    }
+
     @Test
     fun `a class file that cannot be read is a veto when a root reaches it`() {
         val missing = name("lib.Unreadable")

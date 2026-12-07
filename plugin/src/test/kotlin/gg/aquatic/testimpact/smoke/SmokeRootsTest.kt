@@ -72,6 +72,21 @@ class SmokeRootsTest {
     }
 
     @Test
+    fun `a nested jar follows the jar that holds it`() {
+        val plugin = jar("plugin.jar", mapOf("plugin.yml" to "main: p.Main\n".toByteArray()))
+        val pluginNested = jar("n1.jar", mapOf("a/A.class" to byteArrayOf(1)))
+        val library = jar("lib.jar", mapOf("l/L.class" to byteArrayOf(1)))
+        val libraryNested = jar("n2.jar", mapOf("b/B.class" to byteArrayOf(1)))
+        val broken = directory.resolve("broken.jar")
+        Files.write(broken, "not a zip".toByteArray())
+        val brokenNested = jar("n3.jar", mapOf("c/C.class" to byteArrayOf(1)))
+        val nestedIn = mapOf(pluginNested to plugin, libraryNested to library, brokenNested to broken)
+        val roots = SmokeRoots.read(listOf(plugin, pluginNested, library, libraryNested, broken, brokenNested), nestedIn)
+        assertEquals(listOf(library, libraryNested), roots.harness)
+        assertEquals(1, roots.problems.size)
+    }
+
+    @Test
     fun `an element with a descriptor problem is not harness`() {
         val broken = directory.resolve("broken.jar")
         Files.write(broken, "not a zip".toByteArray())
