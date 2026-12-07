@@ -198,7 +198,10 @@ internal object SmokeReach {
             FullRunRule.UNKNOWN_FILE_TYPE in FallbackRules.firedBy(detection.copy(files = listOf(file))) &&
                 !(isNarrowedData(file) && sides(file).isNotEmpty() && !named(file, request))
         }
-        return unknown?.let { run(SmokeReason.UNKNOWN_FILE, it.path) }
+        return unknown?.let {
+            val byName = isNarrowedData(it) && sides(it).isNotEmpty()
+            run(SmokeReason.UNKNOWN_FILE, if (byName) "${it.path} is named by a build script or the build logic" else it.path)
+        }
     }
 
     /**
