@@ -120,6 +120,8 @@ internal object FallbackRules {
      * for a file outside every source tree that may be test data (anything but documentation and repository metadata):
      * the selection ignores such a file, but a recorded green result cannot vouch for it. Empty when nothing fired.
      * Judged without a task's reach: a data file no script of the task names still fires, a result cannot vouch for it.
+     * This stays the result-cache judgement for every changed data file, an API dump too; a caller that asks what can
+     * read a file by its name (a Test task, the smoke reach) narrows on top of it.
      */
     fun firedBy(detection: ChangeDetection): Set<FullRunRule> = when (detection) {
         is ChangeDetection.Unknown -> setOfNotNull(forChanges(detection)?.rule)

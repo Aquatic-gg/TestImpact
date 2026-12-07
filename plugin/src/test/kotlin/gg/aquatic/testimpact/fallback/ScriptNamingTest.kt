@@ -44,6 +44,17 @@ class ScriptNamingTest {
     }
 
     @Test
+    fun `a project name does not name the ABI dump of its module but a path or the file name does`() {
+        val script = "dependencies { implementation(project(\":core\")) }\ninclude(\"core\")\nval m = 'core'"
+        assertFalse(names("core/api/core.api", script, scriptDir = ""))
+        assertFalse(names("lib/api/jvm/lib.api", "include(\"lib\")", scriptDir = ""))
+        assertTrue(names("core/api/core.api", "val f = file(\"api/core.api\")"))
+        assertTrue(names("core/api/core.api", "val f = rootProject.file(\"core/api\")", scriptDir = ""))
+        assertTrue(names("core/api/core.api", "val f = \"core.api\"", scriptDir = ""))
+        assertTrue(names("api/api/api.api", "from(\"api\")", scriptDir = "api"))
+    }
+
+    @Test
     fun `a literal of 100,000 characters is read without overflowing the stack`() {
         val plain = "a".repeat(100_000)
         val escaped = "\\\"".repeat(50_000)

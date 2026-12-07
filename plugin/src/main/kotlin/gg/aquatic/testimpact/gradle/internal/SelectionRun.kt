@@ -10,7 +10,6 @@ import gg.aquatic.testimpact.change.internal.RepoPaths
 import gg.aquatic.testimpact.escalation.EscalationWiring
 import gg.aquatic.testimpact.escalation.state.RedState
 import gg.aquatic.testimpact.escalation.state.RedStateFile
-import gg.aquatic.testimpact.fallback.BuildReach
 import gg.aquatic.testimpact.fallback.DependencyDiff
 import gg.aquatic.testimpact.fallback.FallbackCapture
 import gg.aquatic.testimpact.fallback.FallbackFacts
@@ -23,7 +22,7 @@ import gg.aquatic.testimpact.fallback.LogicScript
 import gg.aquatic.testimpact.fallback.LogicVerdict
 import gg.aquatic.testimpact.fallback.ModuleReach
 import gg.aquatic.testimpact.fallback.RunRecord
-import gg.aquatic.testimpact.fallback.ScriptNaming
+import gg.aquatic.testimpact.fallback.ScriptDataNaming
 import gg.aquatic.testimpact.fallback.ScriptReach
 import gg.aquatic.testimpact.fallback.TaskReach
 import gg.aquatic.testimpact.gradle.ClassGraphService
@@ -63,7 +62,6 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import org.gradle.util.GradleVersion
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.Callable
@@ -116,9 +114,6 @@ internal class SelectionRun private constructor(
 
     /** The build-tree identity of the Test task, the key of the in-build hand-off to its run ([TaskKey]). */
     val taskKey: String get() = TaskKey.of(buildTreePath, taskPath.substringAfterLast(':'))
-
-    /** A build script read from the worktree: [content] null when it [exists] but could not be read. */
-    private class ScriptText(val content: String?, val exists: Boolean)
 
     /**
      * Never throws an [Exception]: a failure becomes an `analysis-error` decision that carries it in
@@ -409,26 +404,7 @@ internal class SelectionRun private constructor(
         val buildLogic = buildLogicOf(settings, inputs, resolved, top, rootDir)
         val moduleScripts = if (scripts) moduleScripts(settings, inputs, detection as ChangeDetection.Known, input, top) else null
         if (!data) return TaskReach(false, buildLogic, scripts = moduleScripts)
-        val texts = HashMap<String, ScriptText>()
         val ownScripts = scriptFiles.map { paths.relativize(it.toPath()) }
-        val textOf = { script: String ->
-            texts.getOrPut(script) {
-                if (Files.isRegularFile(top.resolve(script))) {
-                    ScriptText(inputs.scriptContent(top, script), exists = true)
-                } else {
-                    ScriptText(null, exists = false)
-                }
-            }
-        }
-        // Whether one of the scripts holds what [test] looks for; a script outside the repository, or one that exists
-        // but cannot be read, holds everything.
-        val anyScript = { scripts: List<String?>, test: (script: String, text: String) -> Boolean ->
-            scripts.any { script ->
-                if (script == null) return@any true
-                val text = textOf(script)
-                text.exists && (text.content == null || test(script, text.content))
-            }
-        }
         // A data file is named by an input of the Test task or the value of a property it sets, by a script above it or
         // of the task's project, by a script one of those applies, or by the build logic, which may run for any
         // project; build logic that cannot be read names everything. The inputs are read when the first data file asks.
@@ -440,13 +416,15 @@ internal class SelectionRun private constructor(
             }
             InputNaming(top, given.inputFiles, given.propertyValues, given.workingDir, given.unreadable != null)
         }
-        val dataNamed = { path: String ->
-            inputNaming.names(path) || anyScript((ownScripts + ScriptNaming.scriptsAbove(path)).distinct()) { script, text ->
-                val scriptDir = script.substringBeforeLast('/', "")
-                ScriptNaming.names(path, scriptDir, text) ||
-                    (rootDir != null && BuildReach.appliesUnknown(inputs.logicSources(top, rootDir), rootDir, scriptDir, text))
-            } || rootDir == null || inputs.namedByLogic(top, rootDir, path)
-        }
+        val scriptNaming = ScriptDataNaming(
+            top,
+            rootDir,
+            ownScripts,
+            { script -> inputs.scriptContent(top, script) },
+            { root -> inputs.logicSources(top, root) },
+            { root, path -> inputs.namedByLogic(top, root, path) },
+        )
+        val dataNamed = { path: String -> inputNaming.names(path) || scriptNaming.names(path) }
         return TaskReach(true, buildLogic, dataNamed, moduleScripts)
     }
 

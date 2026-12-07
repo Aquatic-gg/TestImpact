@@ -18,6 +18,7 @@ internal object ScriptNaming {
     private val LITERAL = Regex(""""((?:[^"\\\r\n]|\\.)*+)"|'((?:[^'\\\r\n]|\\.)*+)'""")
     private val SCRIPTS = listOf("build.gradle.kts", "build.gradle")
     private const val SRC = "src"
+    private const val API = "api"
 
     /**
      * @param path repo-relative path of the data file, `/` separators.
@@ -48,11 +49,16 @@ internal object ScriptNaming {
         }
     }
 
-    /** The lower-case segments of [path] up to and including the set after its last `src/<set>/`. */
+    /**
+     * The lower-case segments of [path] up to and including the set after its last `src/<set>/`; for an ABI dump (no
+     * `src` folder) the module folders above its last `api` folder, so `project(":core")` does not name `core/api/core.api`.
+     */
     private fun aboveSet(path: String): Set<String> {
         val segments = path.lowercase().split('/')
-        val src = segments.indices.lastOrNull { segments[it] == SRC && segments.size - it >= 3 } ?: return emptySet()
-        return segments.subList(0, src + 2).toSet()
+        val src = segments.indices.lastOrNull { segments[it] == SRC && segments.size - it >= 3 }
+        if (src != null) return segments.subList(0, src + 2).toSet()
+        val api = segments.dropLast(1).lastIndexOf(API)
+        return if (api > 0) segments.subList(0, api).toSet() else emptySet()
     }
 
     private fun PathForm.isSingleDirectoryIn(above: Set<String>): Boolean =
