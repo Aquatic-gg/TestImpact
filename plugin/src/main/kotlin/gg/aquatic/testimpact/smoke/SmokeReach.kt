@@ -152,14 +152,15 @@ internal object SmokeReach {
     }
 
     /**
-     * The classes of each plugin jar whose nested jar holds a class that a descriptor-like resource of the two names:
-     * the loader hands over to that class. A jar whose nested jar names no such class, or whose scan fails, is not in it.
+     * The classes of each plugin jar whose nested jar holds a class that a descriptor-like resource of the plugin jar
+     * itself names: the loader hands over to that class. A resource of the nested jar does not count, it is not what
+     * the loader reads. A jar whose resources name no such class, or whose scan fails, is not in it.
      */
     private fun loaderClasses(request: SmokeRequest): Set<String> {
         val loaders = HashSet<String>()
         for ((nested, outer) in request.nested) {
             val inside = (request.scan(listOf(nested)) as? ClassGraphResult.Known)?.graph?.classes ?: continue
-            val seeds = (request.seedScan(listOf(outer, nested)) as? SeedResult.Known)?.inputs ?: continue
+            val seeds = (request.seedScan(listOf(outer)) as? SeedResult.Known)?.inputs ?: continue
             val named = seeds.resources.any { resource -> resource.descriptor && resource.tokens.any { it in inside } }
             if (!named) continue
             val own = request.scan(listOf(outer)) as? ClassGraphResult.Known ?: continue

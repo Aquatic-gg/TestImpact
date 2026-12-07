@@ -46,7 +46,11 @@ class NestedSmokeReachTest {
      * A plugin jar holding a loader (`dyn.DynMain`, `dyn.Loader`) and the jar of the other fixture classes nested at the
      * Waves entry; [entrypoint] is the class its loader manifest names, none for no manifest.
      */
-    private fun pluginJar(entrypoint: String? = name("app.Main"), nestedBytes: ByteArray? = null): Path {
+    private fun pluginJar(
+        entrypoint: String? = name("app.Main"),
+        nestedBytes: ByteArray? = null,
+        nestedExtra: Map<String, ByteArray> = emptyMap(),
+    ): Path {
         val content = SmokeFixtures.universe(directory.resolve("content"), null).single()
         val loader = directory.resolve("loader")
         for (entry in loaderClasses) {
@@ -54,7 +58,7 @@ class NestedSmokeReachTest {
             target.parent.createDirectories()
             Files.move(content.resolve("gg/aquatic/testimpact/smoke/fixture/$entry"), target)
         }
-        val nested = nestedBytes ?: pack(content, directory.resolve("implementation.jar")).readBytes()
+        val nested = nestedBytes ?: pack(content, directory.resolve("implementation.jar"), nestedExtra).readBytes()
         val extra = LinkedHashMap<String, ByteArray>()
         extra["plugin.yml"] = "name: Nested\nmain: ${name("dyn.DynMain")}\n".toByteArray()
         extra[NestedJars.IMPLEMENTATION_ENTRY] = nested
@@ -113,6 +117,13 @@ class NestedSmokeReachTest {
     @Test
     fun `a nested jar whose entrypoint no resource names keeps the loader as a dynamic veto`() {
         val decision = decide(pluginJar(entrypoint = null), main(name("app.Main")))
+        assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
+    }
+
+    @Test
+    fun `a services file inside the nested jar does not exempt the loader`() {
+        val services = mapOf("META-INF/services/java.lang.Runnable" to "${name("app.Main")}\n".toByteArray())
+        val decision = decide(pluginJar(entrypoint = null, nestedExtra = services), main(name("app.Main")))
         assertEquals(SmokeReason.DYNAMIC_LOADING, decision.reason, decision.detail)
     }
 

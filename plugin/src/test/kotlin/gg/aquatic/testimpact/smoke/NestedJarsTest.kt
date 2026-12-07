@@ -73,15 +73,45 @@ class NestedJarsTest {
     }
 
     @Test
-    fun `changed content is a new file and the old one is pruned`() {
+    fun `changed content replaces the file of the same name`() {
         val dir = temp.resolve("work")
         val old = NestedJars.expand(listOf(jar("plugin.jar", mapOf(NestedJars.IMPLEMENTATION_ENTRY to inner))), dir).elements[1]
         val changed = zip(mapOf("p/Impl.class" to byteArrayOf(9)))
 
         val next = NestedJars.expand(listOf(jar("plugin.jar", mapOf(NestedJars.IMPLEMENTATION_ENTRY to changed))), dir).elements[1]
 
-        assertTrue(old != next)
+        assertEquals(old, next)
+        assertContentEquals(changed, next.readBytes())
         assertEquals(listOf(next.fileName.toString()), expandedFiles(dir))
+    }
+
+    @Test
+    fun `a replace that fails leaves a file named after the content and prunes the rest`() {
+        val plugin = jar("plugin.jar", mapOf(NestedJars.IMPLEMENTATION_ENTRY to inner))
+        val dir = temp.resolve("work")
+        val blocker = dir.resolve("nested").resolve(NestedJars.stableName(plugin) + ".jar")
+        blocker.resolve("held").createDirectories()
+
+        val first = NestedJars.expand(listOf(plugin), dir).elements[1]
+        val again = NestedJars.expand(listOf(plugin), dir).elements[1]
+
+        assertTrue(first.fileName.toString().startsWith(NestedJars.stableName(plugin) + "-"))
+        assertEquals(first, again)
+        assertContentEquals(inner, first.readBytes())
+    }
+
+    @Test
+    fun `stale parts are pruned`() {
+        val plugin = jar("plugin.jar", mapOf(NestedJars.IMPLEMENTATION_ENTRY to inner))
+        val dir = temp.resolve("work")
+        val nested = dir.resolve("nested").createDirectories()
+        val part = nested.resolve("expand123.part")
+        part.writeBytes(byteArrayOf(1))
+
+        NestedJars.expand(listOf(plugin), dir)
+
+        assertTrue(!part.exists())
+        assertEquals(1, nested.listDirectoryEntries().size)
     }
 
     @Test

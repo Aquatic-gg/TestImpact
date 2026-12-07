@@ -15,7 +15,7 @@ import gg.aquatic.testimpact.seed.internal.PackageNames
  * class names in a string constant. A class file that cannot be read has no facts, so a root that reaches it (by a
  * reference of a readable class, or as a root itself) vetoes: what it loads is unknown.
  *
- * [loaderClasses] are the classes of a plugin jar whose nested jar holds a root that a resource names: the loader hands
+ * [loaderClasses] are the classes of a plugin jar whose nested jar holds a root that a resource of the plugin jar names: the loader hands
  * over to that known class, so the loader does not veto by what it reflects; the walk still goes through it.
  */
 internal object DynamicVeto {
