@@ -4,6 +4,7 @@ import gg.aquatic.testimpact.fallback.InputNaming
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.Test as GradleTest
 import org.gradle.testfixtures.ProjectBuilder
+import org.gradle.process.CommandLineArgumentProvider
 import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.nio.file.Files
@@ -68,6 +69,32 @@ class TestInputCaptureTest {
         test.systemProperties = mapOf("file.encoding" to "UTF-8")
 
         assertFalse(names(TestInputCapture.of(project, test).read(), project))
+    }
+
+    @Test
+    fun `a -D argument of an argument provider names the data file`() {
+        val project = project()
+        val test = testTask(project)
+        val file = project.projectDir.resolve(csv).absolutePath
+        test.jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dtables.file=$file", "--other") })
+
+        val captured = TestInputCapture.of(project, test).read()
+
+        assertNull(captured.unreadable)
+        assertContains(captured.propertyValues, file)
+        assertTrue(names(captured, project))
+    }
+
+    @Test
+    fun `an argument provider that throws is unreadable and names every data file`() {
+        val project = project()
+        val test = testTask(project)
+        test.jvmArgumentProviders.add(CommandLineArgumentProvider { throw IllegalStateException("gone") })
+
+        val captured = TestInputCapture.of(project, test).read()
+
+        assertEquals(IllegalStateException::class.java.name, captured.unreadable)
+        assertTrue(names(captured, project))
     }
 
     @Test

@@ -223,6 +223,24 @@ class FallbackRulesFunctionalTest {
     }
 
     @Test
+    fun `a project with java-gradle-plugin stores and reuses the configuration cache entry and its provider still names the data file`() {
+        project(
+            extra = "plugins.apply(\"java-gradle-plugin\")\n" +
+                "tasks.test { val dir = providers.gradleProperty(\"tablesDir\").get(); " +
+                "jvmArgumentProviders.add(CommandLineArgumentProvider { listOf(\"-Dtables.dir=\" + dir) }) }",
+            files = tablesFiles,
+        )
+        val first = build("test")
+        assertFalse(first.output.contains("full:"), first.output)
+        changeTable()
+
+        val second = build("test")
+
+        assertContains(second.output, "Reusing configuration cache")
+        FallbackFixture.assertFull(projectDir, second, "unknown-file-type", both)
+    }
+
+    @Test
     fun `a data file that a test input hands to the test runs everything on a reused configuration cache entry`() {
         project(
             extra = "tasks.test { inputs.dir(providers.gradleProperty(\"tablesDir\").map { file(it) }).withPropertyName(\"tables\") }",

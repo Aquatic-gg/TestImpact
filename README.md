@@ -20,7 +20,7 @@ Some links between code and tests do not show up in bytecode, so selection can m
 
 ## Usage
 
-The plugin id is `gg.aquatic.testimpact`. No release has been published yet; [Getting started](https://github.com/Aquatic-gg/TestImpact/wiki/Getting-started) shows how to resolve it from a checkout of this repository until then.
+The plugin id is `gg.aquatic.testimpact`. Releases are on the Gradle Plugin Portal; [Getting started](https://github.com/Aquatic-gg/TestImpact/wiki/Getting-started) shows the installation and how to resolve an unreleased change from a checkout of this repository.
 
 ```kotlin
 plugins {
