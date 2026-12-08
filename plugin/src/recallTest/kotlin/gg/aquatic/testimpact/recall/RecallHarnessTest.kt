@@ -149,12 +149,26 @@ class RecallHarnessTest {
         assertEquals(emptyList(), RecallGate.failures(run))
     }
 
+    /** No full rule, so only the snapshot check can see it: without the filter the `NONE` state is a fault of a fresh mode. */
+    private val idleNoSnapshot = SelectionRecord(null, "FULL", null, 0, null, null, incremental = IncrementalLine(State.NONE))
+
     @Test
     fun `a task that ran no test class promises no snapshot state to an incremental mode`() {
         val inner = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf())
-        val run = incrementalHarness(withIdleTask(inner, idleFirstRun), IncrementalScenario.FRESH).run()
+        val run = incrementalHarness(withIdleTask(inner, idleNoSnapshot), IncrementalScenario.FRESH).run()
         assertEquals(emptyList(), run.perMode.getValue("incremental-fresh").faults)
         assertEquals(emptyList(), RecallGate.failures(run))
+    }
+
+    @Test
+    fun `a task the oracle left no results for is not known to be idle and keeps its first-run fault`() {
+        val inner = FakeRuns(setOf("ATest"))
+        val runs = object : BuildRuns by inner {
+            override fun selecting(): SelectedRun =
+                inner.selecting().let { it.copy(records = it.records + ("lost:test" to idleFirstRun)) }
+        }
+        val run = harness(runs).run()
+        assertEquals(run.measured, run.mismatches.count { "harness fault" in it && "lost:test ran on the first-run fallback" in it })
     }
 
     @Test

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The recall harness no longer reports a harness fault for a task that ran no test class in the full run (such as the `test` task of a Waves `plugin-smoke` module, whose only class is tagged out of it). Such a task never reaches the actions that record a run history or a snapshot, so its first-run record and missing snapshot said nothing about the plugin. The selection rules are unchanged.
+
 ## [0.2.0] - 2026-12-08
 
 The release is 0.2.0, not 0.1.1: it adds opt-in settings and tasks (`incremental`, `resultCache`, `resultCacheTrust`, `order`, `autoForks`, `broadRules`, `testImpactBaseline`, `testImpactSmokeReach`, the `smoke` block, `-PtestImpact.baseRef`) and changes what a default run selects: the entries marked Behavioral narrow a full-run rule or tighten a veto, so a build that relied on the old behaviour needs `broadRules` or a re-check. One new setting is on by default: `quickFailFast` stops the quick phase at the first failing test, and `quickFailFast = false` restores the old behaviour. Existing configuration keeps working; the `report.json` schema version is unchanged (all new keys are additive).
