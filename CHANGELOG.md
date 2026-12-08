@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+The release is 0.2.0, not 0.1.1: it adds opt-in settings and tasks (`incremental`, `resultCache`, `resultCacheTrust`, `order`, `autoForks`, `quickFailFast`, `broadRules`, `testImpactBaseline`, `testImpactSmokeReach`, the `smoke` block, `-PtestImpact.baseRef`) and changes what a default run selects: the entries marked Behavioral narrow a full-run rule or tighten a veto, so a build that relied on the old behaviour needs `broadRules` or a re-check. Existing configuration keeps working; the `report.json` schema version is unchanged (all new keys are additive).
+
 ### Added
 
 - `testImpactSmokeReach` and the `testImpact { smoke { classpath; roots } }` block (opt-in): `build/reports/testimpact/smoke-reach.json` (schema 1) says `skip` only when no change can reach a class the smoke server loads, and `run` with a reason otherwise. See [Smoke reach](https://github.com/Aquatic-gg/TestImpact/wiki/Smoke-reach).
@@ -40,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- With `order` on, `testImpactOrdererJar` removes `testimpact-orderer-<8hex>.jar` files of another hash from `build/testimpact/orderer/`, so a plugin update no longer leaves stale orderer jars behind. See [Run order and durations](https://github.com/Aquatic-gg/TestImpact/wiki/Modes-and-red-runs#run-order-and-durations).
+- The recall harness reports a build failure that no task owns (a mutant, prior-edit or work tree build that failed outside a `Test` task) as a harness fault (a baseline run with such a failure is inconclusive and names it), so a build that fails after its tasks went green is no longer taken for a clean measurement. See [Recall and validation](https://github.com/Aquatic-gg/TestImpact/wiki/Recall-and-validation).
 - A top-level class or file facade (and a class nested in it) removed from a changed or renamed file of a module outside the task's classpath now selects the tests that still name it, like a deleted file already did; before, such a change selected nothing for that task when a kept class shared the file. See [How tests are selected](https://github.com/Aquatic-gg/TestImpact/wiki/How-tests-are-selected).
 - A test that still names a deleted class (or a class nested in it) in a string constant, a service file or a descriptor is selected when the class is deleted or removed from a file that stays, and also when a nested class is removed from a class that stays; before, the deleted name was skipped and the test was left out. The recall harness gains the mutant kind `delete_class` and a corpus case for it.
 - In a composite build the selection gate, the result-cache hand-off, the quick-phase outcome and the once-per-task warnings are keyed by the task's path in the build tree (`:incl:test`), not by its path inside its own build. A `Test` task of an included build with the same path as another build's task no longer takes that build's selection, for example when `-x :incl:testImpactSelectTest` left its own selection out. Stored files, report output and the build-cache key are unchanged.

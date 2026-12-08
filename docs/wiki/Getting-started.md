@@ -2,15 +2,15 @@
 
 ## Installation
 
-The plugin id is `gg.aquatic.testimpact`. Once a release is on the Gradle Plugin Portal, apply it from there:
+The plugin id is `gg.aquatic.testimpact`. Apply a release from the Gradle Plugin Portal:
 
 ```kotlin
 plugins {
-    id("gg.aquatic.testimpact") version "<version>"
+    id("gg.aquatic.testimpact") version "0.2.0"
 }
 ```
 
-No release has been published yet; see [Changelog](https://github.com/Aquatic-gg/TestImpact/blob/master/CHANGELOG.md) for released versions once there are any. Until then, build the plugin from a checkout of this repository and resolve it from the repository it stages:
+The released versions are listed in the [Changelog](https://github.com/Aquatic-gg/TestImpact/blob/master/CHANGELOG.md). To try a change that is not released yet, build the plugin from a checkout of this repository and resolve it from the repository it stages:
 
 ```
 ./gradlew publishDryRun
@@ -27,11 +27,11 @@ pluginManagement {
 }
 ```
 
-Then apply the plugin with the version the checkout is at, `0.1.0-SNAPSHOT` (the `version` in its `gradle.properties`):
+Then apply the plugin with the version the checkout is at, `0.2.1-SNAPSHOT` (the `version` in its `gradle.properties`):
 
 ```kotlin
 plugins {
-    id("gg.aquatic.testimpact") version "0.1.0-SNAPSHOT"
+    id("gg.aquatic.testimpact") version "0.2.1-SNAPSHOT"
 }
 ```
 
