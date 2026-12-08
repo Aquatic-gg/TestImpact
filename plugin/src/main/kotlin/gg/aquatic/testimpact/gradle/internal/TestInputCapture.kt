@@ -15,7 +15,8 @@ import java.util.concurrent.Callable
  * [gg.aquatic.testimpact.select.gradle.TestTaskCapture] does: resolving them while the configuration cache entry is
  * stored would freeze a classpath that a task lists lazily. The argument providers are asked while the value is
  * computed for the entry and kept as plain strings, because a third-party provider may hold a task and cannot be a
- * configuration cache value; their arguments are therefore as of configuration time. One that throws does not fail the
+ * configuration cache value; with the configuration cache on their arguments are therefore as of the time the entry is
+ * stored, without it they are read when the task runs. One that throws does not fail the
  * build: the failure is kept and [read] reports it as unreadable. It holds no project, task or provider object.
  */
 internal class TestInputCapture private constructor(
