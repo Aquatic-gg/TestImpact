@@ -10,4 +10,12 @@ internal data class SelectedRun(
     val problems: List<String> = emptyList(),
 ) {
     val executed: Set<String> get() = results.values.flatMapTo(linkedSetOf()) { it.executed }
+
+    /**
+     * The run without the records of the tasks of which the oracle [full] ran no test class, such as the `test` task of a smoke
+     * module whose only class is tagged out of it. Such a task has nothing to select and never reaches the actions that record
+     * a run history or a snapshot, so a first-run fallback or a missing snapshot on it says nothing about the plugin.
+     */
+    fun withoutIdleTasks(full: FullRun): SelectedRun =
+        copy(records = records.filterKeys { task -> full.results[task]?.executed?.isNotEmpty() == true })
 }
