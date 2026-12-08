@@ -128,6 +128,61 @@ class RecallHarnessTest {
         assertEquals(run.measured, run.mismatches.count { "harness fault" in it && "m:test" in it })
     }
 
+    /** [inner] plus a task such as a smoke module's `test` that runs no class and so records no run history and no snapshot. */
+    private fun withIdleTask(inner: BuildRuns, idleRecord: SelectionRecord): BuildRuns = object : BuildRuns by inner {
+        override fun full(): FullRun = inner.full().let { it.copy(results = it.results + ("smoke:test" to TestResults.EMPTY)) }
+
+        override fun selecting(): SelectedRun = inner.selecting().let { it.copy(records = it.records + ("smoke:test" to idleRecord)) }
+
+        override fun selecting(incremental: Boolean): SelectedRun =
+            inner.selecting(incremental).let { it.copy(records = it.records + ("smoke:test" to idleRecord)) }
+    }
+
+    private val idleFirstRun = SelectionRecord(
+        null, "FULL", "first-run", 0, null, null, incremental = IncrementalLine(State.NONE),
+    )
+
+    @Test
+    fun `a task that ran no test class is not a first-run fault of the selecting build`() {
+        val run = harness(withIdleTask(FakeRuns(setOf("ATest")), idleFirstRun)).run()
+        assertEquals(emptyList(), run.mismatches)
+        assertEquals(emptyList(), RecallGate.failures(run))
+    }
+
+    /** No full rule, so only the snapshot check can see it: without the filter the `NONE` state is a fault of a fresh mode. */
+    private val idleNoSnapshot = SelectionRecord(null, "FULL", null, 0, null, null, incremental = IncrementalLine(State.NONE))
+
+    @Test
+    fun `a task that ran no test class promises no snapshot state to an incremental mode`() {
+        val inner = IncrementalRuns(FakeRuns(setOf("ATest")), used, mutableListOf())
+        val run = incrementalHarness(withIdleTask(inner, idleNoSnapshot), IncrementalScenario.FRESH).run()
+        assertEquals(emptyList(), run.perMode.getValue("incremental-fresh").faults)
+        assertEquals(emptyList(), RecallGate.failures(run))
+    }
+
+    @Test
+    fun `a task the oracle left no results for is not known to be idle and keeps its first-run fault`() {
+        val inner = FakeRuns(setOf("ATest"))
+        val runs = object : BuildRuns by inner {
+            override fun selecting(): SelectedRun =
+                inner.selecting().let { it.copy(records = it.records + ("lost:test" to idleFirstRun)) }
+        }
+        val run = harness(runs).run()
+        assertEquals(run.measured, run.mismatches.count { "harness fault" in it && "lost:test ran on the first-run fallback" in it })
+    }
+
+    @Test
+    fun `a task that ran test classes is still a first-run fault`() {
+        val inner = FakeRuns(setOf("ATest"))
+        val runs = object : BuildRuns by inner {
+            override fun full(): FullRun = inner.full().let { it.copy(results = it.results + ("n:test" to TestResults(setOf("NTest"), emptySet()))) }
+            override fun selecting(): SelectedRun =
+                inner.selecting().let { it.copy(records = it.records + ("n:test" to idleFirstRun)) }
+        }
+        val run = harness(runs).run()
+        assertEquals(run.measured, run.mismatches.count { "harness fault" in it && "n:test ran on the first-run fallback" in it })
+    }
+
     @Test
     fun `a mutant that does not compile is stillborn and never runs the selecting build`() {
         val run = harness(FakeRuns(setOf("ATest"), compiles = false)).run()

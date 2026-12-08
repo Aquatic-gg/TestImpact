@@ -76,7 +76,7 @@ internal class RecallHarness(
                 if (!full.compiled) {
                     full to MutantObservation(mutant, compiled = false)
                 } else {
-                    full to observe(mutant, full, runs.selecting(), baselineFailures, mismatches)
+                    full to observe(mutant, full, runs.selecting().withoutIdleTasks(full), baselineFailures, mismatches)
                 }
             } ?: continue
             observations += oracle.second
@@ -123,7 +123,8 @@ internal class RecallHarness(
             track.ready.enter()
             val builds = track.ready.builds ?: runs
             val observation = withMutant(mutant, track.ready.root ?: project) {
-                val selected = if (track.mode.resultCache) builds.cached(track.ready.trust) else builds.selecting(track.mode.incremental)
+                val selected = (if (track.mode.resultCache) builds.cached(track.ready.trust) else builds.selecting(track.mode.incremental))
+                    .withoutIdleTasks(full)
                 track.faults += stateFaults(track, mutant, selected)
                 track.faults += track.ready.faults(mutant, full.failing - baselineFailures)
                 observe(mutant, full, selected, baselineFailures, track.faults, builds, fromScratch = track.mode.resultCache)
