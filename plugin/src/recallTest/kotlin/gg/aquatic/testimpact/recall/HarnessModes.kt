@@ -27,32 +27,39 @@ internal object HarnessModes {
      * The file of the first planned constant mutant in a Kotlin file of [project] that can take the [ClockedConstant] and whose
      * mutant sits at or above the inserted line, so it survives the edit; null when none does.
      */
-    fun constantFile(project: Path, planned: List<Mutant>): String? = planned.firstOrNull {
-        if (it.kind != MutantKind.CHANGE_CONSTANT || !it.path.endsWith(".kt")) return@firstOrNull false
-        val line = KeyInputEdit.CONSTANT.insertionLine(project.resolve(it.path))
-        line != null && it.line <= line
-    }?.path
+    fun constantFile(project: Path, planned: List<Mutant>): String? = constantCandidates(project, planned).firstOrNull()
+
+    private fun constantCandidates(project: Path, planned: List<Mutant>): List<String> {
+        val lines = HashMap<String, Int?>()
+        return planned.filter {
+            if (it.kind != MutantKind.CHANGE_CONSTANT || !it.path.endsWith(".kt")) return@filter false
+            val line = lines.getOrPut(it.path) { KeyInputEdit.CONSTANT.insertionLine(project.resolve(it.path)) }
+            line != null && it.line <= line
+        }.map { it.path }.distinct()
+    }
 
     /**
-     * The file each [KeyInputEdit] of [project] changes: the [constantFile], then the first two other production Kotlin files,
-     * in plan order, that [ClassProperty] can edit, that have a planned mutant above the inserted line and whose class is no
-     * service provider of its module and is not spelled as a string literal in a Kotlin or Java source of [project], for
-     * [KeyInputEdit.DURATION] and [KeyInputEdit.TRUSTED]. A test reaches a provider only through the service loader and a
-     * class named in a string only through reflection by name (`Class.forName("a.B")`). The cache refuses a service loader
-     * and a lookup the class does not prove constant, and no trust lifts that; the filter cannot tell a constant lookup from
-     * those, so it keeps every spelled-out class out and the mutants of a class that could never show a reused class are
-     * not planned. An edit without a file is left out.
+     * The files each [KeyInputEdit] of [project] may change, in plan order: for [KeyInputEdit.CONSTANT] every Kotlin file that
+     * passes [constantFile]; for [KeyInputEdit.DURATION] and [KeyInputEdit.TRUSTED] every production Kotlin file that
+     * [ClassProperty] can edit, that has a planned mutant above the inserted line and whose class is no service provider of its
+     * module and is not spelled as a string literal in a Kotlin or Java source of [project]. A test reaches a provider only
+     * through the service loader and a class named in a string only through reflection by name (`Class.forName("a.B")`). The
+     * cache refuses a service loader and a lookup the class does not prove constant, and no trust lifts that; the filter cannot
+     * tell a constant lookup from those, so it keeps every spelled-out class out. Which candidate each edit takes is decided by
+     * [ResultCachePreparation], once it knows what the primed tree reuses. An edit without a candidate is left out.
      */
-    fun keyInputs(project: Path, planned: List<Mutant>): Map<KeyInputEdit, String> {
-        val constant = constantFile(project, planned)
+    fun keyInputCandidates(project: Path, planned: List<Mutant>): Map<KeyInputEdit, List<String>> {
+        val constants = constantCandidates(project, planned)
         val spelled = lazy { spelledNames(project) }
         val classes = planned.groupBy { it.path }.filter { (path, mutants) ->
-            path != constant && path.endsWith(".kt") && "/src/main/" in "/$path" && editable(project, path, mutants, spelled)
-        }.keys.take(2)
+            path.endsWith(".kt") && "/src/main/" in "/$path" && editable(project, path, mutants, spelled)
+        }.keys.toList()
         return buildMap {
-            constant?.let { put(KeyInputEdit.CONSTANT, it) }
-            classes.getOrNull(0)?.let { put(KeyInputEdit.DURATION, it) }
-            classes.getOrNull(1)?.let { put(KeyInputEdit.TRUSTED, it) }
+            if (constants.isNotEmpty()) put(KeyInputEdit.CONSTANT, constants)
+            if (classes.isNotEmpty()) {
+                put(KeyInputEdit.DURATION, classes)
+                put(KeyInputEdit.TRUSTED, classes)
+            }
         }
     }
 

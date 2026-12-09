@@ -5,7 +5,7 @@ import java.util.Locale
 /**
  * Text and JSON forms of a run. The aggregate-only form carries counts and ratios per kind and nothing that names a class,
  * file, scenario or path, so numbers of a private project can be published. [modes] holds every harness mode that ran, by id, and
- * adds a section per mode: its own counts and recall, and outside the aggregate form its faults and escapes.
+ * adds a section per mode: its own counts and recall, and outside the aggregate form its faults and escapes. The skip reasons of a mode hold counts only, so they stay in the aggregate form.
  */
 internal class RecallReport(
     private val header: ReportHeader,
@@ -34,7 +34,10 @@ internal class RecallReport(
         if (modes.isNotEmpty()) {
             appendLine()
             appendLine("modes:")
-            modes.values.forEach { appendLine("  ${modeLine(it)}") }
+            modes.values.forEach { mode ->
+                appendLine("  ${modeLine(mode)}")
+                mode.skips.forEach { appendLine("  ${mode.id} skipped: $it") }
+            }
         }
         if (aggregateOnly) return@buildString
         modes.values.forEach { mode ->
@@ -106,14 +109,15 @@ internal class RecallReport(
     private fun modeLine(mode: ModeRun): String {
         val m = mode.score.total
         return "${mode.id}: planned ${mode.planned}, measured ${mode.measured}, killed ${m.killed}, caught ${m.caught}, " +
-            "escaped ${m.escaped}, flaky ${m.flaky}, faults ${mode.faults.size}, recall ${percent(m.recall)}"
+            "escaped ${m.escaped}, flaky ${m.flaky}, faults ${mode.faults.size}, skipped ${mode.skips.size}, recall ${percent(m.recall)}"
     }
 
     private fun modeJson(mode: ModeRun, aggregateOnly: Boolean): String {
         val faults = if (aggregateOnly) "" else ",\"faultMessages\":[${mode.faults.joinToString(",") { quote(it) }}]"
         val escaped = if (aggregateOnly) "" else ",\"escaped\":[${mode.score.escaped.joinToString(",") { escapeJson(it) }}]"
+        val skips = ",\"skips\":[${mode.skips.joinToString(",") { quote(it) }}]"
         return "{\"planned\":${mode.planned},\"measured\":${mode.measured},\"faults\":${mode.faults.size}," +
-            "\"metrics\":${metricsJson(mode.score.total)}$faults$escaped}"
+            "\"metrics\":${metricsJson(mode.score.total)}$faults$skips$escaped}"
     }
 
     private fun escapeLine(escape: ClassifiedMutant): String {

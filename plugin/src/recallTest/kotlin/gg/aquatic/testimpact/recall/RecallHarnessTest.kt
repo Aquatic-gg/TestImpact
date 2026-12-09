@@ -623,6 +623,18 @@ class RecallHarnessTest {
         return RecallHarness(temp, runs, seed = 4, budget = budget, modes = listOf(GitDiffMode, ResultCacheMode))
     }
 
+    /** The file each key-input edit takes when every candidate qualifies: the first of each, the second class for the trusted edit. */
+    private fun firstCandidates(planned: List<Mutant>): Map<KeyInputEdit, String> {
+        val candidates = HarnessModes.keyInputCandidates(temp, planned)
+        val constant = candidates[KeyInputEdit.CONSTANT]?.firstOrNull()
+        val classes = candidates[KeyInputEdit.DURATION].orEmpty().filter { it != constant }
+        return buildMap {
+            constant?.let { put(KeyInputEdit.CONSTANT, it) }
+            classes.getOrNull(0)?.let { put(KeyInputEdit.DURATION, it) }
+            classes.getOrNull(1)?.let { put(KeyInputEdit.TRUSTED, it) }
+        }
+    }
+
     private fun assertSourcesRestored() {
         for ((path, text) in cacheSources) assertContentEquals(text.toByteArray(), Files.readAllBytes(temp.resolve(path)), path)
     }
@@ -631,7 +643,7 @@ class RecallHarnessTest {
     fun `the result cache mode primes three green builds, builds on a first run and catches what the selection runs`() {
         val runs = CachedRuns()
         val harness = cacheHarness(runs)
-        val inputs = HarnessModes.keyInputs(temp, harness.plan())
+        val inputs = firstCandidates(harness.plan())
         val run = harness.run()
         val mode = run.perMode.getValue("result-cache")
         assertEquals(emptyList(), mode.faults)
@@ -692,8 +704,8 @@ class RecallHarnessTest {
 
     /** The result cache mode as the corpus runs it, with [narrowing] as the only narrowing to vouch for. */
     private val narrowedMode = object : HarnessMode by ResultCacheMode {
-        override fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> =
-            ResultCacheMode.sample(planned, environment, listOf(narrowing))
+        override fun sample(planned: List<Mutant>, environment: ModeEnvironment, ready: PreparedMode): List<Mutant> =
+            ResultCacheMode.sample(planned, environment.project, ready.keyInputs, listOf(narrowing))
 
         override fun prepare(environment: ModeEnvironment): PreparedMode = ResultCachePreparation.of(environment, listOf(narrowing))
     }
@@ -734,7 +746,7 @@ class RecallHarnessTest {
     fun `an edited file none of whose mutants compiles is a fault of its own`() {
         val run = cacheHarness(CachedRuns(uncompiled = setOf(gateRelative, pickRelative))).run()
         val faults = run.perMode.getValue("result-cache").faults
-        val inputs = HarnessModes.keyInputs(temp, cacheHarness(CachedRuns()).plan())
+        val inputs = firstCandidates(cacheHarness(CachedRuns()).plan())
         assertEquals(
             listOf(KeyInputEdit.DURATION, KeyInputEdit.TRUSTED).map {
                 "harness fault, no mutant of ${inputs.getValue(it)} compiled and applied, so the ${it.label} edit was never checked"
