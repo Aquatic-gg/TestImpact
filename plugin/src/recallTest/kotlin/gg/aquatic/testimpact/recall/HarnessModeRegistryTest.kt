@@ -50,8 +50,7 @@ class HarnessModeRegistryTest {
             val others = (1..10).map { Mutant(kinds[it % kinds.size], "b/src/main/kotlin/Q$it.kt", it) }
             val constants = (1..8).map { Mutant(MutantKind.CHANGE_CONSTANT, "a/src/main/kotlin/Defaults.kt", it) }
             val planned = others + constants
-            val constantFile = HarnessModes.constantFile(directory, planned)
-            assertEquals("a/src/main/kotlin/Defaults.kt", constantFile)
+            val constantFile = "a/src/main/kotlin/Defaults.kt"
             val candidates = HarnessModes.keyInputCandidates(directory, planned)
             assertEquals(listOf("a/src/main/kotlin/Defaults.kt"), candidates[KeyInputEdit.CONSTANT])
             val inputs = mapOf(KeyInputEdit.CONSTANT to "a/src/main/kotlin/Defaults.kt")
@@ -148,8 +147,8 @@ class HarnessModeRegistryTest {
                 Mutant(MutantKind.CHANGE_CONSTANT, "b/src/main/kotlin/Plain.kt", 2),
             )
 
-            assertEquals("b/src/main/kotlin/Plain.kt", HarnessModes.constantFile(directory, planned))
-            assertNull(HarnessModes.constantFile(directory, planned.take(1)))
+            assertEquals(listOf("b/src/main/kotlin/Plain.kt"), HarnessModes.keyInputCandidates(directory, planned)[KeyInputEdit.CONSTANT])
+            assertNull(HarnessModes.keyInputCandidates(directory, planned.take(1))[KeyInputEdit.CONSTANT])
         } finally {
             Workspace.deleteTree(directory)
         }
@@ -160,7 +159,6 @@ class HarnessModeRegistryTest {
         val planned = mutants()
 
         assertEquals(planned.take(8), ResultCacheMode.sample(planned, Path.of("."), emptyMap(), Narrowing.CORPUS))
-        assertNull(HarnessModes.constantFile(Path.of("."), planned))
         assertEquals(emptyMap(), HarnessModes.keyInputCandidates(Path.of("."), planned))
     }
 

@@ -23,12 +23,7 @@ internal object HarnessModes {
     /** The file the scenarios' prior edit changes: that of the first planned mutant in code, null when there is none. */
     fun priorFile(planned: List<Mutant>): String? = planned.firstOrNull { PriorEdit.supports(it.path) }?.path
 
-    /**
-     * The file of the first planned constant mutant in a Kotlin file of [project] that can take the [ClockedConstant] and whose
-     * mutant sits at or above the inserted line, so it survives the edit; null when none does.
-     */
-    fun constantFile(project: Path, planned: List<Mutant>): String? = constantCandidates(project, planned).firstOrNull()
-
+    /** The Kotlin files of [project] that can take the clocked constant and hold a planned constant mutant at or above the inserted line. */
     private fun constantCandidates(project: Path, planned: List<Mutant>): List<String> {
         val lines = HashMap<String, Int?>()
         return planned.filter {
@@ -40,7 +35,7 @@ internal object HarnessModes {
 
     /**
      * The files each [KeyInputEdit] of [project] may change, in plan order: for [KeyInputEdit.CONSTANT] every Kotlin file that
-     * passes [constantFile]; for [KeyInputEdit.DURATION] and [KeyInputEdit.TRUSTED] every production Kotlin file that
+     * can take the clocked constant; for [KeyInputEdit.DURATION] and [KeyInputEdit.TRUSTED] every production Kotlin file that
      * [ClassProperty] can edit, that has a planned mutant above the inserted line and whose class is no service provider of its
      * module and is not spelled as a string literal in a Kotlin or Java source of [project]. A test reaches a provider only
      * through the service loader and a class named in a string only through reflection by name (`Class.forName("a.B")`). The

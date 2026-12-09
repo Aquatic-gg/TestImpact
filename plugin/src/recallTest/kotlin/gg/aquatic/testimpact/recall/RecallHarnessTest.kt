@@ -8,6 +8,7 @@ import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.io.TempDir
 
@@ -777,7 +778,8 @@ class RecallHarnessTest {
         val mode = run.perMode.getValue("result-cache")
         assertEquals(emptyList(), mode.faults)
         assertEquals(1, mode.skips.size, "${mode.skips}")
-        assertTrue(mode.skips.single().startsWith("trusted clock-reading class edit skipped: no file qualified"), "${mode.skips}")
+        assertTrue(mode.skips.single().startsWith("trusted clock-reading class edit skipped: no class candidate left after the duration-only pick ("), "${mode.skips}")
+        assertFalse("no file qualified" in mode.skips.single(), "${mode.skips}")
         assertTrue(runs.trees.drop(ResultCachePreparation.BUILDS).all { ClassProperty.DURATION in it.getValue(second) }, "${runs.trees}")
         assertTrue(runs.trees.all { ClassProperty.DURATION !in it.getValue(first) && ClassProperty.CLOCK !in it.getValue(first) })
         assertSourcesRestored()

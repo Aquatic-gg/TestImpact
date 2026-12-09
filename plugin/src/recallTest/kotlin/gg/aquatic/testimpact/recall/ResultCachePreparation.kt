@@ -200,7 +200,11 @@ internal class ResultCachePreparation private constructor(
                 next += probed
                 found?.let { picks[input] = it }
                 if (input == KeyInputEdit.DURATION && found == null) firstProbed = probed
-                noPick(input, found, if (probed == 0) firstProbed else probed, skips)
+                if (found == null && probed == 0 && classes.isNotEmpty() && firstProbed == 0) {
+                    skips[input] = "no class candidate left after the duration-only pick ($next probed, at most $CLASS_PROBES)"
+                } else {
+                    noPick(input, found, if (probed == 0) firstProbed else probed, skips)
+                }
             }
             return picks
         }
