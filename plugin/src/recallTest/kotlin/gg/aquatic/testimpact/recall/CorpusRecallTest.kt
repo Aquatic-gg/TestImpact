@@ -37,6 +37,10 @@ class CorpusRecallTest {
             assertEquals(HarnessModes.runnable.map { it.id }, run.perMode.keys.toList(), "every runnable mode must have run:\n$text")
             val gate = RecallGate.failures(run)
             assertTrue(gate.isEmpty(), "the recall gate failed:\n${gate.joinToString("\n")}\n$text")
+            assertEquals(
+                emptyList(), run.perMode.getValue(ResultCacheMode.id).skips,
+                "the corpus has files for every key-input edit, so the result-cache mode skips none:\n$text",
+            )
             assertTrue(run.mismatches.isEmpty(), "selection file and executed classes disagree, or a harness fault was recorded:\n$text")
             assertTrue(!run.partial && run.measured == run.planned, "the corpus run stopped early:\n$text")
             assertTrue(total.mutants in 35..80, "the corpus should offer 35 to 80 mutants, got ${total.mutants}:\n$text")

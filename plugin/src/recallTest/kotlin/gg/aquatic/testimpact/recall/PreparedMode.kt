@@ -25,6 +25,18 @@ internal interface PreparedMode : AutoCloseable {
     /** The `resultCacheTrust` entries every build of a [HarnessMode.resultCache] mode passes; empty for the others. */
     val trust: List<String> get() = emptyList()
 
+    /** The file each key-input edit of a [HarnessMode.resultCache] mode changes once the mode is ready; empty for the others. */
+    val keyInputs: Map<KeyInputEdit, String> get() = emptyMap()
+
+    /** One reason line per edit the mode could not place; a skipped edit is no fault. */
+    fun skips(): List<String> = emptyList()
+
+    /**
+     * Why no sampled mutant reusing a class is no fault of the harness, or null when nothing explains it; a mode whose every
+     * key-input edit was skipped, on a primed tree that did reuse classes, has no mutant whose key could be tested.
+     */
+    fun emptyCacheCheckSkip(): String? = null
+
     fun enter()
 
     fun exit()

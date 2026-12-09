@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The recall harness no longer reports a harness fault for a task that ran no test class in the full run (such as the `test` task of a Waves `plugin-smoke` module, whose only class is tagged out of it). Such a task never reaches the actions that record a run history or a snapshot, so its first-run record and missing snapshot said nothing about the plugin. The selection rules are unchanged.
+- The recall harness picks the files of the three key-input edits of the `result-cache` mode by probe instead of by plan position: it takes a file only when the plugin selects, for that edit alone, test classes the unedited primed tree reuses, and an edit that finds no such file (or whose tests lose their reuse once the edits are applied) is listed as skipped in the report (`skipped <n>`, `skips` in the JSON) instead of failing the run as a harness fault. When all three are skipped and no sampled mutant reused a class, the mode reports one more skip line (`result-cache measured nothing`) instead of the "cache was never checked" fault; a primed tree that reused nothing still faults. The selection rules are unchanged.
 
 ## [0.2.0] - 2026-12-08
 

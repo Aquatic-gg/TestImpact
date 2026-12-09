@@ -6,15 +6,15 @@ import java.nio.file.Path
 
 /**
  * What a [HarnessMode] may use to prepare itself: the unmutated [project], its builds and snapshots recorded under a
- * [PriorEdit] tag. [priorFile] is the file every prior edit changes, null when no planned mutant lies in code. [keyInputs] is the
- * file each key-input edit of the result cache changes, see [HarnessModes.keyInputs]. Each snapshot set is
+ * [PriorEdit] tag. [priorFile] is the file every prior edit changes, null when no planned mutant lies in code. [keyInputs] are the
+ * candidate files of each key-input edit of the result cache, see [HarnessModes.keyInputCandidates]. Each snapshot set is
  * recorded once and shared by the modes that start from it. The second work tree is created on first use and removed by [close].
  */
 internal class ModeEnvironment(
     val project: Path,
     val runs: BuildRuns,
     val priorFile: String?,
-    val keyInputs: Map<KeyInputEdit, String> = emptyMap(),
+    val keyInputs: Map<KeyInputEdit, List<String>> = emptyMap(),
 ) : AutoCloseable {
     private val inProject = HashMap<String, Map<String, ByteArray>>()
     private val inWorktree = HashMap<String, Map<String, ByteArray>>()

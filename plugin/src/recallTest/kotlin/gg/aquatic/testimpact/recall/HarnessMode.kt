@@ -19,6 +19,9 @@ internal interface HarnessMode {
     /** Like [sample], for a mode whose mutants depend on what the project holds. */
     fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> = sample(planned)
 
+    /** Like [sample], for a mode whose mutants depend on what its [ready] state decided, such as the files it edits. */
+    fun sample(planned: List<Mutant>, environment: ModeEnvironment, ready: PreparedMode): List<Mutant> = sample(planned, environment)
+
     /** Makes the mode ready once the unmutated tree has been primed; the harness closes the result when the run ends. */
     fun prepare(environment: ModeEnvironment): PreparedMode
 

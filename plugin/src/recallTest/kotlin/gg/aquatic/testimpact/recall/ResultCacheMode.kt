@@ -1,6 +1,7 @@
 package gg.aquatic.testimpact.recall
 
 import gg.aquatic.testimpact.gradle.internal.SelectionMode
+import java.nio.file.Path
 
 /**
  * The result cache, measured on a small sample of the planned mutants. Every build of the mode is a first run with the cache on,
@@ -31,11 +32,12 @@ internal object ResultCacheMode : HarnessMode {
     /** Body mutants forced into the sample for the file each [Narrowing] looks up by name. */
     private const val IN_TARGET = 2
 
-    override fun sample(planned: List<Mutant>, environment: ModeEnvironment): List<Mutant> = sample(planned, environment, Narrowing.CORPUS)
+    override fun sample(planned: List<Mutant>, environment: ModeEnvironment, ready: PreparedMode): List<Mutant> =
+        sample(planned, environment.project, ready.keyInputs, Narrowing.CORPUS)
 
-    fun sample(planned: List<Mutant>, environment: ModeEnvironment, narrowings: List<Narrowing>): List<Mutant> {
-        val inputs = environment.keyInputs
-        val insertions = inputs.mapNotNull { (input, path) -> input.insertionLine(environment.project.resolve(path))?.let { path to it } }.toMap()
+    /** [inputs] is the file each key-input edit changes, as the prepared mode decided. */
+    fun sample(planned: List<Mutant>, project: Path, inputs: Map<KeyInputEdit, String>, narrowings: List<Narrowing>): List<Mutant> {
+        val insertions = inputs.mapNotNull { (input, path) -> input.insertionLine(project.resolve(path))?.let { path to it } }.toMap()
         val usable = planned.filterNot { mutant -> insertions[mutant.path]?.let { mutant.line > it } == true }
         val head = usable.take(SAMPLE)
         val rest = usable.drop(SAMPLE)
@@ -43,7 +45,7 @@ internal object ResultCacheMode : HarnessMode {
         val classes = listOf(KeyInputEdit.DURATION, KeyInputEdit.TRUSTED).flatMap { input ->
             inputs[input]?.let { path -> rest.filter { it.path == path }.take(IN_CLASS) }.orEmpty()
         }
-        val targets = narrowings.filter { it.appliesTo(environment.project) }.flatMap { narrowing ->
+        val targets = narrowings.filter { it.appliesTo(project) }.flatMap { narrowing ->
             val inTarget = usable.filter { it.path == narrowing.target && it.kind != MutantKind.CHANGE_RESOURCE }
             MutantSampler.sample(inTarget, FORCED_SEED, perKind = 1).take(IN_TARGET)
         }

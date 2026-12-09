@@ -50,18 +50,17 @@ class HarnessModeRegistryTest {
             val others = (1..10).map { Mutant(kinds[it % kinds.size], "b/src/main/kotlin/Q$it.kt", it) }
             val constants = (1..8).map { Mutant(MutantKind.CHANGE_CONSTANT, "a/src/main/kotlin/Defaults.kt", it) }
             val planned = others + constants
-            val constantFile = HarnessModes.constantFile(directory, planned)
-            assertEquals("a/src/main/kotlin/Defaults.kt", constantFile)
-            val inputs = HarnessModes.keyInputs(directory, planned)
-            assertEquals(mapOf(KeyInputEdit.CONSTANT to "a/src/main/kotlin/Defaults.kt"), inputs)
-            val environment = ModeEnvironment(directory, unbuilt, null, inputs)
+            val constantFile = "a/src/main/kotlin/Defaults.kt"
+            val candidates = HarnessModes.keyInputCandidates(directory, planned)
+            assertEquals(listOf("a/src/main/kotlin/Defaults.kt"), candidates[KeyInputEdit.CONSTANT])
+            val inputs = mapOf(KeyInputEdit.CONSTANT to "a/src/main/kotlin/Defaults.kt")
 
-            val sample = ResultCacheMode.sample(planned, environment)
+            val sample = ResultCacheMode.sample(planned, directory, inputs, Narrowing.CORPUS)
 
             assertEquals(planned.take(8), sample.take(8).filter { it in planned.take(8) })
             assertTrue(sample.none { it.path == constantFile && it.line > 3 }, "$sample")
             assertEquals(constants.take(3), sample.drop(8))
-            assertEquals(sample, ResultCacheMode.sample(planned, environment))
+            assertEquals(sample, ResultCacheMode.sample(planned, directory, inputs, Narrowing.CORPUS))
             assertEquals(planned.take(8), ResultCacheMode.sample(planned))
         } finally {
             Workspace.deleteTree(directory)
@@ -95,12 +94,13 @@ class HarnessModeRegistryTest {
             val inFiles = files.keys.flatMap { path -> (11 downTo 2).map { Mutant(MutantKind.NEGATE_CONDITION, path, it) } }
             val planned = head + inFiles
 
-            val inputs = HarnessModes.keyInputs(directory, planned)
+            val candidates = HarnessModes.keyInputCandidates(directory, planned)
+            val inputs = mapOf(KeyInputEdit.DURATION to "a/src/main/kotlin/a/First.kt", KeyInputEdit.TRUSTED to "a/src/main/kotlin/a/Second.kt")
 
-            assertEquals(mapOf(KeyInputEdit.DURATION to "a/src/main/kotlin/a/First.kt", KeyInputEdit.TRUSTED to "a/src/main/kotlin/a/Second.kt"), inputs)
+            assertEquals(listOf("a/src/main/kotlin/a/First.kt", "a/src/main/kotlin/a/Second.kt", "a/src/main/kotlin/a/Third.kt"), candidates[KeyInputEdit.DURATION])
             assertEquals("a.Second", KeyInputEdit.TRUSTED.trust(directory.resolve("a/src/main/kotlin/a/Second.kt")))
             assertNull(KeyInputEdit.DURATION.trust(directory.resolve("a/src/main/kotlin/a/First.kt")))
-            val sample = ResultCacheMode.sample(planned, ModeEnvironment(directory, unbuilt, null, inputs))
+            val sample = ResultCacheMode.sample(planned, directory, inputs, Narrowing.CORPUS)
             assertEquals(head, sample.take(8))
             val expected = listOf("First", "Second").flatMap { name ->
                 listOf(9, 8).map { Mutant(MutantKind.NEGATE_CONDITION, "a/src/main/kotlin/a/$name.kt", it) }
@@ -111,8 +111,8 @@ class HarnessModeRegistryTest {
             Files.createDirectories(services.parent)
             Files.writeString(services, "# providers\na.First # the loud one\n")
             assertEquals(
-                mapOf(KeyInputEdit.DURATION to "a/src/main/kotlin/a/Second.kt", KeyInputEdit.TRUSTED to "a/src/main/kotlin/a/Third.kt"),
-                HarnessModes.keyInputs(directory, planned),
+                listOf("a/src/main/kotlin/a/Second.kt", "a/src/main/kotlin/a/Third.kt"),
+                HarnessModes.keyInputCandidates(directory, planned)[KeyInputEdit.DURATION],
                 "a service provider is reached only through the service loader",
             )
 
@@ -123,8 +123,8 @@ class HarnessModeRegistryTest {
             Files.createDirectories(directory.resolve("a/build/tmp"))
             Files.writeString(directory.resolve("a/build/tmp/Generated.kt"), "val name = \"a.Third\"\n")
             assertEquals(
-                mapOf(KeyInputEdit.DURATION to "a/src/main/kotlin/a/First.kt", KeyInputEdit.TRUSTED to "a/src/main/kotlin/a/Third.kt"),
-                HarnessModes.keyInputs(directory, planned),
+                listOf("a/src/main/kotlin/a/First.kt", "a/src/main/kotlin/a/Third.kt"),
+                HarnessModes.keyInputCandidates(directory, planned)[KeyInputEdit.DURATION],
                 "a class named in a string literal is reached only through reflection by name; build output names nothing",
             )
         } finally {
@@ -147,8 +147,8 @@ class HarnessModeRegistryTest {
                 Mutant(MutantKind.CHANGE_CONSTANT, "b/src/main/kotlin/Plain.kt", 2),
             )
 
-            assertEquals("b/src/main/kotlin/Plain.kt", HarnessModes.constantFile(directory, planned))
-            assertNull(HarnessModes.constantFile(directory, planned.take(1)))
+            assertEquals(listOf("b/src/main/kotlin/Plain.kt"), HarnessModes.keyInputCandidates(directory, planned)[KeyInputEdit.CONSTANT])
+            assertNull(HarnessModes.keyInputCandidates(directory, planned.take(1))[KeyInputEdit.CONSTANT])
         } finally {
             Workspace.deleteTree(directory)
         }
@@ -157,11 +157,9 @@ class HarnessModeRegistryTest {
     @Test
     fun `no constant file means no clocked edit and the plain sample`() {
         val planned = mutants()
-        val environment = ModeEnvironment(Path.of("."), unbuilt, null)
 
-        assertEquals(planned.take(8), ResultCacheMode.sample(planned, environment))
-        assertNull(HarnessModes.constantFile(Path.of("."), planned))
-        assertEquals(emptyMap(), HarnessModes.keyInputs(Path.of("."), planned))
+        assertEquals(planned.take(8), ResultCacheMode.sample(planned, Path.of("."), emptyMap(), Narrowing.CORPUS))
+        assertEquals(emptyMap(), HarnessModes.keyInputCandidates(Path.of("."), planned))
     }
 
     private fun mutants(): List<Mutant> {
