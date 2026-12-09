@@ -94,7 +94,8 @@ internal class ResultCachePreparation private constructor(
 
     override fun close() {}
 
-    private class Primed(val fault: String?, val reused: Set<String>)
+    /** [relevant] are the tasks of the start build that ran a class or reused one. */
+    private class Primed(val fault: String?, val reused: Set<String>, val relevant: Set<String> = emptySet())
 
     /** A file that qualified for an edit and the test classes the plugin selected for it alone. */
     private class Pick(val file: String, val affected: Set<String>)
@@ -119,7 +120,7 @@ internal class ResultCachePreparation private constructor(
             val unedited = prime(runs, emptyList())
             if (unedited.fault != null) return ResultCachePreparation(project, emptyMap(), emptyList(), unedited.fault, emptySet(), applicable)
             val skips = LinkedHashMap<KeyInputEdit, String>()
-            val picks = pick(environment, unedited.reused, skips)
+            val picks = pick(environment, unedited.reused, unedited.relevant, skips)
             var reused = unedited.reused
             var trust = trustOf(project, picks)
             if (picks.isNotEmpty()) {
@@ -163,9 +164,14 @@ internal class ResultCachePreparation private constructor(
 
         /**
          * The file each edit takes, from the candidates of [environment] in plan order: the first whose probe reaches only classes
-         * [reused] by the unedited primed tree. [skips] gets the reason of every edit that found none.
+         * [reused] by the unedited primed tree, judged on its [relevant] tasks. [skips] gets the reason of every edit that found none.
          */
-        private fun pick(environment: ModeEnvironment, reused: Set<String>, skips: MutableMap<KeyInputEdit, String>): LinkedHashMap<KeyInputEdit, Pick> {
+        private fun pick(
+            environment: ModeEnvironment,
+            reused: Set<String>,
+            relevant: Set<String>,
+            skips: MutableMap<KeyInputEdit, String>,
+        ): LinkedHashMap<KeyInputEdit, Pick> {
             val project = environment.project
             val runs = environment.runs
             val picks = LinkedHashMap<KeyInputEdit, Pick>()
@@ -175,7 +181,7 @@ internal class ResultCachePreparation private constructor(
                 var probed = 0
                 for (file in files) {
                     probed++
-                    val affected = probe(project, runs, input, file) ?: continue
+                    val affected = probe(project, runs, input, file, relevant) ?: continue
                     if (affected.isNotEmpty() && reused.containsAll(affected)) return Pick(file, affected) to probed
                 }
                 return null to probed
@@ -216,10 +222,11 @@ internal class ResultCachePreparation private constructor(
 
         /**
          * The test classes the plugin selects for the edit of [input] in [file] alone, null when that is unknown: the edit does not
-         * apply, a task ran in full, the build had a problem or no record, or a record does not say what the change affected.
-         * The file is put back even when the build throws.
+         * apply, a [relevant] task ran in full, the build had a problem, a relevant task has no record, or a record does not say
+         * what the change affected. A task outside [relevant] ran and reused no class in the unedited start build, so its first-run
+         * or full record says nothing about the edit. The file is put back even when the build throws.
          */
-        private fun probe(project: Path, runs: BuildRuns, input: KeyInputEdit, file: String): Set<String>? {
+        private fun probe(project: Path, runs: BuildRuns, input: KeyInputEdit, file: String, relevant: Set<String>): Set<String>? {
             val path = project.resolve(file)
             val original = Files.readAllBytes(path)
             val edited = input.edit(original) ?: return null
@@ -229,9 +236,10 @@ internal class ResultCachePreparation private constructor(
             } finally {
                 Files.write(path, original)
             }
-            if (selected.problems.isNotEmpty() || selected.records.isEmpty()) return null
+            if (selected.problems.isNotEmpty() || relevant.isEmpty()) return null
             val affected = HashSet<String>()
-            for (record in selected.records.values) {
+            for (task in relevant) {
+                val record = selected.records[task] ?: return null
                 if (record.isFull) return null
                 affected += record.affected ?: return null
             }
@@ -267,7 +275,10 @@ internal class ResultCachePreparation private constructor(
         private fun start(runs: BuildRuns, trust: List<String>): Primed {
             val start = runs.cached(trust)
             notGreen(start)?.let { return Primed("the build of the primed, unmutated tree was not green: $it", emptySet()) }
-            return Primed(null, start.records.values.flatMapTo(HashSet()) { it.reused.keys })
+            val relevant = (start.results.keys + start.records.keys).filterTo(LinkedHashSet()) { task ->
+                start.results[task]?.executed?.isNotEmpty() == true || start.records[task]?.reused?.isNotEmpty() == true
+            }
+            return Primed(null, start.records.values.flatMapTo(HashSet()) { it.reused.keys }, relevant)
         }
 
         private fun notGreen(selected: SelectedRun): String? {

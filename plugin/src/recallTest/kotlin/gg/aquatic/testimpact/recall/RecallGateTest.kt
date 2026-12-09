@@ -80,6 +80,12 @@ class RecallGateTest {
     }
 
     @Test
+    fun `a skipped edit is not a fault and does not fail the gate`() {
+        val skipped = ModeRun("result-cache", RecallScore.of(caught, emptySet()), emptyList(), 1, 1, listOf("the trusted clock-reading class edit skipped: no file qualified"))
+        assertEquals(emptyList(), RecallGate.failures(run(mode("git-diff", caught), skipped)))
+    }
+
+    @Test
     fun `a run without any mode fails the gate`() {
         val none = RecallRun(RecallScore.of(emptyList(), emptySet()), emptyList(), false, 0, 0)
         assertEquals(listOf("no harness mode ran"), RecallGate.failures(none))

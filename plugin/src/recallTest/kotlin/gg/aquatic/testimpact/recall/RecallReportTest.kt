@@ -128,7 +128,8 @@ class RecallReportTest {
         assertTrue("\"missed\":[\"vault.OtherTest\"]" in json, json)
     }
 
-    private fun modeRun(id: String, faults: List<String> = emptyList()) = ModeRun(id, score, faults, planned = 2, measured = 2)
+    private fun modeRun(id: String, faults: List<String> = emptyList(), skips: List<String> = emptyList()) =
+        ModeRun(id, score, faults, planned = 2, measured = 2, skips = skips)
 
     @Test
     fun `each mode gets its counts and recall in text and json`() {
@@ -138,10 +139,13 @@ class RecallReportTest {
         val json = withModes.json()
         assertTrue("modes:" in text, text)
         assertTrue(
-            "git-diff: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 0, recall 50.0%" in text,
+            "git-diff: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 0, skipped 0, recall 50.0%" in text,
             text,
         )
-        assertTrue("incremental-stale: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 1, recall 50.0%" in text, text)
+        assertTrue(
+            "incremental-stale: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 1, skipped 0, recall 50.0%" in text,
+            text,
+        )
         assertTrue("incremental-stale fault: m1: harness fault, ledger drift" in text, text)
         assertTrue("\"modes\":{\"git-diff\":{\"planned\":2,\"measured\":2,\"faults\":0,\"metrics\":{\"mutants\":2" in json, json)
         assertTrue("\"incremental-stale\":{\"planned\":2,\"measured\":2,\"faults\":1" in json, json)
@@ -156,6 +160,27 @@ class RecallReportTest {
             listOf("SecretLedger", "vault", "OtherTest", "ledger-scenario").forEach { assertFalse(it in output, "$it leaked into: $output") }
         }
         assertTrue("faults 1" in withModes.text(aggregateOnly = true))
+    }
+
+    private val skip = "the trusted clock-reading class edit skipped: no file qualified (a production Kotlin class)"
+
+    @Test
+    fun `a skipped edit is listed beside the mode in the text, counted and kept out of the faults`() {
+        val text = RecallReport(header, score, mapOf("result-cache" to modeRun("result-cache", skips = listOf(skip)))).text()
+        assertTrue("result-cache: planned 2, measured 2, killed 2, caught 1, escaped 1, flaky 0, faults 0, skipped 1, recall 50.0%" in text, text)
+        assertTrue("  result-cache skipped: $skip" in text, text)
+        assertFalse("result-cache fault:" in text, text)
+    }
+
+    @Test
+    fun `the aggregate text and the json carry the skip reasons of a mode`() {
+        val withSkip = RecallReport(header, score, mapOf("result-cache" to modeRun("result-cache", skips = listOf(skip, "\"quoted\" edit skipped"))))
+        val aggregate = withSkip.text(aggregateOnly = true)
+        assertTrue("skipped 2" in aggregate && "result-cache skipped: $skip" in aggregate, aggregate)
+        for (json in listOf(withSkip.json(), withSkip.json(aggregateOnly = true))) {
+            assertTrue("\"skips\":[\"$skip\",\"\\\"quoted\\\" edit skipped\"]" in json, json)
+        }
+        assertTrue("\"skips\":[]" in RecallReport(header, score, mapOf("git-diff" to modeRun("git-diff"))).json())
     }
 
     @Test
