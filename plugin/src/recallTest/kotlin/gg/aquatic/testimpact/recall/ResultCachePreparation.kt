@@ -37,6 +37,11 @@ internal class ResultCachePreparation private constructor(
 
     override fun skips(): List<String> = skipped
 
+    override fun emptyCacheCheckSkip(): String? =
+        if (reusedAtStart.isNotEmpty() && keyInputs.isEmpty() && skipped.size == KeyInputEdit.entries.size) {
+            "result-cache measured nothing: no sampled mutant reused a class and every key-input edit was skipped (see above)"
+        } else null
+
     override fun enter() {
         for ((input, file) in keyInputs) {
             val path = project.resolve(file)

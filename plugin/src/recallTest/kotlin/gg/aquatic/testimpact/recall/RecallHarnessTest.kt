@@ -583,6 +583,7 @@ class RecallHarnessTest {
         private val idleTask: Boolean = false,
         private val fullWhenChanged: Set<String> = emptySet(),
         private val breaksInstead: Map<String, String> = emptyMap(),
+        private val reusesOnlyBeforeMutants: Boolean = false,
     ) : BuildRuns {
         val trees = mutableListOf<Map<String, String>>()
         val trusts = mutableListOf<List<String>>()
@@ -592,6 +593,10 @@ class RecallHarnessTest {
             private set
         private var unmutated: Map<String, String>? = null
         private var afterFull = false
+
+        /** Set from the second full build on: the first is the harness's baseline, the later ones belong to mutants. */
+        private var mutating = false
+        private var fulls = 0
         private val passes = HashMap<Pair<String, String>, Int>()
         private val fileOf = testOf.entries.associate { (file, test) -> test to file }
 
@@ -614,6 +619,7 @@ class RecallHarnessTest {
 
         override fun full(): FullRun {
             val reference = reference()
+            mutating = fulls++ > 0
             afterFull = true
             val compiled = tree().none { (path, text) -> path in uncompiled && text != reference[path] }
             val broken = differing(reference).mapNotNullTo(HashSet()) { breaksInstead[it] ?: testOf[it] } - unbroken
@@ -638,7 +644,8 @@ class RecallHarnessTest {
             val tree = tree()
             trees += tree
             trusts += trust
-            val reused = if (leaky) reusable else allTests.filterTo(HashSet()) { test ->
+            val reused = if (reusesOnlyBeforeMutants && mutating) emptySet()
+            else if (leaky) reusable else allTests.filterTo(HashSet()) { test ->
                 val text = textOf(test, tree)
                 test in reusable && passes.getOrDefault(test to text, 0) >= ResultCachePreparation.PRIMES &&
                     !(test in refusedWhenEdited && text != textOf(test, reference))
@@ -726,7 +733,30 @@ class RecallHarnessTest {
     fun `a result cache mode that never reused a class measured nothing and fails the gate`() {
         val run = cacheHarness(CachedRuns(reusable = emptySet())).run()
         assertTrue(run.perMode.getValue("result-cache").faults.any { "cache was never checked" in it }, "${run.perMode.getValue("result-cache").faults}")
+        assertTrue(run.perMode.getValue("result-cache").skips.none { "measured nothing" in it })
         assertTrue(RecallGate.failures(run).isNotEmpty())
+    }
+
+    @Test
+    fun `a result cache mode whose every edit was skipped and whose mutants reused nothing reports a skip, not a fault`() {
+        val onlyB = setOf("BTest")
+        val run = cacheHarness(CachedRuns(reusable = onlyB, reusesOnlyBeforeMutants = true)).run()
+        val mode = run.perMode.getValue("result-cache")
+        assertEquals(emptyList(), mode.faults)
+        assertTrue(mode.skips.any { "result-cache measured nothing" in it && "every key-input edit was skipped" in it }, "${mode.skips}")
+        assertEquals(KeyInputEdit.entries.size + 1, mode.skips.size, "${mode.skips}")
+        assertEquals(emptyList(), RecallGate.failures(run))
+        assertSourcesRestored()
+    }
+
+    @Test
+    fun `a result cache mode with reusable files whose sampled mutants reused nothing is still a fault`() {
+        val run = cacheHarness(CachedRuns(reusesOnlyBeforeMutants = true)).run()
+        val mode = run.perMode.getValue("result-cache")
+        assertTrue(mode.faults.any { "cache was never checked" in it }, "${mode.faults}")
+        assertTrue(mode.skips.none { "measured nothing" in it }, "${mode.skips}")
+        assertTrue(RecallGate.failures(run).isNotEmpty())
+        assertSourcesRestored()
     }
 
     @Test

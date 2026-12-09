@@ -31,6 +31,12 @@ internal interface PreparedMode : AutoCloseable {
     /** One reason line per edit the mode could not place; a skipped edit is no fault. */
     fun skips(): List<String> = emptyList()
 
+    /**
+     * Why no sampled mutant reusing a class is no fault of the harness, or null when nothing explains it; a mode whose every
+     * key-input edit was skipped, on a primed tree that did reuse classes, has no mutant whose key could be tested.
+     */
+    fun emptyCacheCheckSkip(): String? = null
+
     fun enter()
 
     fun exit()
